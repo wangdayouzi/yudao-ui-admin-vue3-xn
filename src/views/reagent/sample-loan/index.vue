@@ -22,7 +22,7 @@
             remote
             clearable
             reserve-keyword
-            placeholder="输入姓名搜索"
+            placeholder="输入姓名、账号或拼音"
             :remote-method="searchUsers"
             :loading="userLoading"
             class="!w-180px"
@@ -200,12 +200,22 @@
             default-first-option
             clearable
             class="!w-full"
-            placeholder="搜索项目号/BAS，也可输入后缀（如 22BAS0055-Blind）"
+            placeholder="搜索项目号或基质 BAS 号，也可手动输入"
             :remote-method="searchBasOptions"
             :loading="basLoading"
             @visible-change="onBasVisible"
           >
-            <el-option v-for="v in basFormOptions" :key="v" :label="v" :value="v" />
+            <el-option
+              v-for="option in basFormOptions"
+              :key="option.basNo"
+              :label="option.basNo"
+              :value="option.basNo"
+            >
+              <span>{{ option.basNo }}</span>
+              <span v-if="option.project || option.matrix" class="ml-2 text-xs text-gray-500">
+                {{ option.project && option.matrix ? '项目号 / 基质' : option.matrix ? '基质' : '项目号' }}
+              </span>
+            </el-option>
           </el-select>
         </el-form-item>
         <el-form-item label="领用类型" prop="materialType">
@@ -238,7 +248,7 @@
             remote
             clearable
             reserve-keyword
-            placeholder="输入姓名搜索"
+            placeholder="输入姓名、账号或拼音"
             :remote-method="searchUsers"
             :loading="userLoading"
             class="!w-full"
@@ -304,6 +314,7 @@ import * as ReagentApi from '@/api/reagent'
 import * as BasicDataApi from '@/api/reagent/basicData'
 import * as UserApi from '@/api/system/user'
 import { formatDate } from '@/utils/formatTime'
+import { createPersonSearch, normalizePersonKeyword } from '@/utils/personSearch'
 import router from '@/router'
 import { useUserStoreWithOut } from '@/store/modules/user'
 
@@ -325,6 +336,12 @@ type RequesterOption = {
 }
 const userOptions = ref<RequesterOption[]>([])
 const allUserOptions = ref<RequesterOption[]>([])
+const userSearchEntries = computed(() =>
+  allUserOptions.value.map((user) => ({
+    user,
+    matches: createPersonSearch(user.nickname, user.username)
+  }))
+)
 const siteOptions = ref<ReagentApi.SampleLoanOption[]>([])
 const locationsBySite = ref<Record<string, ReagentApi.SampleLoanOption[]>>({})
 const loadLocations = async (site: string) => {
@@ -419,18 +436,17 @@ const createRules = {
   requesterId: [{ required: true, message: '请选择需求人', trigger: 'change' }]
 }
 
-// ==================== BAS 下拉（来源：老样本系统 reagent_item.base_id） ====================
-const basOptions = ref<string[]>([])
+const basOptions = ref<ReagentApi.SampleLoanBasOption[]>([])
 const basLoading = ref(false)
 let basSearchSeq = 0
 const searchBasOptions = async (keyword = '') => {
   const seq = ++basSearchSeq
   basLoading.value = true
   try {
-    const list = await BasicDataApi.getItemOptions({ keyword: keyword || undefined })
-    if (seq === basSearchSeq) basOptions.value = list.map((item) => item.baseId).filter(Boolean)
+    const list = await ReagentApi.getSampleLoanBasOptions(keyword.trim() || undefined)
+    if (seq === basSearchSeq) basOptions.value = list
   } catch {
-    // 加载失败保留手输能力
+    if (seq === basSearchSeq) basOptions.value = []
   } finally {
     if (seq === basSearchSeq) basLoading.value = false
   }
@@ -440,8 +456,10 @@ const onBasVisible = (visible: boolean) => {
 }
 const basFormOptions = computed(() => {
   const list = basOptions.value.slice()
-  if (createForm.basNo && !list.includes(createForm.basNo)) list.unshift(createForm.basNo)
-  return [...new Set(list)]
+  if (createForm.basNo && !list.some((option) => option.basNo === createForm.basNo)) {
+    list.unshift({ basNo: createForm.basNo, project: false, matrix: false })
+  }
+  return list
 })
 /** 列表搜索：模糊提示，同时允许按输入值直接查询 */
 const fetchBasSuggestions = async (
@@ -475,21 +493,16 @@ const getUserOptionLabel = (user: RequesterOption) => {
   return user.status === 1 ? `${name}（已禁用）` : name
 }
 const searchUsers = async (keyword: string) => {
-  const value = keyword.trim()
+  const searchValue = normalizePersonKeyword(keyword)
   userLoading.value = true
   try {
     if (!allUserOptions.value.length) {
       allUserOptions.value = await UserApi.getSimpleUserList(true)
     }
-    const searchValue = value.toLowerCase()
-    userOptions.value = allUserOptions.value
-      .filter((user) => {
-        if (!searchValue) return true
-        return [user.nickname, user.username].some((text) =>
-          text?.toLowerCase().includes(searchValue)
-        )
-      })
+    userOptions.value = userSearchEntries.value
+      .filter(({ matches }) => matches(searchValue))
       .slice(0, 100)
+      .map(({ user }) => user)
   } finally {
     userLoading.value = false
   }

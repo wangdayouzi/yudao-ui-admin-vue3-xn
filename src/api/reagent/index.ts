@@ -226,6 +226,15 @@ export interface SampleLoanOption {
   value: string
 }
 
+export interface SampleLoanBasOption {
+  basNo: string
+  project: boolean
+  matrix: boolean
+}
+
+export const getSampleLoanBasOptions = (keyword?: string): Promise<SampleLoanBasOption[]> =>
+  request.get({ url: '/reagent/sample-loan/bas-options', params: { keyword } })
+
 export const getSampleLoanSites = (): Promise<SampleLoanOption[]> =>
   request.get({ url: '/reagent/sample-loan/sites' })
 
