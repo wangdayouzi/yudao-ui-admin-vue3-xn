@@ -30,11 +30,15 @@
             @clear="search"
         /></el-form-item>
         <el-form-item label="预约人"
-          ><el-input
+          ><el-autocomplete
             v-model="query.contacts"
+            placeholder="姓名或拼音"
+            :fetch-suggestions="suggestAppointmentUsers"
+            :trigger-on-focus="false"
             clearable
             class="!w-150px"
             @keydown.enter="searchOnEnter"
+            @select="search"
             @clear="search"
         /></el-form-item>
         <el-form-item label="入库地点">
@@ -346,16 +350,22 @@
           multiple
           filterable
           class="!w-full"
-          placeholder="搜名字选择预约人"
+          placeholder="输入姓名或拼音搜索预约人"
+          :filter-method="filterAppointmentUsers"
           :loading="optionsLoading"
-          @visible-change="loadAppointmentUsers"
+          @visible-change="loadAppointmentUsers($event, true)"
         >
           <el-option
-            v-for="person in appointmentOptions"
+            v-for="person in filteredAppointmentOptions"
             :key="person.id"
             :label="person.name"
             :value="person.id"
           />
+          <template #empty>
+            <div class="el-select__empty">
+              {{ appointmentOptions.length ? '没有匹配的预约人' : '暂无可选预约人' }}
+            </div>
+          </template>
         </el-select>
         <el-text v-if="editingLegacyContacts" type="info" size="small"
           >原联系人：{{ editingLegacyContacts }}，请确认预约人</el-text
@@ -616,6 +626,7 @@
 
 <script setup lang="ts">
 import dayjs from 'dayjs'
+import { createPersonSearch, normalizePersonKeyword } from '@/utils/personSearch'
 import UrgentPlanDialog from './UrgentPlanDialog.vue'
 import { ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules, TableInstance } from 'element-plus'
@@ -630,6 +641,7 @@ defineOptions({ name: 'ReagentSampleUrgent' })
 const message = useMessage()
 const store = useUserStore()
 const route = useRoute()
+const pageRoutePath = route.path
 const userId = computed(() => store.getUser.id)
 const canHandle = computed(() => checkPermi(['reagent:sample-urgent:handle']))
 const statuses = ['待处理', '处理中', '部分入库', '已入库', '已取消']
@@ -809,6 +821,7 @@ const clearPlanFilter = () => {
   search()
 }
 const appointmentMode = ref<'ONCE' | 'RECURRING'>('ONCE')
+const originalDeadline = ref<string>()
 const repeatMode = ref('DAILY')
 const weekdayLabels = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
 const cycleDefaults = () => ({
@@ -850,6 +863,7 @@ const isParty = (row: UrgentRecord) =>
   row.requesterId === userId.value || row.appointmentUserIds?.includes(userId.value)
 const appointmentUsers = ref<Api.UrgentOptions['appointmentUsers']>()
 const optionsLoading = ref(false)
+let appointmentUsersRequest: Promise<void> | undefined
 const editingLegacyContacts = ref('')
 const appointmentOptions = computed(() => {
   const names = form.value.contacts.split('、')
@@ -863,14 +877,56 @@ const appointmentOptions = computed(() => {
     ).values()
   ]
 })
-const loadAppointmentUsers = async (visible: boolean) => {
-  if (!visible || appointmentUsers.value || optionsLoading.value) return
-  optionsLoading.value = true
-  try {
-    appointmentUsers.value = (await Api.getSelectionOptions()).appointmentUsers
-  } finally {
-    optionsLoading.value = false
+const appointmentKeyword = ref('')
+const filterAppointmentUsers = (keyword: string) => {
+  appointmentKeyword.value = normalizePersonKeyword(keyword)
+}
+const appointmentSearchEntries = computed(() =>
+  appointmentOptions.value.map((person) => ({
+    person,
+    matches: createPersonSearch(person.name)
+  }))
+)
+const filteredAppointmentOptions = computed(() => {
+  const keyword = appointmentKeyword.value
+  if (!keyword) return appointmentOptions.value
+  return appointmentSearchEntries.value
+    .filter(({ matches }) => matches(keyword))
+    .map(({ person }) => person)
+})
+const loadAppointmentUsers = async (visible: boolean, refresh = false) => {
+  if (!visible) {
+    filterAppointmentUsers('')
+    return
   }
+  if (appointmentUsers.value && !refresh) return
+  if (!appointmentUsersRequest) {
+    optionsLoading.value = true
+    appointmentUsersRequest = Api.getSelectionOptions()
+      .then((options) => {
+        appointmentUsers.value = options.appointmentUsers
+      })
+      .finally(() => {
+        optionsLoading.value = false
+        appointmentUsersRequest = undefined
+      })
+  }
+  await appointmentUsersRequest
+}
+const suggestAppointmentUsers = async (input: string) => {
+  const keyword = normalizePersonKeyword(input)
+  if (!keyword) return []
+  try {
+    await loadAppointmentUsers(true)
+  } catch {
+    return []
+  }
+  const names = appointmentSearchEntries.value
+    .filter(({ matches }) => matches(keyword))
+    .map(({ person }) => person.name)
+  return [...new Set(names)]
+    .slice(0, 20)
+    .map((value) => ({ value }))
 }
 const emptyForm = (): UrgentSave => ({
   projectNo: '',
@@ -1078,6 +1134,7 @@ const openEdit = async (id: number) => {
         : undefined,
       changeReason: ''
     }
+    originalDeadline.value = form.value.deadline
     lastClinicalNo.value = form.value.projectNo || ''
     await searchClinicalOptions('')
     if (!form.value.clinicalId && form.value.projectNo) {
@@ -1110,7 +1167,21 @@ const save = async () => {
     if (!(await formRef.value?.validate().catch(() => false))) return
     const matchedClinical = clinicalOptions.value.find((c) => c.number === form.value.projectNo)
     if (matchedClinical) form.value.clinicalId = matchedClinical.id
-    if (dayjs(form.value.deadline).isBefore(dayjs())) {
+    const submittedAt = dayjs()
+    const deadline = dayjs(form.value.deadline)
+    const lateSameDay =
+      (!form.value.id || form.value.deadline !== originalDeadline.value) &&
+      deadline.isSame(submittedAt, 'day') &&
+      !submittedAt.isBefore(submittedAt.hour(15).minute(30).second(0).millisecond(0))
+    const isPastDeadline = deadline.isBefore(submittedAt)
+    if (lateSameDay) {
+      const reminder = '临近下班，样品组当天可安排的入库时间有限。如需今天入库，请先与样品组确认能否接收，再提交预约。'
+      await ElMessageBox.confirm(
+        isPastDeadline ? reminder + '所选预约时间已过，提交后将显示为逾期。' : reminder,
+        '当天入库提醒',
+        { type: 'warning', confirmButtonText: '仍然提交', cancelButtonText: '返回修改' }
+      )
+    } else if (isPastDeadline) {
       await ElMessageBox.confirm(
         '预约入库时间已经过去，提交后将显示为逾期。是否继续？',
         '核实截止时间',
@@ -1419,6 +1490,8 @@ const exportCsv = async () => {
   }
 }
 const openLinkedRecord = () => {
+  // 缓存页面也会收到全局路由变化，只处理属于加急页面自己的详情链接。
+  if (route.path !== pageRoutePath) return
   const id = Number(route.query.id)
   if (Number.isSafeInteger(id) && id > 0) openDetail(id)
 }
@@ -1437,7 +1510,7 @@ const beforeUnload = (event: BeforeUnloadEvent) => {
     event.returnValue = ''
   }
 }
-watch(() => route.query.id, openLinkedRecord)
+watch(() => [route.path, route.query.id], openLinkedRecord)
 onMounted(() => {
   window.addEventListener('beforeunload', beforeUnload)
   getList()
