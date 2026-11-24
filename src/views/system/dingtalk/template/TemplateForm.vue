@@ -68,23 +68,14 @@
           />
           <el-checkbox v-model="form.includeChildDepts" class="mt-8px">包含子部门</el-checkbox>
         </el-form-item>
-        <el-form-item label="指定接收人员（可选，最多20人）">
-          <el-select
-            v-model="form.defaultUserIds"
+        <el-form-item label="指定接收人员（可选）">
+          <UserSelectV2
+            :model-value="form.defaultUserIds"
+            :disabled="loading"
             multiple
-            filterable
-            clearable
-            :multiple-limit="20"
-            class="!w-full"
             placeholder="选择接收业务提醒的员工"
-          >
-            <el-option
-              v-for="user in receivers"
-              :key="user.id"
-              :value="user.id"
-              :label="`${formatReceiverLabel(user)}${user.dingTalkBound ? '' : ' · 未关联钉钉'}`"
-            />
-          </el-select>
+            @update:model-value="form.defaultUserIds = Array.isArray($event) ? $event : []"
+          />
           <div class="field-help"
             >部门成员在生成通知时与指定人员合并去重。业务已指定接收范围时，以业务范围为准。</div
           >
@@ -148,8 +139,8 @@
 </template>
 <script setup lang="ts">
 import * as Api from '@/api/system/dingtalk'
-import { formatReceiverLabel } from '../receiverLabel'
 import MessagePreview from '../components/MessagePreview.vue'
+import UserSelectV2 from '@/views/system/user/components/UserSelectV2.vue'
 import { handleTree } from '@/utils/tree'
 const props = defineProps<{ types: Api.MessageType[] }>()
 const emit = defineEmits(['success'])
@@ -157,7 +148,6 @@ const message = useMessage()
 const visible = ref(false)
 const loading = ref(false)
 const checking = ref(false)
-const receivers = ref<Api.ReceiverOption[]>([])
 const departmentTree = ref<Api.DepartmentOption[]>([])
 const mode = ref('create')
 const formRef = ref()
@@ -291,12 +281,7 @@ const open = async (type: string, id?: number) => {
   visible.value = true
   loading.value = true
   try {
-    const [people, departments] = await Promise.all([
-      Api.getReceiverOptions(),
-      Api.getDepartmentOptions()
-    ])
-    receivers.value = people
-    departmentTree.value = handleTree(departments)
+    departmentTree.value = handleTree(await Api.getDepartmentOptions())
     if (id) {
       form.value = await Api.getTemplate(id)
       form.value.defaultUserIds ||= []

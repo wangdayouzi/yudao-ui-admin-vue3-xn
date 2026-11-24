@@ -52,6 +52,7 @@
   <UserSelectDialogV2
     ref="dialogRef"
     :multiple="multiple"
+    :known-users="selectedItems"
     :deptId="deptId"
     @selected="handleSelected"
   />
@@ -194,15 +195,15 @@ const handleClick = (e: MouseEvent) => {
 }
 
 /** 弹窗选中回调 */
-const handleSelected = (rows: UserApi.UserVO[]) => {
-  if (!rows || rows.length === 0) {
+const handleSelected = (rows: UserApi.UserVO[], _activityId?: unknown, ids?: number[]) => {
+  if (!props.multiple && rows.length === 0) {
     return
   }
   selectedItems.value = rows
   if (props.multiple) {
     emit(
       'update:modelValue',
-      rows.map((item) => item.id)
+      ids ?? rows.map((item) => item.id)
     )
     emit('change', rows)
   } else {

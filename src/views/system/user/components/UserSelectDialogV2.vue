@@ -14,7 +14,7 @@
 -->
 <template>
   <Dialog :title="title" v-model="dialogVisible" width="80%" align-center append-to-body>
-    <el-row class="h-[calc(100vh-196px)]" :gutter="15">
+    <el-row :class="multiple ? 'h-[calc(100vh-320px)]' : 'h-[calc(100vh-196px)]'" :gutter="15">
       <!-- 左侧部门树 -->
       <el-col class="h-full" :span="5" :xs="24">
         <ContentWrap class="h-full" :body-style="{ height: '100%', '--el-card-padding': '0px' }">
@@ -144,6 +144,21 @@
       </el-col>
     </el-row>
     <template #footer>
+      <div v-if="multiple" class="mb-12px text-left">
+        <div class="mb-6px">已选人员（{{ selectedEntries.length }}）</div>
+        <el-scrollbar v-if="selectedEntries.length" max-height="80px">
+          <div class="flex flex-wrap gap-6px">
+            <el-tag
+              v-for="entry in selectedEntries"
+              :key="entry.id"
+              closable
+              @close="removeSelection(entry.id)"
+            >
+              {{ entry.label }}
+            </el-tag>
+          </div>
+        </el-scrollbar>
+      </div>
       <el-button type="primary" @click="confirmSelect">确 定</el-button>
       <el-button @click="dialogVisible = false">取 消</el-button>
     </template>
@@ -165,6 +180,7 @@ type UserSelectRow = UserApi.UserVO & {
 
 const props = withDefaults(
   defineProps<{
+    knownUsers?: UserApi.UserVO[]
     title?: string
     multiple?: boolean // true 多选（checkbox），false 单选（radio）
     deptId?: number // 部门 ID
@@ -177,7 +193,7 @@ const props = withDefaults(
 
 const message = useMessage()
 const emit = defineEmits<{
-  selected: [rows: UserApi.UserVO[], activityId?: any]
+  selected: [rows: UserApi.UserVO[], activityId?: any, ids?: number[]]
 }>()
 
 const dialogVisible = ref(false) // 弹窗是否展示
@@ -202,6 +218,25 @@ const selectedRadioId = ref<number>() // 单选模式：选中 ID
 const currentRadioRow = ref<UserSelectRow>() // 单选模式：选中行对象
 const preSelectedIds = ref<number[]>([]) // 打开弹窗时传入的已选 ID
 const preDisabledIds = ref<number[]>([]) // 打开弹窗时传入的禁选 ID
+const pendingSelectedIds = ref(new Set<number>())
+const selectedEntries = computed(() => {
+  const users = new Map(props.knownUsers?.map((user) => [user.id, user]))
+  const ids = new Set(pendingSelectedIds.value)
+  for (const row of selectedRows.value) {
+    users.set(row.id, row)
+    ids.add(row.id)
+  }
+  return Array.from(ids, (id) => {
+    const user = users.get(id)
+    return { id, user, label: user?.nickname || user?.username || `员工 ${id}` }
+  })
+})
+
+const removeSelection = (id: number) => {
+  pendingSelectedIds.value.delete(id)
+  const row = selectedRows.value.find((row) => row.id === id)
+  if (row) tableRef.value?.toggleRowSelection(row, false)
+}
 
 /** 多选：是否可以选中 */
 const selectable = (row: UserSelectRow) => {
@@ -276,16 +311,13 @@ const getList = async () => {
 
 /** 恢复预选状态（当前页可见范围内） */
 const applyPreSelection = () => {
-  if (preSelectedIds.value.length === 0) {
-    return
-  }
   if (props.multiple) {
     const table = tableRef.value
     if (!table) {
       return
     }
     list.value.forEach((row) => {
-      if (preSelectedIds.value.includes(row.id)) {
+      if (pendingSelectedIds.value.delete(row.id)) {
         table.toggleRowSelection(row, true)
       }
     })
@@ -318,11 +350,12 @@ const resetQuery = () => {
 /** 确认选择 */
 const confirmSelect = () => {
   if (props.multiple) {
-    if (selectedRows.value.length === 0) {
-      message.warning('请至少选择一条数据')
-      return
-    }
-    emit('selected', selectedRows.value, activityId.value)
+    emit(
+      'selected',
+      selectedEntries.value.flatMap(({ user }) => (user ? [user] : [])),
+      activityId.value,
+      selectedEntries.value.map(({ id }) => id)
+    )
   } else {
     if (!currentRadioRow.value) {
       message.warning('请选择一条数据')
@@ -351,6 +384,7 @@ const open = async (selectedIds?: number[], disabledIds?: number[], _activityId?
   selectedRadioId.value = undefined
   currentRadioRow.value = undefined
   preSelectedIds.value = (selectedIds ?? []).filter((id) => !preDisabledIds.value.includes(id))
+  pendingSelectedIds.value = new Set(props.multiple ? preSelectedIds.value : [])
   // 清空部门树选中 + 多选模式清空跨页缓存的勾选
   await nextTick()
   deptTreeRef.value?.reset()
