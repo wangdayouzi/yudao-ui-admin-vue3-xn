@@ -6,6 +6,8 @@ export interface MatrixInboundRecord {
   site: MatrixInboundSite
   basNo: string
   matrixKind: 'B' | 'P'
+  applicantId?: number
+  submitterName?: string
   applicantName: string
   appointmentUserIds: number[]
   createdAt: string

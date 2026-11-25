@@ -138,8 +138,8 @@
         min-width="130"
         show-overflow-tooltip
       />
-      <el-table-column label="入库登记人" min-width="115" show-overflow-tooltip>
-        <template #default="{ row }">{{ row.registeredName || '—' }}</template>
+      <el-table-column label="提交人" min-width="110" show-overflow-tooltip>
+        <template #default="{ row }">{{ row.submitterName || '—' }}</template>
       </el-table-column>
       <el-table-column label="提交时间" min-width="170">
         <template #default="{ row }">{{ displayTime(row.createdAt) }}</template>
@@ -147,7 +147,7 @@
       <el-table-column label="操作" width="285" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" @click="openDetail(row.id)">详情</el-button>
-          <template v-if="row.inboundStatus < 2">
+          <template v-if="row.inboundStatus < 2 && canManageAppointment(row)">
             <el-button
               v-hasPermi="['reagent:matrix-inbound:update']"
               link
@@ -301,9 +301,6 @@
       <el-descriptions-item label="登记时间">{{
         selected.registeredAt || '—'
       }}</el-descriptions-item>
-      <el-descriptions-item label="登记人">{{
-        selected.registeredName || '—'
-      }}</el-descriptions-item>
       <el-descriptions-item label="异常备注">{{
         selected.exceptionRemark || '—'
       }}</el-descriptions-item>
@@ -396,6 +393,10 @@ defineOptions({ name: 'ReagentMatrixInbound' })
 
 const message = useMessage()
 const userStore = useUserStore()
+const canManageAppointment = (row: Row) =>
+  userStore.getRoles.includes('super_admin') ||
+  row.applicantId === userStore.getUser.id ||
+  row.appointmentUserIds?.includes(userStore.getUser.id)
 const sites = { NINGBO: '宁波', SHANGHAI: '上海' }
 const results = {
   all: '全部',

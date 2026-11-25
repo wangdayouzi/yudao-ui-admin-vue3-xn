@@ -372,13 +372,35 @@
         >
       </el-form-item>
       <el-form-item v-if="appointmentMode === 'ONCE' || form.id" label="样本接收时间">
-        <el-date-picker
-          v-model="form.sampleReceivedTime"
-          type="datetime"
-          value-format="YYYY-MM-DD HH:mm:ss"
-          placeholder="选择日期和时间"
-          clearable
-        />
+        <div class="flex flex-col gap-8px">
+          <div
+            v-for="(_, index) in form.sampleReceivedTimes"
+            :key="index"
+            class="flex items-center gap-8px"
+          >
+            <el-date-picker
+              v-model="form.sampleReceivedTimes[index]"
+              type="datetime"
+              value-format="YYYY-MM-DD HH:mm:ss"
+              placeholder="选择日期和时间"
+            />
+            <el-button
+              v-if="form.sampleReceivedTimes.length > 1"
+              link
+              type="danger"
+              @click="form.sampleReceivedTimes.splice(index, 1)"
+              >移除</el-button
+            >
+          </div>
+          <el-button
+            v-if="form.sampleReceivedTimes.length < 20"
+            link
+            type="primary"
+            class="self-start"
+            @click="form.sampleReceivedTimes.push('')"
+            >＋ 添加接收时间</el-button
+          >
+        </div>
       </el-form-item>
       <el-form-item label="备注"
         ><el-input v-model="form.remark" type="textarea" :rows="2" maxlength="4000"
@@ -452,7 +474,10 @@
                 detail.appointmentUserIds?.length ? detail.contacts : '待确认'
               }}</el-descriptions-item>
               <el-descriptions-item label="样本接收时间">
-                {{ fmt(detail.sampleReceivedTime) }}
+                <template v-if="detail.sampleReceivedTimes?.length">
+                  <div v-for="time in detail.sampleReceivedTimes" :key="time">{{ fmt(time) }}</div>
+                </template>
+                <template v-else>—</template>
               </el-descriptions-item>
               <el-descriptions-item label="通知样品管理员" :span="2">{{
                 detail.noticeNames || '使用钉钉模板默认接收范围'
@@ -492,7 +517,7 @@
             <div class="my-16px flex gap-12px">
               <el-button v-if="canEdit(detail)" @click="openEdit(detail.id)">修改需求</el-button>
               <el-button
-                v-if="canEdit(detail)"
+                v-if="canEdit(detail) && isParty(detail)"
                 type="danger"
                 plain
                 :loading="acting"
@@ -710,10 +735,12 @@ const siteName = (site: UrgentSave['inboundSite']) => {
 }
 const overdue = (row: UrgentRecord) => row.status < 3 && dayjs(row.deadline).valueOf() < now.value
 const rowClass = ({ row }: { row: UrgentRecord }) => (overdue(row) ? 'urgent-overdue' : '')
+const canManageAppointment = (row: UrgentRecord) =>
+  isParty(row) || store.getRoles.includes('super_admin')
 const canEdit = (row: UrgentRecord) =>
-  isParty(row) && row.status < 3 && checkPermi(['reagent:sample-urgent:update'])
+  canManageAppointment(row) && row.status < 3 && checkPermi(['reagent:sample-urgent:update'])
 const canDelete = (row: UrgentRecord) =>
-  isParty(row) && checkPermi(['reagent:sample-urgent:update'])
+  canManageAppointment(row) && checkPermi(['reagent:sample-urgent:update'])
 const deletingId = ref<number>()
 const deleteRow = async (row: UrgentRecord) => {
   if (deletingId.value !== undefined || acting.value || saving.value) return
@@ -924,11 +951,11 @@ const suggestAppointmentUsers = async (input: string) => {
   const names = appointmentSearchEntries.value
     .filter(({ matches }) => matches(keyword))
     .map(({ person }) => person.name)
-  return [...new Set(names)]
-    .slice(0, 20)
-    .map((value) => ({ value }))
+  return [...new Set(names)].slice(0, 20).map((value) => ({ value }))
 }
-const emptyForm = (): UrgentSave => ({
+type UrgentForm = UrgentSave & { sampleReceivedTimes: string[] }
+const emptyForm = (): UrgentForm => ({
+  sampleReceivedTimes: [''],
   projectNo: '',
   clinicalId: undefined,
   newProject: false,
@@ -944,7 +971,7 @@ const emptyForm = (): UrgentSave => ({
   logisticsNo: '',
   remark: ''
 })
-const form = ref<UrgentSave>(emptyForm())
+const form = ref<UrgentForm>(emptyForm())
 
 // ==================== 临床方案 / BAS 下拉 ====================
 const clinicalOptions = ref<BasicDataApi.ReagentClinicalOptionVO[]>([])
@@ -1123,9 +1150,7 @@ const openEdit = async (id: number) => {
       noticeDeptIds: r.noticeDeptIds || [],
       inboundSite: r.inboundSite ?? undefined,
       deadline: dayjs(r.deadline).format('YYYY-MM-DD HH:mm:ss'),
-      sampleReceivedTime: r.sampleReceivedTime
-        ? dayjs(r.sampleReceivedTime).format('YYYY-MM-DD HH:mm:ss')
-        : undefined,
+      sampleReceivedTimes: r.sampleReceivedTimes?.length ? [...r.sampleReceivedTimes] : [''],
       expectedArrival: r.expectedArrival
         ? dayjs(r.expectedArrival).format('YYYY-MM-DD HH:mm:ss')
         : undefined,
@@ -1175,7 +1200,8 @@ const save = async () => {
       !submittedAt.isBefore(submittedAt.hour(15).minute(30).second(0).millisecond(0))
     const isPastDeadline = deadline.isBefore(submittedAt)
     if (lateSameDay) {
-      const reminder = '临近下班，样品组当天可安排的入库时间有限。如需今天入库，请先与样品组确认能否接收，再提交预约。'
+      const reminder =
+        '临近下班，样品组当天可安排的入库时间有限。如需今天入库，请先与样品组确认能否接收，再提交预约。'
       await ElMessageBox.confirm(
         isPastDeadline ? reminder + '所选预约时间已过，提交后将显示为逾期。' : reminder,
         '当天入库提醒',
@@ -1194,7 +1220,7 @@ const save = async () => {
       contacts: form.value.contacts.trim(),
       sampleScope: form.value.sampleScope.trim(),
       reason: form.value.reason.trim(),
-      sampleReceivedTime: form.value.sampleReceivedTime || undefined,
+      sampleReceivedTimes: form.value.sampleReceivedTimes.filter(Boolean),
       expectedArrival: form.value.expectedArrival || undefined,
       plannedTestTime: form.value.plannedTestTime || undefined
     }
@@ -1202,7 +1228,7 @@ const save = async () => {
       await Api.createPlan({
         template: {
           ...payload,
-          sampleReceivedTime: undefined,
+          sampleReceivedTimes: undefined,
           expectedArrival: undefined,
           plannedTestTime: undefined,
           logisticsNo: ''

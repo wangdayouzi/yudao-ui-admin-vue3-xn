@@ -12,7 +12,7 @@ export interface UrgentSave {
   inboundSite?: 'SHANGHAI' | 'NINGBO'
   deadline: string
   expectedArrival?: string
-  sampleReceivedTime?: string
+  sampleReceivedTimes?: string[]
   plannedTestTime?: string
   appointmentUserIds: number[]
   noticeUserIds: number[]
