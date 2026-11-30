@@ -130,7 +130,18 @@
           <el-input v-model="printForm.expireDate" placeholder="可修改" />
         </el-form-item>
         <el-form-item label="接收人" prop="receiverName">
-          <UserSelectV2 v-model="printForm.receiverId" placeholder="请选择接收人（显示昵称）" @change="onReceiverChange" />
+          <el-select
+            v-model="printForm.receiverId"
+            class="w-full"
+            placeholder="请选择接收人（显示昵称）"
+            filterable
+            clearable
+            :loading="receiversLoading"
+            @visible-change="loadReceivers"
+            @change="onReceiverChange"
+          >
+            <el-option v-for="person in receiverOptions" :key="person.id" :value="person.id" :label="person.nickname" />
+          </el-select>
         </el-form-item>
         <el-form-item label="接收日期" prop="receiveDate">
           <el-date-picker
@@ -190,7 +201,6 @@
 
 <script lang="ts" setup>
 import * as ReagentApi from '@/api/reagent/index'
-import UserSelectV2 from '@/views/system/user/components/UserSelectV2.vue'
 import { DICT_TYPE, getStrDictOptions } from '@/utils/dict'
 import { useUserStoreWithOut } from '@/store/modules/user'
 import dayjs from 'dayjs'
@@ -463,9 +473,19 @@ const onCurrentChange = (row: ReagentApi.ReagentLabelPrintVO) => {
 /** 标签上的 BASID 不显示来源区域前缀（NB-/SH-，不区分大小写）。 */
 const stripLabelBasIdPrefix = (value?: string) => (value || '').replace(/^(?:NB|SH)-/i, '')
 
-/** UserSelectV2 选中回调：取用户昵称 */
-const onReceiverChange = (item: any) => {
-  printForm.receiverName = item?.nickname || item?.username || ''
+const receiverOptions = ref<{ id: number; nickname: string }[]>([])
+const receiversLoading = ref(false)
+const loadReceivers = async (visible: boolean) => {
+  if (!visible || receiversLoading.value || receiverOptions.value.length) return
+  receiversLoading.value = true
+  try {
+    receiverOptions.value = await ReagentApi.getSharedReagentPeople()
+  } finally {
+    receiversLoading.value = false
+  }
+}
+const onReceiverChange = (id: number | undefined) => {
+  printForm.receiverName = receiverOptions.value.find((person) => person.id === id)?.nickname || ''
 }
 
 /** 导出旧版 Excel 键值对表格；不再作为 PT-P900 的正式打印链路。 */

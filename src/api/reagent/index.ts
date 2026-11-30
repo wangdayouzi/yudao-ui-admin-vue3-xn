@@ -399,3 +399,7 @@ export const getLabelPrintJob = (id: number): Promise<ReagentLabelPrintJobVO> =>
 export const getRecentLabelPrintJobs = (): Promise<ReagentLabelPrintJobVO[]> => {
   return request.get({ url: '/reagent/label-print/jobs/recent' })
 }
+
+
+export const getSharedReagentPeople = () =>
+  request.get<{ id: number; nickname: string }[]>({ url: '/reagent/shared-people/simple-list' })

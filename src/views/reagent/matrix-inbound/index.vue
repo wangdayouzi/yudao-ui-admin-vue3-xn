@@ -386,7 +386,7 @@ import { useUserStore } from '@/store/modules/user'
 import type { FormInstance, FormRules } from 'element-plus'
 import type { TableInstance } from 'element-plus'
 import dayjs from 'dayjs'
-import { getSimpleUserList } from '@/api/system/user'
+import { getSharedReagentPeople } from '@/api/reagent'
 import { createPersonSearch, normalizePersonKeyword } from '@/utils/personSearch'
 
 defineOptions({ name: 'ReagentMatrixInbound' })
@@ -725,7 +725,7 @@ const loadPeople = async (visible: boolean, refresh = false) => {
   if (people.value && !refresh) return
   if (!peopleRequest) {
     peopleLoading.value = true
-    peopleRequest = getSimpleUserList()
+    peopleRequest = getSharedReagentPeople()
       .then((users) => {
         people.value = users
       })

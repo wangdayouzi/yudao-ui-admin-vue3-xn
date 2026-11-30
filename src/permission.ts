@@ -2,7 +2,7 @@ import router from './router'
 import type { RouteRecordRaw } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { isRelogin } from '@/config/axios/service'
-import { getAccessToken, removeToken, setToken } from '@/utils/auth'
+import { getAccessToken, removeToken, setTenantId, setToken } from '@/utils/auth'
 import { deleteUserCache } from '@/hooks/web/useCache'
 import { useTitle } from '@/hooks/web/useTitle'
 import { useNProgress } from '@/hooks/web/useNProgress'
@@ -63,6 +63,12 @@ router.beforeEach(async (to, from) => {
 
   // 钉钉 OAuth 首次设密回调会落在任意前端路径；统一转到登录页展示设置密码弹窗。
   const passwordSetupToken = to.query.passwordSetupToken as string
+  const callbackTenantId = Number(to.query.tenantId)
+  if ((to.query.token || passwordSetupToken) && Number.isSafeInteger(callbackTenantId) && callbackTenantId > 0) {
+    deleteUserCache()
+    useUserStoreWithOut().resetState()
+    setTenantId(callbackTenantId)
+  }
   if (to.path !== '/login' && to.query.passwordSetupRequired === 'true' && passwordSetupToken) {
     return {
       path: '/login',

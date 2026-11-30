@@ -310,9 +310,9 @@
 </template>
 
 <script lang="ts" setup>
+import { getSharedReagentPeople } from '@/api/reagent'
 import * as ReagentApi from '@/api/reagent'
 import * as BasicDataApi from '@/api/reagent/basicData'
-import * as UserApi from '@/api/system/user'
 import { formatDate } from '@/utils/formatTime'
 import { createPersonSearch, normalizePersonKeyword } from '@/utils/personSearch'
 import router from '@/router'
@@ -497,7 +497,7 @@ const searchUsers = async (keyword: string) => {
   userLoading.value = true
   try {
     if (!allUserOptions.value.length) {
-      allUserOptions.value = await UserApi.getSimpleUserList(true)
+      allUserOptions.value = await getSharedReagentPeople()
     }
     userOptions.value = userSearchEntries.value
       .filter(({ matches }) => matches(searchValue))

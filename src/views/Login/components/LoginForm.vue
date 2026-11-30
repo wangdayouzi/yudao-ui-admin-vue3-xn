@@ -17,13 +17,18 @@
       </el-col>
       <el-col :span="24" class="px-10px">
         <el-form-item v-if="loginData.tenantEnable === 'true'" prop="tenantName">
-          <el-input
-            v-model="loginData.loginForm.tenantName"
-            :placeholder="t('login.tenantNamePlaceholder')"
-            :prefix-icon="iconHouse"
-            link
-            type="primary"
-          />
+          <div class="w-full flex items-center">
+            <span class="mr-10px shrink-0 whitespace-nowrap text-14px">登录区域</span>
+            <el-select
+              v-model="loginData.loginForm.tenantName"
+              aria-label="登录区域"
+              class="flex-1"
+              placeholder="请选择"
+              :loading="loadingTenants"
+            >
+              <el-option v-for="tenant in tenantOptions" :key="tenant.id" :label="tenant.name" :value="tenant.name" />
+            </el-select>
+          </div>
         </el-form-item>
       </el-col>
       <el-col :span="24" class="px-10px">
@@ -55,6 +60,7 @@
                 {{ t('login.remember') }}
               </el-checkbox>
             </el-col>
+            <!-- 忘记密码入口：暂时隐藏，需要恢复时取消下面的注释
             <el-col :offset="6" :span="12">
               <el-link
                 class="float-right"
@@ -64,6 +70,7 @@
                 {{ t('login.forgetPassword') }}
               </el-link>
             </el-col>
+            -->
           </el-row>
         </el-form-item>
       </el-col>
@@ -82,6 +89,7 @@
         mode="pop"
         @success="handleLogin"
       />
+      <!-- 手机登录 / 二维码登录入口：暂时隐藏，需要恢复时取消下面的注释
       <el-col :span="24" class="px-10px">
         <el-form-item>
           <el-row :gutter="5" justify="space-between" style="width: 100%">
@@ -98,6 +106,7 @@
           </el-row>
         </el-form-item>
       </el-col>
+      -->
       <el-divider content-position="center">{{ t('login.otherLogin') }}</el-divider>
       <el-col :span="24" class="px-10px">
         <el-form-item>
@@ -166,12 +175,13 @@ defineOptions({ name: 'LoginForm' })
 
 const { t } = useI18n()
 const message = useMessage()
-const iconHouse = useIcon({ icon: 'ep:house' })
 const iconAvatar = useIcon({ icon: 'ep:avatar' })
 const iconLock = useIcon({ icon: 'ep:lock' })
 const formLogin = ref()
 const { validForm } = useFormValid(formLogin)
-const { setLoginState, getLoginState } = useLoginState()
+// 「手机登录 / 二维码登录 / 忘记密码」入口暂时注释，恢复入口时把 setLoginState 一起放开
+// const { setLoginState, getLoginState } = useLoginState()
+const { getLoginState } = useLoginState()
 const { currentRoute, push, resolve } = useRouter()
 const permissionStore = usePermissionStore()
 const redirect = ref<string>('')
@@ -223,6 +233,22 @@ const getCode = async () => {
     verify.value.show()
   }
 }
+const tenantOptions = ref<{ id: number; name: string }[]>([])
+const loadingTenants = ref(false)
+
+const loadTenantOptions = async () => {
+  if (loginData.tenantEnable !== 'true') return
+  loadingTenants.value = true
+  try {
+    tenantOptions.value = await LoginApi.getLoginTenants()
+    if (!tenantOptions.value.some((tenant) => tenant.name === loginData.loginForm.tenantName)) {
+      loginData.loginForm.tenantName = ''
+    }
+  } finally {
+    loadingTenants.value = false
+  }
+}
+
 // 获取租户 ID
 const getTenantId = async () => {
   if (loginData.tenantEnable === 'true') {
@@ -230,11 +256,11 @@ const getTenantId = async () => {
     authUtil.setTenantId(res)
   }
 }
-// 扫码登录与账号登录一样，先确定租户。
-const handleQrcodeLogin = async () => {
-  await getTenantId()
-  setLoginState(LoginStateEnum.QR_CODE)
-}
+// 扫码登录与账号登录一样，先确定租户；入口暂时注释，恢复「二维码登录」按钮时一并放开
+// const handleQrcodeLogin = async () => {
+//   await getTenantId()
+//   setLoginState(LoginStateEnum.QR_CODE)
+// }
 // 记住我
 const getLoginFormCache = () => {
   const loginForm = authUtil.getLoginForm()
@@ -440,9 +466,12 @@ watch(
   },
   { immediate: true }
 )
-onMounted(() => {
+onMounted(async () => {
   getLoginFormCache()
-  getTenantByWebsite()
+  await loadTenantOptions()
+  if (currentRoute.value.query.passwordSetupRequired !== 'true') {
+    await getTenantByWebsite()
+  }
 })
 </script>
 
