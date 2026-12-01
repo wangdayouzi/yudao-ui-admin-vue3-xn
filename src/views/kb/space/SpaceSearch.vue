@@ -1,0 +1,457 @@
+<template>
+  <section>
+    <el-form :inline="true" @submit.prevent="runFirst">
+      <el-form-item
+        ><el-input v-model="query.keyword" placeholder="标题、正文或编号" clearable
+      /></el-form-item>
+      <el-form-item
+        ><el-select v-model="query.spaceId" class="!w-150px" placeholder="全部可读库" clearable>
+          <el-option
+            v-for="space in spaces"
+            :key="space.id"
+            :label="space.name"
+            :value="space.id"
+          /> </el-select
+      ></el-form-item>
+      <el-form-item><el-input v-model="query.label" placeholder="标签" clearable /></el-form-item>
+      <el-form-item label="文档编号"
+        ><el-input v-model="query.documentCode" clearable
+      /></el-form-item>
+      <el-form-item label="创建人"
+        ><UserSelect v-model="query.creatorUserId" class="!w-160px"
+      /></el-form-item>
+      <!-- 自定义属性按类型渲染；只有选中单个库时才会有属性定义。 -->
+      <el-form-item v-for="field in fields" :key="field.code" :label="field.name">
+        <el-select
+          v-if="field.type === 'SELECT'"
+          v-model="selectFilters[field.code]"
+          class="!w-160px"
+          clearable
+          placeholder="全部"
+        >
+          <el-option
+            v-for="option in field.options"
+            :key="option"
+            :label="option"
+            :value="option"
+          />
+        </el-select>
+        <el-select
+          v-else-if="field.type === 'MULTISELECT'"
+          v-model="multiFilters[field.code]"
+          class="!w-220px"
+          multiple
+          collapse-tags
+          clearable
+          placeholder="全部"
+        >
+          <el-option
+            v-for="option in field.options"
+            :key="option"
+            :label="option"
+            :value="option"
+          />
+        </el-select>
+        <el-date-picker
+          v-else-if="field.type === 'DATE'"
+          v-model="dateFilters[field.code]"
+          class="!w-160px"
+          type="date"
+          value-format="YYYY-MM-DD"
+          placeholder="选择日期"
+          clearable
+        />
+        <UserSelect
+          v-else-if="field.type === 'USER'"
+          v-model="userFilters[field.code]"
+          class="!w-160px"
+        />
+        <el-input
+          v-else
+          v-model="textFilters[field.code]"
+          class="!w-160px"
+          maxlength="500"
+          clearable
+        />
+      </el-form-item>
+      <el-form-item label="更新时间">
+        <el-date-picker
+          v-model="updated"
+          type="datetimerange"
+          start-placeholder="开始时间"
+          end-placeholder="结束时间"
+        />
+      </el-form-item>
+      <el-form-item
+        ><el-select v-model="query.reviewStatus" class="!w-130px" placeholder="审阅状态" clearable>
+          <el-option label="未审阅" value="UNREVIEWED" />
+          <el-option
+            v-for="(label, value) in reviewLabels"
+            :key="value"
+            :label="label"
+            :value="value"
+          /> </el-select
+      ></el-form-item>
+      <el-form-item
+        ><el-button type="primary" @click="runFirst">搜索</el-button
+        ><el-button @click="reset">重置</el-button
+        ><el-button :loading="exporting" @click="exportCsv">导出 CSV</el-button></el-form-item
+      >
+    </el-form>
+    <p v-if="!query.spaceId" class="mb-8px text-12px text-[var(--el-text-color-secondary)]">
+      选择单个知识库后可筛选其自定义属性
+    </p>
+    <el-table v-loading="loading" :data="results" empty-text="没有可访问的匹配内容">
+      <el-table-column label="文档" min-width="160"
+        ><template #default="{ row }">
+          <el-button link type="primary" @click="emit('openDocument', row.spaceId, row.id)">{{
+            row.title
+          }}</el-button>
+        </template></el-table-column
+      >
+      <el-table-column prop="number" label="编号" width="140" />
+      <el-table-column label="知识库" min-width="140"
+        ><template #default="{ row }">{{
+          spaceNames[row.spaceId] ?? '#' + row.spaceId
+        }}</template></el-table-column
+      >
+      <el-table-column label="类型" width="85"
+        ><template #default="{ row }">{{
+          row.type === 'FILE' ? '文件' : '文档'
+        }}</template></el-table-column
+      >
+      <el-table-column label="有效性" width="105"
+        ><template #default="{ row }">{{ reviewText(row) }}</template></el-table-column
+      >
+      <el-table-column label="标签" min-width="120">
+        <template #default="{ row }">
+          <div v-if="row.labels?.length" class="flex flex-wrap gap-4px">
+            <el-tag v-for="label in row.labels" :key="label" size="small" effect="plain">{{
+              label
+            }}</el-tag>
+          </div>
+          <span v-else class="text-12px text-[var(--el-text-color-secondary)]">—</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="自定义属性" min-width="200">
+        <template #default="{ row }">
+          <div
+            v-if="attributeEntries(row).length"
+            class="flex flex-wrap items-center gap-x-8px gap-y-2px text-12px"
+          >
+            <span
+              v-for="entry in shownAttributes(row)"
+              :key="entry.name"
+              class="max-w-180px truncate"
+              :title="entry.name + '：' + entry.text"
+            >
+              <span class="text-[var(--el-text-color-secondary)]">{{ entry.name }}:</span>
+              {{ entry.text }}
+            </span>
+            <el-tooltip v-if="hiddenAttributeCount(row)" placement="top">
+              <template #content>
+                <div v-for="entry in attributeEntries(row)" :key="entry.name">
+                  {{ entry.name }}：{{ entry.text }}
+                </div>
+              </template>
+              <el-tag size="small" effect="plain">+{{ hiddenAttributeCount(row) }}</el-tag>
+            </el-tooltip>
+          </div>
+          <span v-else class="text-12px text-[var(--el-text-color-secondary)]">—</span>
+        </template>
+      </el-table-column>
+      <el-table-column prop="creatorUserId" label="创建人 ID" width="100" />
+      <el-table-column label="更新时间" width="180"
+        ><template #default="{ row }">{{ kbTime(row.updatedAt, '') }}</template></el-table-column
+      >
+      <el-table-column prop="summary" label="摘要" min-width="240" />
+    </el-table>
+    <el-pagination
+      v-model:current-page="query.pageNo"
+      :page-size="query.pageSize"
+      :total="total"
+      class="mt-12px"
+      layout="total, prev, pager, next"
+      @current-change="run"
+    />
+  </section>
+</template>
+
+<script setup lang="ts">
+import { computed, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { useMessage } from '@/hooks/web/useMessage'
+import { search } from '@/api/kb/search'
+import type { KbSearchQuery, KbSearchResult } from '@/api/kb/search'
+import {
+  listDefinitions,
+  reviewLabels,
+  type AttributeDefinition,
+  type ReviewResult
+} from '@/api/kb/metadata'
+import UserSelect from '@/views/system/user/components/UserSelect.vue'
+import { getSimpleUserList } from '@/api/system/user'
+import type { KbSpace } from '@/api/kb/space'
+import { kbTime } from './kbTime'
+import { multiText } from './kbAttributes'
+import { downloadCsv } from './kbExport'
+
+const props = defineProps<{ spaces: KbSpace[] }>()
+const emit = defineEmits<{ openDocument: [spaceId: number, nodeId: number] }>()
+
+const message = useMessage()
+const loading = ref(false)
+const route = useRoute()
+const query = reactive<KbSearchQuery>({ pageNo: 1, pageSize: 10 })
+const results = ref<KbSearchResult[]>([])
+const total = ref(0)
+const fields = ref<AttributeDefinition[]>([])
+/** 跨库搜索时按 spaceId 缓存属性定义，用于把属性 code 还原成名称、识别多选类型。 */
+const definitionsBySpace = ref<Record<number, AttributeDefinition[]>>({})
+const definitionRequests = new Map<number, Promise<void>>()
+const textFilters = ref<Record<string, string>>({})
+const selectFilters = ref<Record<string, string>>({})
+const multiFilters = ref<Record<string, string[]>>({})
+const dateFilters = ref<Record<string, string>>({})
+const userFilters = ref<Record<string, number | undefined>>({})
+const updated = ref<[Date, Date]>()
+const exporting = ref(false)
+const spaceNames = computed(() =>
+  Object.fromEntries(props.spaces.map((space) => [space.id, space.name]))
+)
+let generation = 0
+
+function clearAttributeFilters() {
+  textFilters.value = {}
+  selectFilters.value = {}
+  multiFilters.value = {}
+  dateFilters.value = {}
+  userFilters.value = {}
+}
+
+/** 按需加载某个库的属性定义，失败时缓存空数组避免反复重试。 */
+function loadDefinitionsFor(spaceId: number): Promise<void> {
+  if (definitionsBySpace.value[spaceId]) return Promise.resolve()
+  const pending = definitionRequests.get(spaceId)
+  if (pending) return pending
+  const request = listDefinitions(spaceId)
+    .then((definitions) => {
+      definitionsBySpace.value = { ...definitionsBySpace.value, [spaceId]: definitions }
+    })
+    .catch(() => {
+      definitionsBySpace.value = { ...definitionsBySpace.value, [spaceId]: [] }
+    })
+    .finally(() => {
+      definitionRequests.delete(spaceId)
+    })
+  definitionRequests.set(spaceId, request)
+  return request
+}
+
+/** 搜索结果可能跨库，补齐每行所属库的属性定义后才能正确展示属性名。 */
+function ensureDefinitions(spaceIds: number[]) {
+  return Promise.all([...new Set(spaceIds)].map((spaceId) => loadDefinitionsFor(spaceId)))
+}
+
+watch(
+  () => query.spaceId,
+  async (spaceId, _, cleanup) => {
+    let current = true
+    cleanup(() => (current = false))
+    fields.value = []
+    clearAttributeFilters()
+    if (!spaceId) return
+    const definitions = await listDefinitions(spaceId)
+    if (!current) return
+    definitionsBySpace.value = { ...definitionsBySpace.value, [spaceId]: definitions }
+    fields.value = definitions.filter((field) => field.enabled)
+  }
+)
+
+/** 按属性类型收集筛选值；多选值转成 JSON 数组字符串与后端存储格式一致。 */
+function collectAttributeFilters(): Record<string, string> {
+  const filters: Record<string, string> = {}
+  for (const field of fields.value) {
+    const value =
+      field.type === 'MULTISELECT'
+        ? multiFilters.value[field.code]?.length
+          ? JSON.stringify(multiFilters.value[field.code])
+          : undefined
+        : field.type === 'SELECT'
+          ? selectFilters.value[field.code]
+          : field.type === 'DATE'
+            ? dateFilters.value[field.code]
+            : field.type === 'USER'
+              ? userFilters.value[field.code]?.toString()
+              : textFilters.value[field.code]
+    const text = value?.trim()
+    if (text) filters[field.code] = text
+  }
+  return filters
+}
+
+async function run() {
+  const attempt = ++generation
+  loading.value = true
+  try {
+    const filters = collectAttributeFilters()
+    const page = await search({
+      ...query,
+      updatedFrom: updated.value?.[0]?.toISOString(),
+      updatedTo: updated.value?.[1]?.toISOString(),
+      attributeFilters: Object.keys(filters).length ? JSON.stringify(filters) : undefined
+    })
+    if (attempt !== generation) return
+    results.value = page.list
+    total.value = page.total
+    // 不等属性定义加载完再渲染，先出结果，名称回填后自动更新。
+    void ensureDefinitions(page.list.map((row) => row.spaceId))
+  } finally {
+    if (attempt === generation) loading.value = false
+  }
+}
+function runFirst() {
+  query.pageNo = 1
+  return run()
+}
+
+interface AttributeEntry {
+  name: string
+  text: string
+}
+
+function fieldDefinition(spaceId: number, code: string) {
+  return (
+    definitionsBySpace.value[spaceId]?.find((field) => field.code === code) ??
+    fields.value.find((field) => field.code === code)
+  )
+}
+
+function fieldName(spaceId: number, code: string) {
+  return fieldDefinition(spaceId, code)?.name ?? code
+}
+
+/** 多选值是 JSON 数组字符串；定义未加载时用值本身是否以 [ 开头兜底识别。 */
+function attributeText(spaceId: number, code: string, value: string) {
+  const field = fieldDefinition(spaceId, code)
+  if (field?.type === 'MULTISELECT' || (!field && value.trim().startsWith('['))) {
+    return multiText(value, value)
+  }
+  return value
+}
+
+function attributeEntries(row: KbSearchResult): AttributeEntry[] {
+  return Object.entries(row.attributes ?? {})
+    .filter(([, value]) => value != null && value !== '')
+    .map(([code, value]) => ({
+      name: fieldName(row.spaceId, code),
+      text: attributeText(row.spaceId, code, value as string)
+    }))
+}
+
+function shownAttributes(row: KbSearchResult) {
+  return attributeEntries(row).slice(0, 3)
+}
+function hiddenAttributeCount(row: KbSearchResult) {
+  return Math.max(0, attributeEntries(row).length - 3)
+}
+
+function reviewText(row: KbSearchResult) {
+  if (!row.reviewStatus) return '未审阅'
+  return reviewLabels[row.reviewStatus as ReviewResult] ?? row.reviewStatus
+}
+
+let creatorNames: Map<number, string> | undefined
+let creatorNamesLoading: Promise<Map<number, string>> | undefined
+
+/** 搜索响应只有创建人 ID；导出前按需拉一次用户精简列表换成姓名，失败则退回 ID。 */
+function loadCreatorNames(): Promise<Map<number, string>> {
+  if (creatorNames) return Promise.resolve(creatorNames)
+  if (creatorNamesLoading) return creatorNamesLoading
+  const request = getSimpleUserList()
+    .then((users) => {
+      const map = new Map(users.map((user) => [user.id, user.nickname || String(user.id)]))
+      creatorNames = map
+      return map
+    })
+    .catch(() => {
+      const map = new Map<number, string>()
+      creatorNames = map
+      return map
+    })
+    .finally(() => {
+      creatorNamesLoading = undefined
+    })
+  creatorNamesLoading = request
+  return request
+}
+
+/** 导出当前页为 UTF-8 BOM 的 CSV，列与后端搜索页展示口径一致。 */
+async function exportCsv() {
+  if (!results.value.length) {
+    message.warning('当前没有可导出的结果')
+    return
+  }
+  exporting.value = true
+  try {
+    // 导出期间用户可能继续搜索，先快照当前页，避免导出到一半换了结果集。
+    const source = [...results.value]
+    // 等属性定义补齐，避免跨库结果里出现属性 code。
+    await ensureDefinitions(source.map((row) => row.spaceId))
+    const names = await loadCreatorNames()
+    const rows: Array<Array<string | null>> = [
+      ['标题', '编号', '知识库', '类型', '有效性', '创建人', '更新时间', '标签', '自定义属性']
+    ]
+    for (const row of source) {
+      rows.push([
+        row.title,
+        row.number ?? '',
+        spaceNames.value[row.spaceId] ?? String(row.spaceId),
+        row.type === 'FILE' ? '文件' : '文档',
+        reviewText(row),
+        names.get(row.creatorUserId) ?? String(row.creatorUserId ?? ''),
+        kbTime(row.updatedAt, ''),
+        (row.labels ?? []).join('、'),
+        attributeEntries(row)
+          .map((entry) => entry.name + '：' + entry.text)
+          .join('；')
+      ])
+    }
+    // kbTime 出来的 YYYY-MM-DD HH:mm:ss 去掉分隔符即安全的时间戳。
+    const timestamp = kbTime(Date.now(), '').replace(/[-: ]/g, '')
+    downloadCsv('知识库搜索结果-' + timestamp + '.csv', rows)
+    message.success('已开始下载')
+  } catch {
+    message.error('导出失败，请稍后重试')
+  } finally {
+    exporting.value = false
+  }
+}
+
+watch(
+  () => [route.query.label, route.query.spaceId, route.query.keyword],
+  ([label, id, keyword]) => {
+    query.label = typeof label === 'string' ? label : undefined
+    query.keyword = typeof keyword === 'string' ? keyword : undefined
+    const selected = Number(id)
+    query.spaceId = Number.isSafeInteger(selected) && selected > 0 ? selected : undefined
+    void runFirst()
+  },
+  { immediate: true }
+)
+function reset() {
+  clearAttributeFilters()
+  updated.value = undefined
+  Object.assign(query, {
+    keyword: undefined,
+    documentCode: undefined,
+    creatorUserId: undefined,
+    spaceId: undefined,
+    label: undefined,
+    attributeCode: undefined,
+    attributeValue: undefined,
+    reviewStatus: undefined
+  })
+  return runFirst()
+}
+</script>

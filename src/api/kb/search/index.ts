@@ -1,0 +1,35 @@
+import request from '@/config/axios'
+
+export interface KbSearchResult {
+  id: number
+  spaceId: number
+  title: string
+  number: string | null
+  summary: string
+  labels: string[]
+  /** 属性 code → 值；多选值仍是 JSON 数组字符串，空值为 null。 */
+  attributes?: Record<string, string | null>
+  reviewStatus?: string
+  type: 'RICH_TEXT' | 'FILE'
+  creatorUserId: number
+  updatedAt: string
+}
+export interface KbSearchQuery {
+  spaceId?: number
+  keyword?: string
+  documentCode?: string
+  creatorUserId?: number
+  updatedFrom?: string
+  updatedTo?: string
+  attributeFilters?: string
+  label?: string
+  attributeCode?: string
+  attributeValue?: string
+  reviewStatus?: string
+  pageNo: number
+  pageSize: number
+}
+export const search = (params: KbSearchQuery) =>
+  request.get<{ list: KbSearchResult[]; total: number }>({ url: '/kb/search/page', params })
+export const reindex = (spaceId: number) =>
+  request.post<number>({ url: '/kb/search/reindex-space', params: { spaceId } })

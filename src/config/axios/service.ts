@@ -160,6 +160,11 @@ service.interceptors.response.use(
     const code = data.code ?? result_code
     // 获取错误信息
     const msg = data.msg || errorCode[code] || errorCode['default']
+    if (config.url === '/system/auth/get-permission-info' && code === 1_002_015_000) {
+      const error = new Error(msg)
+      error.name = 'InvalidTenantSession'
+      throw error
+    }
     if (ignoreMsgs.indexOf(msg) !== -1) {
       // 如果是忽略的错误码，直接返回 msg 异常
       return Promise.reject(msg)

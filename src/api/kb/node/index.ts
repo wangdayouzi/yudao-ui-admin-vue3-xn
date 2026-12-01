@@ -1,0 +1,52 @@
+import request from '@/config/axios'
+import type { KbAction, KbGrant } from '@/api/kb/space'
+
+export type KbAclMode = 'INHERIT' | 'EXPLICIT'
+export interface KbNode {
+  id: number
+  spaceId: number
+  parentId: number | null
+  type: 'FOLDER' | 'DOCUMENT'
+  title: string
+  aclMode: KbAclMode
+  revision: number
+  actions: KbAction[]
+}
+export interface KbTree {
+  rootActions: KbAction[]
+  nodes: KbNode[]
+}
+export interface KbNodeAcl {
+  mode: KbAclMode
+  inheritsFrom: number | null
+  grants: KbGrant[]
+}
+
+export const getTree = (spaceId: number) =>
+  request.get<KbTree>({ url: '/kb/node/tree', params: { spaceId } })
+export const createFolder = (data: {
+  spaceId: number
+  parentId: number | null
+  title: string
+  requestId: string
+}) => request.post<number>({ url: '/kb/node/folder', data })
+export const rename = (id: number, revision: number, title: string) =>
+  request.put({ url: '/kb/node/rename', params: { id }, data: { revision, title } })
+export const recycle = (id: number, revision: number) =>
+  request.delete({ url: '/kb/node/recycle', params: { id, revision } })
+export const getMoveSpaces = (id: number) =>
+  request.get<Array<{ id: number; name: string }>>({ url: '/kb/node/move-spaces', params: { id } })
+export const move = (
+  id: number,
+  data: { revision: number; spaceId: number; parentId: number | null }
+) => request.put({ url: '/kb/node/move', params: { id }, data })
+export const getAcl = (id: number) =>
+  request.get<KbNodeAcl>({ url: '/kb/node/acl', params: { id } })
+export const saveAcl = (
+  id: number,
+  data: { revision: number; mode: KbAclMode; grants: KbGrant[] | null; retainVisitor?: boolean }
+) => request.put({ url: '/kb/node/acl', params: { id }, data })
+export const getDefaultAcl = (spaceId: number) =>
+  request.get<KbGrant[]>({ url: '/kb/node/default-acl', params: { spaceId } })
+export const saveDefaultAcl = (spaceId: number, revision: number, grants: KbGrant[]) =>
+  request.put({ url: '/kb/node/default-acl', params: { spaceId }, data: { revision, grants } })

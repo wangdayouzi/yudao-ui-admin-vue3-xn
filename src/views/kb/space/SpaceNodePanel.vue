@@ -1,0 +1,1188 @@
+<template>
+  <div
+    v-loading="loading"
+    class="mt-16px"
+    :class="{
+      grid: workspace,
+      'items-start': workspace,
+      'md:grid-cols-[var(--kb-sidebar-width)_10px_minmax(0,1fr)]': workspace && !sidebarCollapsed,
+      'md:grid-cols-[minmax(0,1fr)]': workspace && sidebarCollapsed
+    }"
+    :style="workspace ? { '--kb-sidebar-width': `${sidebarWidth}px` } : undefined"
+  >
+    <div
+      v-show="!sidebarCollapsed"
+      class="min-w-0 md:sticky md:top-16px md:max-h-[calc(100vh-200px)] md:overflow-y-auto md:pr-16px"
+    >
+      <div
+        class="flex items-center rounded hover:bg-[var(--el-fill-color-light)]"
+        :class="{ 'bg-[var(--el-fill-color-light)] text-[var(--el-color-primary)]': isHome }"
+      >
+        <button
+          type="button"
+          class="flex h-40px flex-1 cursor-pointer items-center gap-6px border-0 bg-transparent px-8px text-inherit"
+          :aria-current="isHome ? 'page' : undefined"
+          @click="goHome"
+        >
+          <Icon icon="ep:home-filled" />主页
+        </button>
+        <el-button
+          link
+          class="mr-8px"
+          aria-label="收起目录"
+          title="收起目录"
+          @click="sidebarCollapsed = true"
+        >
+          <Icon icon="ep:fold" />
+        </el-button>
+      </div>
+      <div class="flex h-40px items-center justify-between px-8px">
+        <span class="font-600">目录</span>
+        <el-dropdown
+          v-if="rootActions.includes('UPLOAD') && canCreate"
+          class="ml-auto shrink-0"
+          trigger="click"
+          @command="createAtRoot"
+        >
+          <el-button link aria-label="在知识库根目录新建" title="在知识库根目录新建">
+            <Icon icon="ep:plus" />
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item v-if="canCreateFolder" command="folder"
+                >新建文件夹</el-dropdown-item
+              >
+              <el-dropdown-item v-if="canCreateDocument" command="document"
+                >新建文档</el-dropdown-item
+              >
+              <el-dropdown-item v-if="canCreateDocument" command="upload"
+                >上传文件</el-dropdown-item
+              >
+              <el-dropdown-item v-if="canCreateDocument" command="import"
+                >批量导入</el-dropdown-item
+              >
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+      </div>
+      <el-input
+        v-model="treeFilter"
+        class="mb-8px"
+        size="small"
+        clearable
+        placeholder="筛选目录或文档"
+      />
+      <el-tree
+        ref="treeRef"
+        class="kb-sidebar-tree py-4px"
+        :data="treeItems"
+        :filter-node-method="filterNode"
+        node-key="id"
+        :props="{ label: 'title', children: 'children' }"
+        empty-text="当前没有可访问的内容"
+        highlight-current
+        :expand-on-click-node="false"
+        :current-node-key="currentNodeId"
+        :default-expanded-keys="expandedKeys"
+        @node-click="selectNode"
+        :draggable="checkPermi(['kb:node:update'])"
+        :allow-drag="allowDrag"
+        :allow-drop="allowDrop"
+        @node-drop="dropNode"
+      >
+        <template #default="{ data }">
+          <div
+            class="kb-tree-node group flex w-full items-center gap-6px px-8px"
+            tabindex="0"
+            @contextmenu.prevent.stop="showContext($event, data)"
+            @keydown="handleShortcut($event, data)"
+          >
+            <Icon
+              :icon="data.type === 'FOLDER' ? 'ep:folder' : 'ep:document'"
+              class="shrink-0 text-16px text-[var(--el-text-color-secondary)]"
+            />
+            <span class="min-w-0 flex-1 truncate" :title="data.title">{{ data.title }}</span>
+            <el-button
+              v-if="nodeActions(data).length"
+              class="kb-node-more shrink-0"
+              link
+              aria-label="更多操作"
+              @click.stop="showContext($event, data)"
+              ><Icon icon="ep:more-filled"
+            /></el-button>
+          </div>
+        </template>
+      </el-tree>
+      <el-button v-if="canUseRecycle" link class="my-8px px-8px" @click="runTool('recycle')">
+        <Icon icon="ep:delete" class="mr-6px" />最近删除
+      </el-button>
+    </div>
+    <div
+      v-if="workspace && !sidebarCollapsed"
+      class="hidden cursor-col-resize self-stretch border-0 border-l border-solid border-[var(--el-border-color-lighter)] hover:border-[var(--el-color-primary)] md:block"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="调整目录宽度"
+      title="拖动调整目录宽度，双击恢复默认"
+      @pointerdown.prevent="startResize"
+      @dblclick="resetSidebarWidth"
+    ></div>
+
+    <section v-if="workspace" class="min-w-0">
+      <el-button v-if="sidebarCollapsed" link class="mb-8px" @click="sidebarCollapsed = false">
+        <Icon icon="ep:expand" />显示目录
+      </el-button>
+      <div class="mb-8px flex flex-wrap items-center gap-8px">
+        <div v-if="isHome" class="flex min-w-0 flex-1 items-center gap-8px">
+          <el-button link aria-label="返回全部知识库" @click="router.push('/kb/space')">
+            <Icon icon="ep:arrow-left" />
+          </el-button>
+          <h2 class="m-0 truncate text-20px font-600" :title="space.name">{{ space.name }}</h2>
+        </div>
+        <el-breadcrumb v-if="!isHome" class="min-w-0 flex-1">
+          <el-breadcrumb-item
+            ><el-button link @click="goHome">{{ space.name }}</el-button></el-breadcrumb-item
+          >
+          <el-breadcrumb-item v-for="folder in activeFolderPath" :key="folder.id">
+            <el-button link @click="selectNode(folder)">{{ folder.title }}</el-button>
+          </el-breadcrumb-item>
+          <el-breadcrumb-item v-if="activeDocument">{{ activeDocument.title }}</el-breadcrumb-item>
+        </el-breadcrumb>
+        <el-input
+          v-model="spaceKeyword"
+          class="!w-200px shrink-0"
+          size="small"
+          clearable
+          placeholder="在此知识库搜索"
+          @keyup.enter="searchInSpace"
+        >
+          <template #append>
+            <el-button aria-label="搜索" @click="searchInSpace">
+              <Icon icon="ep:search" />
+            </el-button>
+          </template>
+        </el-input>
+        <PersonalActions
+          v-if="isHome && space.actions.includes('VIEW')"
+          v-hasPermi="['kb:document:query']"
+          target="SPACE"
+          :id="space.id"
+          follow
+        />
+        <el-dropdown v-if="isHome && toolActions.length" trigger="click" @command="runTool">
+          <el-button size="small">更多<Icon icon="ep:arrow-down" class="ml-4px" /></el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item
+                v-for="item in toolActions"
+                :key="item.command"
+                :command="item.command"
+                :divided="item.divided"
+                >{{ item.label }}</el-dropdown-item
+              >
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+      </div>
+      <p
+        v-if="isHome && space.description"
+        class="mb-8px mt-0 max-w-720px rounded bg-[var(--el-fill-color-lighter)] px-12px py-8px text-[var(--el-text-color-secondary)]"
+      >
+        {{ space.description }}
+      </p>
+      <div v-if="!openDocId && selectedFolder" class="mb-12px flex items-center gap-8px">
+        <h2 class="m-0 min-w-0 flex-1 truncate text-20px" :title="selectedFolder.title">{{
+          selectedFolder.title
+        }}</h2>
+        <PersonalActions v-hasPermi="['kb:document:query']" target="NODE" :id="selectedFolder.id" />
+        <el-button
+          v-if="nodeActions(selectedFolder).length"
+          size="small"
+          @click="showContext($event, selectedFolder)"
+        >
+          更多<Icon icon="ep:arrow-down" class="ml-4px" />
+        </el-button>
+      </div>
+      <div
+        v-if="
+          !openDocId && selectedFolder && (selectedFolder.actions.includes('UPLOAD') || canExport)
+        "
+        class="mb-10px flex flex-wrap gap-8px"
+      >
+        <template v-if="selectedFolder.actions.includes('UPLOAD')">
+          <el-button v-hasPermi="['kb:node:update']" @click="openTitle(selectedFolder)"
+            >新建子文件夹</el-button
+          >
+          <el-button
+            v-hasPermi="['kb:document:update']"
+            @click="documentPanel?.openCreate(selectedFolder.id, selectedFolder.actions)"
+            >新建文档</el-button
+          >
+          <el-button
+            v-hasPermi="['kb:document:update']"
+            @click="documentPanel?.openCreate(selectedFolder.id, selectedFolder.actions, 'FILE')"
+            >上传文件</el-button
+          >
+          <el-button
+            v-hasPermi="['kb:document:update']"
+            @click="batchImport?.open(selectedFolder.id)"
+            >批量导入</el-button
+          >
+        </template>
+        <el-button v-if="canExport" :loading="exporting" @click="exportFolder(selectedFolder)"
+          >导出此目录（ZIP）</el-button
+        >
+      </div>
+      <el-tabs v-if="isHome" v-model="homeTab" @tab-change="loadFavorites">
+        <el-tab-pane label="全部文档" name="all" />
+        <el-tab-pane v-if="checkPermi(['kb:document:query'])" label="我关注的" name="favorite" />
+      </el-tabs>
+      <div v-if="isHome" v-loading="homeTab === 'favorite' && favoritesLoading">
+        <el-table
+          v-if="homeNodes.length"
+          :data="homeNodes"
+          :show-header="false"
+          @row-click="selectNode"
+        >
+          <el-table-column min-width="240">
+            <template #default="{ row }">
+              <el-button link class="!max-w-full" @click.stop="selectNode(row)">
+                <Icon :icon="row.type === 'FOLDER' ? 'ep:folder' : 'ep:document'" class="mr-8px" />
+                <span class="truncate" :title="row.title">{{ row.title }}</span>
+              </el-button>
+            </template>
+          </el-table-column>
+          <el-table-column width="100" align="right">
+            <template #default="{ row }">{{ row.type === 'FOLDER' ? '文件夹' : '文档' }}</template>
+          </el-table-column>
+        </el-table>
+        <el-empty
+          v-else
+          :description="homeTab === 'favorite' ? '暂无关注内容' : '暂无目录或文档'"
+        />
+      </div>
+      <template v-else-if="!openDocId && (!route.params.folderId || selectedFolder)">
+        <el-table v-if="visibleChildren.length" :data="visibleChildren">
+          <el-table-column label="名称" min-width="175">
+            <template #default="{ row }"
+              ><el-button link type="primary" @click="selectNode(row)">{{
+                row.title
+              }}</el-button></template
+            >
+          </el-table-column>
+          <el-table-column label="类型" width="95">
+            <template #default="{ row }">{{ row.type === 'FOLDER' ? '文件夹' : '文档' }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="180">
+            <template #default="{ row }">
+              <template v-if="nodeActions(row).length">
+                <div class="kb-row-actions">
+                  <el-tooltip
+                    v-for="action in nodeActions(row)"
+                    :key="action.command"
+                    :content="action.label"
+                    placement="top"
+                  >
+                    <el-button
+                      link
+                      :aria-label="action.label"
+                      @click.stop="runRowAction(row, action.command)"
+                    >
+                      <Icon :icon="actionIcons[action.command]" />
+                    </el-button>
+                  </el-tooltip>
+                </div>
+              </template>
+              <span v-else class="text-12px text-[var(--el-text-color-secondary)]">—</span>
+            </template>
+          </el-table-column>
+        </el-table>
+        <div
+          v-else
+          class="flex flex-col items-center gap-12px py-56px text-[var(--el-text-color-secondary)]"
+        >
+          <Icon icon="ep:folder-opened" :size="42" />
+          <span>此目录暂无内容</span>
+          <div v-if="space.actions.includes('UPLOAD') && canCreate" class="flex gap-8px">
+            <el-button
+              v-if="canCreateFolder"
+              v-hasPermi="['kb:node:update']"
+              @click="openTitle(selectedFolder ?? undefined)"
+              >新建文件夹</el-button
+            >
+            <el-button
+              v-if="canCreateDocument"
+              v-hasPermi="['kb:document:update']"
+              type="primary"
+              @click="
+                documentPanel?.openCreate(
+                  selectedFolder?.id ?? null,
+                  selectedFolder?.actions ?? space.actions
+                )
+              "
+              >新建文档</el-button
+            >
+          </div>
+        </div>
+      </template>
+      <el-empty v-else-if="!openDocId && !loading" description="文件夹不存在或不可访问" />
+      <template v-if="openDocId">
+        <SpaceDocumentPanel
+          ref="documentInline"
+          standalone
+          :space-id="space.id"
+          :nodes="items"
+          :organizations="organizations"
+          @collaborate="openAcl"
+          @manage="runRowAction"
+          @changed="refresh"
+        />
+      </template>
+      <!-- 两个子组件只保留各自对话框，入口统一在上方「更多」。 -->
+      <SpaceOperations ref="operations" :space="space" :nodes="items" @changed="refresh" />
+      <SpaceMetadataSettings
+        ref="metadataSettings"
+        :space-id="space.id"
+        :nodes="items"
+        :can-manage="space.canManage"
+        @open-document="openDocument"
+      />
+    </section>
+  </div>
+  <el-dropdown
+    ref="contextMenu"
+    trigger="contextmenu"
+    popper-class="kb-node-actions"
+    virtual-triggering
+    :virtual-ref="contextAnchor"
+    @command="runAction"
+  >
+    <template #dropdown>
+      <el-dropdown-menu>
+        <el-dropdown-item
+          v-for="action in contextActions"
+          :key="action.command"
+          :command="action.command"
+        >
+          {{ action.label }}
+        </el-dropdown-item>
+      </el-dropdown-menu>
+    </template>
+  </el-dropdown>
+  <SpaceDocumentPanel
+    ref="documentPanel"
+    :space-id="space.id"
+    :nodes="items"
+    :organizations="organizations"
+    @changed="refresh"
+  />
+  <SpaceBatchImport
+    ref="batchImport"
+    :space-id="space.id"
+    :nodes="items"
+    :root-actions="rootActions"
+    @changed="refresh"
+  />
+  <Dialog v-model="exportOpen" title="导出整库（ZIP）" width="420px">
+    <p class="mb-10px text-13px text-[var(--el-text-color-secondary)]">
+      将「{{ space.name }}」打包为 ZIP 下载，文件名使用库名。
+    </p>
+    <el-checkbox v-model="exportHistory">包含历史版本</el-checkbox>
+    <template #footer>
+      <el-button @click="exportOpen = false">取消</el-button>
+      <el-button type="primary" :loading="exporting" @click="exportSpace">开始导出</el-button>
+    </template>
+  </Dialog>
+  <Dialog v-model="editorVisible" :title="editorTitle" width="760px">
+    <el-form label-width="110px">
+      <el-form-item v-if="editor === 'create' || editor === 'rename'" label="名称">
+        <el-input v-model="title" maxlength="255" />
+      </el-form-item>
+      <template v-if="editor === 'move'">
+        <el-form-item label="目标库">
+          <el-select v-model="targetSpace" class="!w-full" @change="loadDestinations">
+            <el-option
+              v-for="candidate in moveSpaces"
+              :key="candidate.id"
+              :label="candidate.name"
+              :value="candidate.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="目标位置">
+          <el-select v-model="targetParent" class="!w-full" :loading="destinationLoading">
+            <el-option
+              v-if="destinationTree?.rootActions.includes('MOVE')"
+              label="根目录"
+              :value="0"
+            />
+            <el-option
+              v-for="item in destinationOptions"
+              :key="item.id"
+              :label="item.label"
+              :value="item.id"
+            />
+          </el-select>
+        </el-form-item>
+      </template>
+      <template v-if="editor === 'acl'">
+        <el-form-item label="继承状态">
+          <el-radio-group v-model="aclMode">
+            <el-radio value="INHERIT">继承上级</el-radio>
+            <el-radio value="EXPLICIT">独立权限</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item v-if="originalMode === 'INHERIT'" label="当前权限来源">
+          {{ inheritedFrom ? items.find((item) => item.id === inheritedFrom)?.title : '内容协作' }}
+        </el-form-item>
+      </template>
+      <el-form-item
+        v-if="editor === 'defaultAcl' || (editor === 'acl' && aclMode === 'EXPLICIT')"
+        label="授权"
+      >
+        <div class="w-full">
+          <el-checkbox v-if="editor === 'acl' && hasPublicSnapshot" v-model="retainVisitor">
+            保留集团访客的默认查看权限
+          </el-checkbox>
+          <el-alert
+            v-else-if="hasPublicSnapshot"
+            title="保存新的默认权限会移除现有集团访客的默认查看权限。"
+            type="warning"
+            :closable="false"
+          />
+          <SpaceGrantEditor
+            v-model="aclEntries"
+            :organizations="organizations"
+            :scope="editor === 'acl' ? 'NODE_ACL' : 'ROOT_ACL'"
+            :resource-id="editor === 'acl' ? selected?.id : space.id"
+          />
+        </div>
+      </el-form-item>
+    </el-form>
+    <DraftCollaborators
+      v-if="editorVisible && editor === 'acl' && canManageDraft && selected"
+      :key="selected.id"
+      :id="selected.id"
+      :organizations="organizations"
+    />
+    <template #footer>
+      <el-button @click="editorVisible = false">取消</el-button>
+      <el-button type="primary" :loading="saving" @click="submit">保存</el-button>
+    </template>
+  </Dialog>
+</template>
+
+<script setup lang="ts">
+import { useMessage } from '@/hooks/web/useMessage'
+import { computed, nextTick, ref, watch } from 'vue'
+import PersonalActions from './PersonalActions.vue'
+import SpaceOperations from './SpaceOperations.vue'
+import * as api from '@/api/kb/node'
+import { pagePersonal } from '@/api/kb/workspace'
+import { renameDocument } from '@/api/kb/document'
+import type { KbAclMode, KbNode, KbTree } from '@/api/kb/node'
+import type { KbAction, KbGrant, KbOrganization, KbSpace } from '@/api/kb/space'
+import SpaceGrantEditor from './SpaceGrantEditor.vue'
+import DraftCollaborators from './DraftCollaborators.vue'
+import { useRoute, useRouter } from 'vue-router'
+import type { DropdownInstance } from 'element-plus'
+import { checkPermi } from '@/utils/permission'
+import SpaceDocumentPanel from './SpaceDocumentPanel.vue'
+import SpaceBatchImport from './SpaceBatchImport.vue'
+import SpaceMetadataSettings from './SpaceMetadataSettings.vue'
+import { downloadBlob, fetchArchiveZip, safeFileName } from './kbExport'
+
+const props = defineProps<{
+  space: KbSpace
+  organizations: KbOrganization[]
+  workspace?: boolean
+}>()
+const emit = defineEmits<{ refreshSpace: [] }>()
+const message = useMessage()
+const loading = ref(false)
+const treeRef = ref()
+const treeFilter = ref('')
+const sidebarCollapsed = ref(false)
+const DEFAULT_SIDEBAR_WIDTH = 300
+const sidebarWidth = ref(
+  Number(window.localStorage.getItem('kb.sidebarWidth')) || DEFAULT_SIDEBAR_WIDTH
+)
+function resetSidebarWidth() {
+  sidebarWidth.value = DEFAULT_SIDEBAR_WIDTH
+  window.localStorage.setItem('kb.sidebarWidth', String(DEFAULT_SIDEBAR_WIDTH))
+}
+function startResize(event: PointerEvent) {
+  const startX = event.clientX
+  const startWidth = sidebarWidth.value
+  const move = (e: PointerEvent) => {
+    sidebarWidth.value = Math.min(560, Math.max(220, startWidth + e.clientX - startX))
+  }
+  const stop = () => {
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', stop)
+    window.localStorage.setItem('kb.sidebarWidth', String(sidebarWidth.value))
+  }
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', stop)
+}
+function filterNode(value: string, data: any) {
+  if (!value) return true
+  return String(data?.title ?? '')
+    .toLowerCase()
+    .includes(value.toLowerCase())
+}
+watch(treeFilter, (value) => treeRef.value?.filter(value))
+const spaceKeyword = ref('')
+function searchInSpace() {
+  const keyword = spaceKeyword.value.trim()
+  if (!keyword) return
+  void router.push({
+    path: '/kb/search',
+    query: { spaceId: String(props.space.id), keyword }
+  })
+}
+const canCreateFolder = computed(() => checkPermi(['kb:node:update']))
+const canCreateDocument = computed(() => checkPermi(['kb:document:update']))
+const canCreate = computed(() => canCreateFolder.value || canCreateDocument.value)
+function createAtRoot(command: 'folder' | 'document' | 'upload' | 'import') {
+  if (command === 'folder') return openTitle()
+  if (command === 'import') return batchImport.value?.open(null)
+  return documentPanel.value?.openCreate(
+    null,
+    rootActions.value,
+    command === 'upload' ? 'FILE' : 'RICH_TEXT'
+  )
+}
+const rootActions = ref<KbAction[]>([])
+const items = ref<KbNode[]>([])
+const router = useRouter()
+const route = useRoute()
+const documentPanel = ref<InstanceType<typeof SpaceDocumentPanel>>()
+const batchImport = ref<InstanceType<typeof SpaceBatchImport>>()
+const operations = ref<InstanceType<typeof SpaceOperations>>()
+const metadataSettings = ref<InstanceType<typeof SpaceMetadataSettings>>()
+const exportOpen = ref(false)
+const exportHistory = ref(false)
+const exporting = ref(false)
+const editorVisible = ref(false)
+const editor = ref<'create' | 'rename' | 'move' | 'acl' | 'defaultAcl'>('create')
+const selected = ref<KbNode>()
+const openDocId = ref<number>()
+const isHome = computed(() => !openDocId.value && !route.params.folderId && !route.params.nodeId)
+const homeTab = ref('all')
+const favoritesLoading = ref(false)
+const favoriteIds = ref<Set<number>>(new Set())
+const favoriteNodes = computed(() => items.value.filter((node) => favoriteIds.value.has(node.id)))
+
+async function loadFavorites() {
+  if (homeTab.value !== 'favorite' || favoritesLoading.value) return
+  favoritesLoading.value = true
+  const spaceId = props.space.id
+  try {
+    const ids: number[] = []
+    const pageSize = 100
+    for (let pageNo = 1; ; pageNo++) {
+      const { list, total } = await pagePersonal({ kind: 'FAVORITE', pageNo, pageSize })
+      ids.push(
+        ...list
+          .filter((item) => item.spaceId === spaceId && item.type !== 'SPACE')
+          .map((item) => item.id)
+      )
+      if (!list.length || pageNo * pageSize >= total) break
+    }
+    if (spaceId === props.space.id) favoriteIds.value = new Set(ids)
+  } finally {
+    favoritesLoading.value = false
+  }
+}
+
+function goHome() {
+  openDocId.value = undefined
+  homeTab.value = 'all'
+  return router.push('/kb/space/' + props.space.id)
+}
+
+const documentInline = ref<InstanceType<typeof SpaceDocumentPanel>>()
+const title = ref('')
+const requestId = ref('')
+const saving = ref(false)
+const targetSpace = ref(0)
+const targetParent = ref<number>()
+const moveSpaces = ref<Array<{ id: number; name: string }>>([])
+const destinationLoading = ref(false)
+const destinationTree = ref<KbTree>()
+const aclMode = ref<KbAclMode>('INHERIT')
+const originalMode = ref<KbAclMode>('INHERIT')
+const canManageDraft = ref(false)
+const initialAcl = ref('')
+
+const inheritedFrom = ref<number | null>(null)
+const aclEntries = ref<KbGrant[]>([])
+const hasPublicSnapshot = ref(false)
+const retainVisitor = ref(false)
+const editorTitle = computed(
+  () =>
+    ({
+      create: '新建文件夹',
+      rename: '重命名',
+      move: '移动',
+      acl: '内容权限',
+      defaultAcl: '内容协作'
+    })[editor.value]
+)
+
+const currentNodeId = computed(
+  () => openDocId.value ?? (Number(route.params.nodeId ?? route.params.folderId) || undefined)
+)
+const selectedFolder = computed(() =>
+  items.value.find((node) => node.type === 'FOLDER' && node.id === Number(route.params.folderId))
+)
+const itemById = computed(() => new Map(items.value.map((node) => [node.id, node])))
+function ancestorPath(id?: number) {
+  const path: KbNode[] = []
+  const visited = new Set<number>()
+  let node = id == null ? undefined : itemById.value.get(id)
+  while (node && !visited.has(node.id)) {
+    path.unshift(node)
+    visited.add(node.id)
+    node = node.parentId == null ? undefined : itemById.value.get(node.parentId)
+  }
+  return path
+}
+const expandedKeys = computed(() => ancestorPath(currentNodeId.value).map((node) => node.id))
+const activeDocument = computed(() =>
+  openDocId.value ? itemById.value.get(openDocId.value) : undefined
+)
+const activeFolderPath = computed(() =>
+  ancestorPath(activeDocument.value?.parentId ?? selectedFolder.value?.id).filter(
+    (node) => node.type === 'FOLDER'
+  )
+)
+const visibleChildren = computed(() =>
+  items.value.filter((node) => (node.parentId ?? null) === (selectedFolder.value?.id ?? null))
+)
+const homeNodes = computed(() =>
+  homeTab.value === 'favorite' ? favoriteNodes.value : visibleChildren.value
+)
+function folderUrl(id: number) {
+  return '/kb/space/' + props.space.id + '/folder/' + id
+}
+function selectNode(node: KbNode) {
+  if (node.type === 'FOLDER') {
+    openDocId.value = undefined
+    return router.push(folderUrl(node.id))
+  }
+  if (checkPermi(['kb:document:query'])) return openDocument(node.id)
+}
+
+type TreeItem = KbNode & { children: TreeItem[] }
+const treeItems = computed(() => {
+  const byId = new Map<number, TreeItem>(
+    items.value.map((node) => [node.id, { ...node, children: [] }])
+  )
+  const roots: TreeItem[] = []
+  for (const node of byId.values()) {
+    if (node.parentId == null) roots.push(node)
+    else byId.get(node.parentId)?.children.push(node)
+  }
+  return roots
+})
+
+const destinationOptions = computed(() => {
+  const byId = new Map(destinationTree.value?.nodes.map((node) => [node.id, node]))
+  return (destinationTree.value?.nodes ?? [])
+    .filter((node) => node.actions.includes('MOVE'))
+    .flatMap((node) => {
+      const names = [node.title]
+      const path = new Set([node.id])
+      let parent = node.parentId
+      while (parent != null && !path.has(parent)) {
+        const ancestor = byId.get(parent)
+        if (!ancestor) break
+        names.unshift(ancestor.title)
+        path.add(parent)
+        parent = ancestor.parentId
+      }
+      if (targetSpace.value === props.space.id && selected.value && path.has(selected.value.id))
+        return []
+      return [{ id: node.id, label: names.join(' / ') }]
+    })
+})
+
+type Command =
+  | 'open'
+  | 'folder'
+  | 'document'
+  | 'upload'
+  | 'import'
+  | 'edit'
+  | 'rename'
+  | 'move'
+  | 'acl'
+  | 'export'
+  | 'recycle'
+/** 表格操作列直接铺图标按钮：每个命令对应一个 Element Plus 图标，中文名走 tooltip。 */
+const actionIcons: Record<Command, string> = {
+  open: 'ep:view',
+  folder: 'ep:folder-add',
+  document: 'ep:document-add',
+  upload: 'ep:upload',
+  import: 'ep:upload-filled',
+  edit: 'ep:edit',
+  rename: 'ep:edit-pen',
+  move: 'ep:rank',
+  acl: 'ep:setting',
+  export: 'ep:download',
+  recycle: 'ep:delete'
+}
+const contextMenu = ref<DropdownInstance>()
+const contextNode = ref<KbNode>()
+const contextPoint = ref({ x: 0, y: 0 })
+const contextAnchor = {
+  getBoundingClientRect: () => new DOMRect(contextPoint.value.x, contextPoint.value.y, 0, 0)
+}
+const contextActions = computed(() => nodeActions(contextNode.value))
+
+function nodeActions(node?: KbNode) {
+  const actions: { command: Command; label: string }[] = []
+  if (!node) return actions
+  const permitted = (action: KbAction, permission: string) =>
+    node.actions.includes(action) && checkPermi([permission])
+  if (node.type === 'DOCUMENT' && permitted('VIEW', 'kb:document:query')) {
+    actions.push({ command: 'open', label: '打开' })
+  }
+  if (node.type === 'FOLDER' && permitted('UPLOAD', 'kb:node:update'))
+    actions.push({ command: 'folder', label: '新建子文件夹' })
+  if (node.type === 'FOLDER' && permitted('UPLOAD', 'kb:document:update')) {
+    actions.push(
+      { command: 'document', label: '新建文档' },
+      { command: 'upload', label: '上传文件' },
+      { command: 'import', label: '批量导入到这里' }
+    )
+  }
+  if (node.type === 'DOCUMENT' && permitted('EDIT', 'kb:document:update'))
+    actions.push({ command: 'edit', label: '编辑或替换文件' })
+  if (permitted('EDIT', node.type === 'FOLDER' ? 'kb:node:update' : 'kb:document:update'))
+    actions.push({ command: 'rename', label: '重命名' })
+  if (permitted('MOVE', 'kb:node:update')) actions.push({ command: 'move', label: '移动' })
+  if (permitted('GRANT', 'kb:node:grant')) actions.push({ command: 'acl', label: '内容权限' })
+  if (node.type === 'FOLDER' && canExport.value)
+    actions.push({ command: 'export', label: '导出此目录（ZIP）' })
+  if (permitted('DELETE', 'kb:node:update'))
+    actions.push({ command: 'recycle', label: '移入回收站' })
+  return actions
+}
+
+async function showContext(event: MouseEvent | KeyboardEvent, node: KbNode) {
+  if (!nodeActions(node).length) return
+  contextMenu.value?.handleClose()
+  const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  contextNode.value = node
+  contextPoint.value =
+    event instanceof MouseEvent && event.button === 2
+      ? { x: event.clientX, y: event.clientY }
+      : { x: bounds.left + 16, y: bounds.bottom }
+  await nextTick()
+  contextMenu.value?.handleOpen()
+  if (event instanceof KeyboardEvent) {
+    await nextTick()
+    document.querySelector<HTMLElement>('.kb-node-actions [role="menuitem"]')?.focus()
+  }
+}
+
+function handleShortcut(event: KeyboardEvent, node: KbNode) {
+  if (event.target !== event.currentTarget) return
+  if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+    event.preventDefault()
+    return showContext(event, node)
+  }
+  const command =
+    event.key === 'F2'
+      ? node.type === 'FOLDER'
+        ? 'rename'
+        : 'edit'
+      : event.key === 'Delete'
+        ? 'recycle'
+        : event.key === 'Enter'
+          ? 'open'
+          : undefined
+  if (!command || !nodeActions(node).some((action) => action.command === command)) return
+  event.preventDefault()
+  contextNode.value = node
+  return runAction(command)
+}
+
+/** 表格行内图标按钮直接执行，和右键菜单共用同一套命令与权限判断。 */
+function runRowAction(node: KbNode, command: Command) {
+  contextNode.value = node
+  return runAction(command)
+}
+
+function runAction(command: Command) {
+  const node = contextNode.value
+  if (!node || !nodeActions(node).some((action) => action.command === command)) return
+  switch (command) {
+    case 'open':
+      return openDocument(node.id)
+    case 'folder':
+      return openTitle(node)
+    case 'document':
+      return documentPanel.value?.openCreate(node.id, node.actions)
+    case 'upload':
+      return documentPanel.value?.openCreate(node.id, node.actions, 'FILE')
+    case 'import':
+      return batchImport.value?.open(node.id)
+    case 'edit':
+      return documentPanel.value?.editDocument(node.id)
+    case 'rename':
+      return openTitle(node, true)
+    case 'move':
+      return openMove(node)
+    case 'acl':
+      return openAcl(node)
+    case 'export':
+      return exportFolder(node)
+    case 'recycle':
+      return remove(node)
+  }
+}
+
+// el-tree 传入的是自身 Node 类型，data 为 TreeNodeData；这里放宽为 any，使用处按 TreeItem 取值。
+type DragNode = { data: any }
+function allowDrag(node: DragNode) {
+  return checkPermi(['kb:node:update']) && node.data.actions.includes('MOVE')
+}
+function allowDrop(source: DragNode, destination: DragNode, position: string) {
+  if (position !== 'inner' || !allowDrag(source) || !destination.data.actions.includes('MOVE'))
+    return false
+  if (source.data.parentId === destination.data.id) return false
+  const lookup = new Map(items.value.map((node) => [node.id, node]))
+  const visited = new Set<number>()
+  let target: KbNode | undefined = destination.data
+  while (target) {
+    if (target.id === source.data.id || visited.has(target.id)) return false
+    visited.add(target.id)
+    target = target.parentId == null ? undefined : lookup.get(target.parentId)
+  }
+  return true
+}
+async function dropNode(source: DragNode, destination: DragNode, position: string) {
+  try {
+    if (!allowDrop(source, destination, position)) return
+    await message.confirm(
+      '将「' + source.data.title + '」移动到「' + destination.data.title + '」？'
+    )
+    await api.move(source.data.id, {
+      revision: source.data.revision,
+      spaceId: props.space.id,
+      parentId: destination.data.id
+    })
+    message.success('已移动')
+  } catch (error) {
+    if (error !== 'cancel' && error !== 'close') throw error
+  } finally {
+    await refresh()
+  }
+}
+async function refresh() {
+  const spaceId = props.space.id
+  loading.value = true
+  try {
+    const result = await api.getTree(spaceId)
+    if (props.space.id === spaceId) {
+      rootActions.value = result.rootActions
+      items.value = result.nodes
+    }
+  } finally {
+    loading.value = false
+  }
+}
+
+function openTitle(node?: KbNode, rename = false) {
+  selected.value = node
+  editor.value = rename ? 'rename' : 'create'
+  title.value = rename ? (node?.title ?? '') : ''
+  requestId.value = crypto.randomUUID()
+  editorVisible.value = true
+}
+
+async function remove(node: KbNode) {
+  await message.confirm('将此内容及其下级内容移入回收站？')
+  await api.recycle(node.id, node.revision)
+  if (currentNodeId.value === node.id) await goHome()
+  await refresh()
+}
+
+async function loadDestinations() {
+  const id = targetSpace.value
+  destinationTree.value = undefined
+  destinationLoading.value = true
+  targetParent.value = undefined
+  try {
+    const result = await api.getTree(id)
+    if (id === targetSpace.value) destinationTree.value = result
+  } finally {
+    destinationLoading.value = false
+  }
+}
+
+async function openMove(node: KbNode) {
+  selected.value = node
+  editor.value = 'move'
+  moveSpaces.value = await api.getMoveSpaces(node.id)
+  targetSpace.value = node.spaceId
+  editorVisible.value = true
+  await loadDestinations()
+}
+
+function setEntries(entries: KbGrant[]) {
+  hasPublicSnapshot.value = entries.some((entry) => entry.subjectId === 0)
+  retainVisitor.value = hasPublicSnapshot.value
+  aclEntries.value = entries.filter((entry) => entry.subjectId > 0)
+}
+
+async function openAcl(node: KbNode, manageDraft = false) {
+  const config = await api.getAcl(node.id)
+  selected.value = node
+  editor.value = 'acl'
+  canManageDraft.value = manageDraft
+  aclMode.value = config.mode
+  originalMode.value = config.mode
+  inheritedFrom.value = config.inheritsFrom
+  setEntries(config.grants)
+  initialAcl.value = JSON.stringify(aclEntries.value)
+  editorVisible.value = true
+}
+
+async function openDefaultAcl() {
+  setEntries(await api.getDefaultAcl(props.space.id))
+  editor.value = 'defaultAcl'
+  editorVisible.value = true
+}
+
+async function submit() {
+  if (saving.value) return
+  const node = selected.value
+  if ((editor.value === 'create' || editor.value === 'rename') && !title.value.trim()) {
+    message.warning('请填写名称')
+    return
+  }
+  if (editor.value === 'move' && targetParent.value === undefined) {
+    message.warning('请选择目标位置')
+    return
+  }
+  if (
+    (editor.value === 'defaultAcl' || (editor.value === 'acl' && aclMode.value === 'EXPLICIT')) &&
+    aclEntries.value.some((entry) => !entry.subjectId || !entry.actions.length)
+  ) {
+    message.warning('请选择有效的授权主体和操作权限')
+    return
+  }
+  saving.value = true
+  try {
+    if (editor.value === 'create') {
+      await api.createFolder({
+        spaceId: props.space.id,
+        parentId: node?.id ?? null,
+        title: title.value,
+        requestId: requestId.value
+      })
+    } else if (editor.value === 'rename' && node) {
+      if (node.type === 'DOCUMENT') await renameDocument(node.id, node.revision, title.value)
+      else await api.rename(node.id, node.revision, title.value)
+    } else if (editor.value === 'move' && node) {
+      await api.move(node.id, {
+        revision: node.revision,
+        spaceId: targetSpace.value,
+        parentId: targetParent.value || null
+      })
+    } else if (editor.value === 'defaultAcl') {
+      await api.saveDefaultAcl(props.space.id, props.space.revision, aclEntries.value)
+      emit('refreshSpace')
+    } else if (editor.value === 'acl' && node) {
+      const unchanged =
+        JSON.stringify(aclEntries.value) === initialAcl.value &&
+        retainVisitor.value === hasPublicSnapshot.value
+      if (aclMode.value === originalMode.value && (unchanged || aclMode.value === 'INHERIT')) {
+        editorVisible.value = false
+        return
+      }
+      await api.saveAcl(node.id, {
+        revision: node.revision,
+        mode: aclMode.value,
+        grants: aclMode.value === 'EXPLICIT' && !unchanged ? aclEntries.value : null,
+        retainVisitor: aclMode.value === 'EXPLICIT' && retainVisitor.value
+      })
+    }
+    editorVisible.value = false
+    await refresh()
+    message.success('已保存')
+  } finally {
+    saving.value = false
+  }
+}
+
+function openDocument(id: number) {
+  if (route.params.nodeId && Number(route.params.nodeId) !== id)
+    return router.push('/kb/node/' + id)
+  openDocId.value = id
+  void nextTick(() => documentInline.value?.openDocument(id))
+}
+
+watch(() => props.space.id, refresh, { immediate: true })
+watch(
+  () => route.params.nodeId,
+  (value) => {
+    if (value) openDocument(Number(value))
+    else openDocId.value = undefined
+  },
+  { immediate: true }
+)
+watch(currentNodeId, (value) => nextTick(() => treeRef.value?.setCurrentKey(value ?? null)))
+function openNumberRules() {
+  documentPanel.value?.openNumberRules()
+}
+
+type ToolCommand =
+  | 'number-rules'
+  | 'attributes'
+  | 'review-rules'
+  | 'review-workbench'
+  | 'export'
+  | 'archive'
+  | 'recycle'
+interface ToolAction {
+  command: ToolCommand
+  label: string
+  divided?: boolean
+}
+
+const canUseRecycle = computed(
+  () =>
+    props.space.canManage &&
+    props.space.actions.includes('DELETE') &&
+    checkPermi(['kb:operation:recycle'])
+)
+const canExport = computed(
+  () =>
+    props.space.canManage &&
+    props.space.actions.includes('ARCHIVE') &&
+    checkPermi(['kb:operation:archive'])
+)
+
+/** 顶部「更多」：属性/审阅工具、导出、运维动作，按权限与库动作拼装。 */
+const toolActions = computed<ToolAction[]>(() => {
+  const tools: ToolAction[] = []
+  if (props.space.canManage && checkPermi(['kb:space:update']))
+    tools.push({ command: 'number-rules', label: '编号规则' })
+  if (props.space.canManage && checkPermi(['kb:attribute:manage']))
+    tools.push({ command: 'attributes', label: '属性与标签' })
+  if (props.space.canManage && checkPermi(['kb:review:manage']))
+    tools.push({ command: 'review-rules', label: '审阅规则' })
+  if (checkPermi(['kb:review:query']))
+    tools.push({ command: 'review-workbench', label: '审阅工作台' })
+  if (canExport.value) tools.push({ command: 'export', label: '导出整库（ZIP）' })
+
+  const operations: ToolAction[] = []
+  if (
+    props.space.canManage &&
+    props.space.actions.includes('ARCHIVE') &&
+    checkPermi(['kb:operation:archive'])
+  )
+    operations.push({ command: 'archive', label: '导入' })
+  // 运维分组前补一条分隔线，和属性/导出入口区分开。
+  const firstOperation = operations[0]
+  if (tools.length && firstOperation) firstOperation.divided = true
+  return [...tools, ...operations]
+})
+
+function runTool(command: ToolCommand) {
+  if (command === 'number-rules') return openNumberRules()
+  if (command === 'attributes') return metadataSettings.value?.openDefinitions()
+  if (command === 'review-rules') return metadataSettings.value?.openRules()
+  if (command === 'review-workbench') return metadataSettings.value?.openWorkbench()
+  if (command === 'export') {
+    exportHistory.value = false
+    exportOpen.value = true
+    return
+  }
+  if (command === 'archive') return operations.value?.openArchive()
+  if (command === 'recycle') return router.push('/kb/recycle/' + props.space.id)
+}
+
+async function exportSpace() {
+  if (exporting.value) {
+    message.warning('正在导出，请稍候')
+    return
+  }
+  exporting.value = true
+  try {
+    const blob = await fetchArchiveZip(props.space.id, { history: exportHistory.value })
+    downloadBlob(blob, safeFileName(props.space.name) + '.zip')
+    exportOpen.value = false
+    message.success('已开始下载')
+  } catch {
+    message.error('导出失败，请稍后重试')
+  } finally {
+    exporting.value = false
+  }
+}
+
+async function exportFolder(node: KbNode) {
+  if (exporting.value) {
+    message.warning('正在导出，请稍候')
+    return
+  }
+  exporting.value = true
+  try {
+    const blob = await fetchArchiveZip(props.space.id, { nodeId: node.id })
+    downloadBlob(blob, safeFileName(node.title, '目录') + '.zip')
+    message.success('已开始下载')
+  } catch {
+    message.error('导出失败，请稍后重试')
+  } finally {
+    exporting.value = false
+  }
+}
+
+defineExpose({ openDefaultAcl, openDocument })
+</script>
+
+<style scoped>
+/* 目录树：更多操作按需出现，保持树的干净。 */
+.kb-tree-node .kb-node-more {
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.kb-tree-node:hover .kb-node-more,
+.kb-tree-node:focus-within .kb-node-more {
+  opacity: 1;
+}
+
+/* 操作列直接铺图标：压缩默认按钮间距，避免 180px 列被 12px 的兄弟间距撑开。 */
+.kb-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.kb-row-actions .el-button {
+  padding: 4px 0;
+}
+
+.kb-row-actions .el-button + .el-button {
+  margin-left: 0;
+}
+
+.kb-sidebar-tree :deep(.el-tree-node__content) {
+  height: 40px;
+  padding-right: 4px;
+  font-size: 14px;
+  border-radius: var(--el-border-radius-base);
+}
+.kb-sidebar-tree :deep(.el-tree-node.is-current > .el-tree-node__content) {
+  color: var(--el-color-primary);
+  background: var(--el-fill-color-light);
+}
+</style>

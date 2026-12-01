@@ -76,7 +76,10 @@ export const getTenantByWebsite = (website: string) => {
 
 // 登出
 export const loginOut = () => {
-  return request.post({ url: '/system/auth/logout' })
+  return request.post({
+    url: '/system/auth/logout',
+    headers: { silentError: true, isVisitTenant: false }
+  })
 }
 
 // 获取用户权限信息

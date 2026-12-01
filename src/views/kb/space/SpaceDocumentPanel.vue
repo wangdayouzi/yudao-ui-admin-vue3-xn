@@ -1,0 +1,1054 @@
+<template>
+  <component
+    :is="standalone ? 'section' : detailDialog"
+    v-model="detailOpen"
+    title="文档详情"
+    width="900px"
+  >
+    <template v-if="document">
+      <div
+        class="mb-8px border-0 border-b border-solid border-[var(--el-border-color-lighter)] pb-8px"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-x-12px gap-y-6px">
+          <div class="flex min-w-0 flex-1 items-center gap-10px">
+            <h3 class="m-0 min-w-0 truncate text-20px font-600" :title="document.node.title">
+              {{ document.node.title }}
+            </h3>
+            <div
+              class="flex shrink-0 items-center gap-8px whitespace-nowrap text-12px text-[var(--el-text-color-secondary)]"
+            >
+              <span>v{{ document.versionNo }}</span>
+              <span v-if="document.number" class="hidden lg:inline" :title="document.number">{{
+                document.number
+              }}</span>
+              <span v-if="document.attachment" class="hidden lg:inline">{{
+                formatSize(document.attachment.sizeBytes)
+              }}</span>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-8px [&_.el-button]:!ml-0">
+            <el-button size="small" @click="openVersions">
+              <Icon icon="ep:clock" class="mr-4px" />历史版本
+            </el-button>
+            <el-button
+              v-if="document.publishedAt && checkPermi(['kb:review:query'])"
+              size="small"
+              @click="metadataPanel?.openReview()"
+            >
+              有效性审阅
+            </el-button>
+            <el-button
+              v-if="metadataPanel?.canEditMetadata"
+              v-hasPermi="['kb:document:update']"
+              size="small"
+              @click="metadataPanel?.edit()"
+              >{{ metadataPanel?.hasAttributes ? '编辑属性' : '编辑标签' }}</el-button
+            >
+            <el-button
+              v-if="document.node.actions.includes('EDIT')"
+              v-hasPermi="['kb:document:update']"
+              size="small"
+              @click="openEdit"
+            >
+              <Icon icon="ep:edit" class="mr-4px" />{{
+                document.type === 'FILE' ? '上传新版本' : '编辑'
+              }}
+            </el-button>
+            <el-button
+              v-if="standalone && document.node.actions.includes('GRANT')"
+              v-hasPermi="['kb:node:grant']"
+              size="small"
+              @click="emit('collaborate', document.node, document.canManageDraftCollaborators)"
+            >
+              <Icon icon="ep:user" class="mr-4px" />协作
+            </el-button>
+            <PersonalActions
+              v-if="document.publishedAt"
+              :key="document.node.id"
+              target="NODE"
+              :id="document.node.id"
+              follow
+            />
+            <DocumentShares
+              v-if="document.publishedAt && document.node.actions.includes('SHARE')"
+              :key="document.node.id"
+              :id="document.node.id"
+              :organizations="organizations"
+            />
+            <el-button
+              v-if="
+                document.attachment &&
+                document.node.actions.includes('PREVIEW') &&
+                (officeFile.test(document.attachment.filename) ||
+                  inlineFile.test(document.attachment.filename))
+              "
+              size="small"
+              @click="showFile(document, true)"
+              >放大预览</el-button
+            >
+            <el-button
+              v-if="document.attachment && document.node.actions.includes('DOWNLOAD')"
+              size="small"
+              @click="showFile(document, false)"
+              >下载文件</el-button
+            >
+            <el-dropdown
+              v-if="standalone && documentMenu.length"
+              trigger="click"
+              @command="(command) => document && emit('manage', document.node, command)"
+            >
+              <el-button size="small" aria-label="更多文档操作"
+                ><Icon icon="ep:more-filled"
+              /></el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item
+                    v-for="action in documentMenu"
+                    :key="action.command"
+                    :command="action.command"
+                    :divided="action.command === 'recycle'"
+                    >{{ action.label }}</el-dropdown-item
+                  >
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <KbRichBody
+          v-if="document.body"
+          :body="document.body"
+          :node-id="document.node.id"
+          :version="document.versionNo"
+        />
+        <KbOfficeViewer
+          v-if="currentOffice && !previewOpen"
+          :key="document.node.id + ':' + document.versionNo"
+          :id="document.node.id"
+          :version-no="document.versionNo"
+          class="kb-current-preview"
+        />
+        <iframe
+          v-else-if="currentPreview && !previewOpen"
+          :src="currentPreview.url"
+          title="当前文件预览"
+          class="kb-current-preview w-full border-0"
+          :sandbox="currentPreview.pdf ? undefined : ''"
+        ></iframe>
+        <el-alert
+          v-else-if="document.attachment && currentPreviewError"
+          :title="currentPreviewError"
+          type="info"
+          :closable="false"
+          show-icon
+        />
+        <el-empty v-if="!document.body && !document.attachment" description="暂无正文" />
+      </div>
+
+      <DocumentInteractions
+        :key="document.node.id"
+        :id="document.node.id"
+        :published="Boolean(document.publishedAt)"
+        :can-comment="document.node.actions.includes('COMMENT')"
+        :can-moderate="document.node.actions.includes('GRANT')"
+      >
+        <DocumentMetadata
+          ref="metadataPanel"
+          :id="document.node.id"
+          :space-id="spaceId"
+          :published="Boolean(document.publishedAt)"
+          :can-edit="document.node.actions.includes('EDIT')"
+          :number="document.number"
+          :published-at="document.publishedAt"
+          @changed="emit('changed')"
+        />
+      </DocumentInteractions>
+    </template>
+  </component>
+
+  <!-- 编辑页：标题、正文、属性、标签、发布同屏，避免保存后再跳到另一个页面补属性。 -->
+  <Dialog
+    v-model="editorOpen"
+    :title="editorTitle"
+    fullscreen
+    default-fullscreen
+    scroll
+    :before-close="beforeCloseEditor"
+    destroy-on-close
+    class="kb-document-editor"
+  >
+    <template #title>
+      <div class="flex min-w-0 flex-wrap items-center gap-10px pr-100px">
+        <span class="shrink-0 font-600">{{ editorTitle }}</span>
+        <span class="truncate text-12px text-[var(--el-text-color-secondary)]">{{
+          editorHint
+        }}</span>
+      </div>
+    </template>
+
+    <el-form label-width="0" class="kb-document-editor-form mx-auto w-full max-w-1500px">
+      <div
+        class="mb-16px grid grid-cols-[minmax(0,2fr)_minmax(240px,1fr)] gap-16px max-[800px]:grid-cols-1"
+      >
+        <div class="min-w-0">
+          <div class="mb-6px text-13px text-[var(--el-text-color-secondary)]">文档标题</div>
+          <el-input
+            v-model="form.title"
+            size="large"
+            maxlength="255"
+            placeholder="请输入文档标题"
+          />
+        </div>
+        <div class="min-w-0">
+          <div class="mb-6px text-13px text-[var(--el-text-color-secondary)]">标签</div>
+          <el-select
+            v-model="form.labels"
+            class="!w-full"
+            multiple
+            filterable
+            allow-create
+            default-first-option
+            :reserve-keyword="false"
+            placeholder="选择已有标签，或直接输入新标签"
+          >
+            <el-option v-for="name in labelOptions" :key="name" :label="name" :value="name" />
+          </el-select>
+        </div>
+      </div>
+
+      <div v-if="!editingId" class="mb-16px flex items-center gap-16px">
+        <span class="text-13px text-[var(--el-text-color-secondary)]">内容类型</span>
+        <el-radio-group v-model="form.type">
+          <el-radio value="RICH_TEXT">在线文档</el-radio>
+          <el-radio value="FILE">上传文件</el-radio>
+        </el-radio-group>
+      </div>
+
+      <template v-if="form.type === 'RICH_TEXT'">
+        <div class="mb-6px text-13px text-[var(--el-text-color-secondary)]">正文内容</div>
+        <div class="w-full border border-solid border-[var(--el-border-color)]">
+          <Toolbar :editor="editor" :default-config="toolbarConfig" />
+          <Editor
+            v-model="form.body"
+            :default-config="editorConfig"
+            class="kb-document-editor-body"
+            @on-created="editor = $event"
+          />
+        </div>
+      </template>
+      <template v-else>
+        <div class="mb-6px text-13px text-[var(--el-text-color-secondary)]">
+          {{ editingId ? '当前版本文件' : '上传文件' }}
+        </div>
+        <div v-if="form.attachment" class="mb-8px break-all text-13px">
+          {{ form.attachment.filename }}
+          <span v-if="editingId" class="text-12px text-[var(--el-text-color-secondary)]">
+            （保存前保持不变，重新选择文件即替换为新版本）
+          </span>
+        </div>
+        <div class="flex flex-wrap items-center gap-8px">
+          <input ref="fileInput" type="file" hidden @change="pickFile" />
+          <el-button @click="fileInput?.click()">{{
+            form.attachment ? '重新选择文件' : '选择文件'
+          }}</el-button>
+          <span class="text-12px text-[var(--el-text-color-secondary)]">单个文件不超过 200 MB</span>
+        </div>
+      </template>
+
+      <div v-if="attributeFields.length" class="mt-20px">
+        <div class="mb-8px text-13px text-[var(--el-text-color-secondary)]">属性</div>
+        <el-form label-width="130px" class="kb-document-editor-attributes">
+          <DocumentAttributeFields
+            ref="attributeFieldsRef"
+            v-model="attributeValues"
+            :definitions="attributeFields"
+          />
+        </el-form>
+      </div>
+    </el-form>
+
+    <template #footer>
+      <div class="flex flex-wrap items-center justify-end gap-8px">
+        <span class="mr-auto text-12px text-[var(--el-text-color-secondary)]">{{
+          dirty ? '有未保存的修改' : ''
+        }}</span>
+        <el-button @click="closeEditor">关闭</el-button>
+        <el-button :loading="saving" :disabled="!form.title.trim()" @click="save(false)">{{
+          editingPublished ? '保存新版本' : '保存草稿'
+        }}</el-button>
+        <el-button
+          v-if="canPublish && !editingPublished"
+          v-hasPermi="['kb:document:publish']"
+          type="primary"
+          :loading="saving"
+          :disabled="!form.title.trim()"
+          @click="save(true)"
+        >
+          发布
+        </el-button>
+      </div>
+    </template>
+  </Dialog>
+
+  <Dialog v-model="versionsOpen" title="历史版本" width="min(96vw, 1400px)" @closed="clearVersion">
+    <div v-if="document" class="grid gap-16px md:grid-cols-[minmax(260px,1fr)_minmax(0,2fr)]">
+      <el-table
+        :data="versions"
+        highlight-current
+        :current-row-key="selectedVersionNo"
+        row-key="versionNo"
+        max-height="600"
+        @row-click="(row) => openVersion(row.versionNo)"
+      >
+        <el-table-column label="版本" width="75">
+          <template #default="{ row }">
+            <el-button link type="primary" @click.stop="openVersion(row.versionNo)"
+              >v{{ row.versionNo }}</el-button
+            >
+          </template>
+        </el-table-column>
+        <el-table-column prop="title" label="标题" min-width="110" show-overflow-tooltip />
+        <el-table-column label="编辑时间" min-width="150">
+          <template #default="{ row }">{{ kbTime(row.editedAt) }}</template>
+        </el-table-column>
+      </el-table>
+      <section v-loading="versionLoading" class="min-h-240px min-w-0">
+        <template v-if="version">
+          <div class="mb-8px flex flex-wrap items-center gap-8px">
+            <h3 class="m-0 flex-1">{{ version.title }}</h3>
+            <el-button
+              v-if="
+                document.node.actions.includes('EDIT') && version.versionNo !== document.versionNo
+              "
+              v-hasPermi="['kb:document:update']"
+              size="small"
+              @click="restore(version.versionNo)"
+            >
+              恢复此版本
+            </el-button>
+          </div>
+          <div class="mb-12px text-12px text-[var(--el-text-color-secondary)]">
+            v{{ version.versionNo }} · {{ kbTime(version.editedAt) }}
+          </div>
+          <KbRichBody
+            v-if="version.body"
+            :body="version.body"
+            :node-id="document.node.id"
+            :version="version.versionNo"
+          />
+          <template v-if="version.attachment">
+            <div class="mb-8px flex flex-wrap items-center gap-8px">
+              <span>{{ version.attachment.filename }}</span>
+              <el-button
+                v-if="document.node.actions.includes('PREVIEW')"
+                link
+                type="primary"
+                @click="showFile(version, true)"
+                >放大预览</el-button
+              >
+              <el-button
+                v-if="document.node.actions.includes('DOWNLOAD')"
+                link
+                type="primary"
+                @click="showFile(version, false)"
+                >下载此版本文件</el-button
+              >
+            </div>
+            <KbOfficeViewer
+              v-if="versionOffice"
+              :key="version.versionNo"
+              :id="document.node.id"
+              :version-no="version.versionNo"
+            />
+            <iframe
+              v-else-if="versionPreview"
+              :src="versionPreview.url"
+              title="历史文件预览"
+              class="h-480px w-full border-0"
+              :sandbox="versionPreview.pdf ? undefined : ''"
+            ></iframe>
+          </template>
+          <el-empty v-if="!version.body && !version.attachment" description="此版本暂无内容" />
+        </template>
+        <el-empty v-else-if="!versionLoading" description="选择一个版本查看" />
+      </section>
+    </div>
+  </Dialog>
+
+  <el-dialog
+    v-model="previewOpen"
+    title="附件预览"
+    fullscreen
+    append-to-body
+    destroy-on-close
+    @closed="releasePreview"
+  >
+    <KbOfficeViewer
+      v-if="officePreview && previewOpen"
+      :id="officePreview.id"
+      :version-no="officePreview.versionNo"
+      class="kb-expanded-preview"
+    />
+    <iframe
+      v-if="expandedPreview"
+      :src="expandedPreview.url"
+      title="附件预览"
+      class="kb-expanded-preview w-full border-0"
+      :sandbox="expandedPreview.pdf ? undefined : ''"
+    ></iframe>
+  </el-dialog>
+
+  <Dialog v-model="numberOpen" title="编号规则" width="680px">
+    <el-table :data="numberRules">
+      <el-table-column label="位置">
+        <template #default="{ row }">{{ numberScope(row.folderId) }}</template>
+      </el-table-column>
+      <el-table-column prop="prefix" label="前缀" />
+      <el-table-column prop="nextNumber" label="下一个编号" />
+    </el-table>
+    <el-form class="mt-16px" label-width="100px">
+      <el-form-item label="规则位置">
+        <el-select v-model="numberForm.scope" class="!w-full" @change="selectNumberScope">
+          <el-option label="库默认" :value="0" />
+          <el-option
+            v-for="item in rootFolders"
+            :key="item.id"
+            :label="item.title"
+            :value="item.id"
+          />
+        </el-select>
+      </el-form-item>
+      <el-form-item label="编号前缀"
+        ><el-input v-model="numberForm.prefix" maxlength="40"
+      /></el-form-item>
+      <el-form-item label="补零位数"
+        ><el-input-number v-model="numberForm.width" :min="1" :max="12"
+      /></el-form-item>
+      <el-form-item label="下一个序号"
+        ><el-input-number v-model="numberForm.nextNumber" :min="1"
+      /></el-form-item>
+    </el-form>
+    <template #footer><el-button type="primary" @click="saveNumber">保存</el-button></template>
+  </Dialog>
+</template>
+
+<script setup lang="ts">
+import { createAttachmentPreview } from './kbAttachmentPreview'
+import { useMessage } from '@/hooks/web/useMessage'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
+import { resolveComponent } from 'vue'
+import { useRouter } from 'vue-router'
+import request from '@/config/axios'
+import DocumentInteractions from './DocumentInteractions.vue'
+import type { KbOrganization } from '@/api/kb/space'
+import DocumentShares from './DocumentShares.vue'
+import '@wangeditor-next/editor/dist/css/style.css'
+import { Editor, Toolbar } from '@wangeditor-next/editor-for-vue'
+import type { IDomEditor, IEditorConfig, IToolbarConfig } from '@wangeditor-next/editor'
+import * as api from '@/api/kb/document'
+import * as metadataApi from '@/api/kb/metadata'
+import { listLabels } from '@/api/kb/workspace'
+import type { AttributeDefinition } from '@/api/kb/metadata'
+import type {
+  DocumentType,
+  KbAttachment,
+  KbDocument,
+  KbNumberRule,
+  KbVersion,
+  KbVersionHeader
+} from '@/api/kb/document'
+import type { KbAction } from '@/api/kb/space'
+import type { KbNode } from '@/api/kb/node'
+import KbOfficeViewer from './KbOfficeViewer.vue'
+import KbRichBody from './KbRichBody.vue'
+import { checkPermi } from '@/utils/permission'
+import PersonalActions from './PersonalActions.vue'
+import DocumentMetadata from './DocumentMetadata.vue'
+import DocumentAttributeFields from './DocumentAttributeFields.vue'
+import { imageDataUrl, loadRichImages, storeRichImages } from './kbRichImages'
+import { kbTime } from './kbTime'
+import { downloadBlob, safeFileName } from './kbExport'
+
+const props = defineProps<{
+  spaceId: number
+  nodes: KbNode[]
+  organizations: KbOrganization[]
+  standalone?: boolean
+}>()
+type DocumentCommand = 'move' | 'rename' | 'recycle'
+const emit = defineEmits<{
+  changed: []
+  collaborate: [node: KbNode, canManageDraft: boolean]
+  manage: [node: KbNode, command: DocumentCommand]
+}>()
+const message = useMessage()
+const document = ref<KbDocument>()
+const documentMenu = computed(() => {
+  const actions = document.value?.node.actions ?? []
+  const menu: { command: DocumentCommand; label: string }[] = []
+  if (actions.includes('EDIT') && checkPermi(['kb:document:update']))
+    menu.push({ command: 'rename', label: '重命名' })
+  if (actions.includes('MOVE') && checkPermi(['kb:node:update']))
+    menu.push({ command: 'move', label: '移动' })
+  if (actions.includes('DELETE') && checkPermi(['kb:node:update']))
+    menu.push({ command: 'recycle', label: '移入回收站' })
+  return menu
+})
+
+const version = ref<KbVersion>()
+const versions = ref<KbVersionHeader[]>([])
+const detailDialog = resolveComponent('Dialog')
+const detailOpen = ref(false)
+
+function formatSize(value?: number) {
+  if (!value || value < 0) return ''
+  if (value < 1024) return value + ' B'
+  if (value < 1024 * 1024) return (value / 1024).toFixed(1) + ' KB'
+  return (value / 1024 / 1024).toFixed(1) + ' MB'
+}
+const router = useRouter()
+const versionsOpen = ref(false)
+const metadataPanel = ref<InstanceType<typeof DocumentMetadata>>()
+let documentRequest = 0
+const selectedVersionNo = ref<number>()
+const versionLoading = ref(false)
+type AttachmentPreview = Awaited<ReturnType<typeof createAttachmentPreview>>
+const versionPreview = ref<AttachmentPreview>()
+const officeFile = /\.(docx?|xlsx?|pptx?)$/i
+const inlineFile = /\.(pdf|png|jpe?g|gif|webp|txt)$/i
+const currentOffice = computed(() => {
+  const item = document.value
+  return Boolean(
+    item?.attachment &&
+    item.node.actions.includes('PREVIEW') &&
+    officeFile.test(item.attachment.filename)
+  )
+})
+const currentPreview = ref<AttachmentPreview>()
+const currentPreviewError = ref('')
+watch(document, async (item, _, onCleanup) => {
+  currentPreview.value = undefined
+  currentPreviewError.value = ''
+  if (!item?.attachment) return
+  if (!item.node.actions.includes('PREVIEW')) {
+    currentPreviewError.value = '当前没有预览权限'
+    return
+  }
+  if (officeFile.test(item.attachment.filename)) return
+  if (!inlineFile.test(item.attachment.filename)) {
+    currentPreviewError.value = '此文件格式暂不支持在线预览'
+    return
+  }
+  let active = true
+  let preview: AttachmentPreview | undefined
+  onCleanup(() => {
+    active = false
+    if (preview) URL.revokeObjectURL(preview.url)
+  })
+  try {
+    preview = await createAttachmentPreview(
+      await api.getAttachment(item.node.id, item.versionNo, true)
+    )
+    if (active) currentPreview.value = preview
+    else URL.revokeObjectURL(preview.url)
+  } catch {
+    if (active) currentPreviewError.value = '文件预览加载失败，可点击放大预览重试'
+  }
+})
+const versionOffice = ref(false)
+let versionRequest = 0
+const previewOpen = ref(false)
+const expandedPreview = ref<AttachmentPreview>()
+const officePreview = ref<{ id: number; versionNo: number }>()
+const editorOpen = ref(false)
+const editor = shallowRef<IDomEditor>()
+const editingId = ref<number>()
+const editingPublished = ref(false)
+const expectedVersion = ref(0)
+const parentId = ref<number | null>(null)
+const canPublish = ref(false)
+const requestId = ref('')
+const saving = ref(false)
+const selectedFile = shallowRef<File>()
+const fileInput = ref<HTMLInputElement>()
+const imageSourceIds = new Map<string, string>()
+let editorGeneration = 0
+const form = reactive({
+  title: '',
+  type: 'RICH_TEXT' as DocumentType,
+  body: '',
+  labels: [] as string[],
+  attachment: null as KbAttachment | null
+})
+const attributeFields = ref<AttributeDefinition[]>([])
+const attributeValues = ref<Record<string, string>>({})
+const attributeFieldsRef = ref<InstanceType<typeof DocumentAttributeFields>>()
+const labelOptions = ref<string[]>([])
+/** 打开时的属性与标签快照，用于判断是否真的需要写回，避免每次发布都发一次元数据请求。 */
+const metadataOriginal = ref({ labels: [] as string[], values: {} as Record<string, string> })
+const formKey = ref('')
+const dirty = computed(() => JSON.stringify(snapshot()) !== formKey.value)
+const editorTitle = computed(() => {
+  if (editingId.value) return '编辑文档'
+  return form.type === 'FILE' ? '上传文件' : '新建文档'
+})
+const editorHint = computed(() => {
+  if (!editingId.value) return '填写标题与正文，可直接发布'
+  return editingPublished.value
+    ? `基于 v${expectedVersion.value} 保存新版本`
+    : `草稿 v${expectedVersion.value}`
+})
+const toolbarConfig: Partial<IToolbarConfig> = {
+  toolbarKeys: [
+    'headerSelect',
+    'bold',
+    'italic',
+    'underline',
+    'through',
+    'bulletedList',
+    'numberedList',
+    'blockquote',
+    'insertLink',
+    'insertTable',
+    'uploadImage',
+    'undo',
+    'redo'
+  ]
+}
+const editorConfig: Partial<IEditorConfig> = {
+  MENU_CONF: {
+    uploadImage: {
+      customUpload: async (
+        file: File,
+        insert: (url: string, alt: string, href: string) => void
+      ) => {
+        const uploaded = await uploadImage(file)
+        if (uploaded) insert(uploaded, file.name, '')
+      }
+    }
+  },
+  customPaste: (target, event) => {
+    const images = Array.from(event.clipboardData?.files ?? [])
+    if (images.length) {
+      event.preventDefault()
+      void insertPastedImages(target, images)
+      return false
+    }
+    return true
+  }
+}
+
+async function uploadImage(file: File) {
+  if (!/^image\/(png|jpeg|gif)$/.test(file.type) || file.size > 10 * 1024 * 1024) {
+    message.warning('正文图片仅支持 10 MB 以内的 PNG、JPEG 或 GIF')
+    return
+  }
+  const generation = editorGeneration
+  const attachment = await api.stageAttachment(props.spaceId, parentId.value, file)
+  const inline = await imageDataUrl(file)
+  if (generation !== editorGeneration) return
+  imageSourceIds.set(inline, attachment.id)
+  return inline
+}
+
+async function insertPastedImages(target: IDomEditor, images: File[]) {
+  for (const file of images) {
+    const inline = await uploadImage(file)
+    if (inline) {
+      const image = {
+        type: 'image',
+        src: inline,
+        alt: file.name,
+        href: '',
+        children: [{ text: '' }]
+      }
+      target.insertNode(image)
+    }
+  }
+}
+const numberOpen = ref(false)
+const numberRules = ref<KbNumberRule[]>([])
+const numberForm = reactive({ scope: 0, prefix: '', width: 4, nextNumber: 1 })
+const rootFolders = computed(() =>
+  props.nodes.filter((node) => node.type === 'FOLDER' && node.parentId === null)
+)
+
+async function openDocument(id: number) {
+  if (document.value?.node.id !== id) {
+    versionsOpen.value = false
+    clearVersion()
+  }
+  const requestId = ++documentRequest
+  const selected = await api.getDocument(id)
+  if (requestId !== documentRequest) return
+  document.value = selected
+  if (selected.publishedAt) {
+    void request
+      .put({ url: '/kb/interaction/personal', params: { id, kind: 'RECENT', selected: true } })
+      .catch(() => undefined)
+  }
+  detailOpen.value = true
+}
+
+/** 编辑器打开前加载库级属性定义与标签候选，保证空库也能直接新建。 */
+async function loadEditorOptions() {
+  const spaceId = props.spaceId
+  const [definitions, labels] = await Promise.all([
+    metadataApi.listDefinitions(spaceId).catch(() => [] as AttributeDefinition[]),
+    listLabels(spaceId)
+      .then((items) => items.map((item) => item.name))
+      .catch(() => [] as string[])
+  ])
+  if (spaceId !== props.spaceId) return
+  attributeFields.value = definitions.filter((field) => field.enabled !== false)
+  labelOptions.value = labels
+}
+
+/** wangEditor 空内容会写成 `<p><br></p>`，这里把「只有标签没有文字」的正文归一成空串，避免误判为已修改。 */
+function normalizeBody(body: string) {
+  const text = body
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .trim()
+  return text ? body : ''
+}
+
+function snapshot() {
+  return {
+    title: form.title,
+    type: form.type,
+    body: normalizeBody(form.body),
+    labels: form.labels,
+    attachmentId: form.attachment?.id ?? null,
+    values: attributeValues.value
+  }
+}
+
+function resetMetadataState() {
+  attributeValues.value = {}
+  form.labels = []
+  metadataOriginal.value = { labels: [], values: {} }
+}
+
+function openCreate(
+  target: number | null,
+  actions: KbAction[],
+  type: KbDocument['type'] = 'RICH_TEXT'
+) {
+  editorGeneration++
+  imageSourceIds.clear()
+  editingId.value = undefined
+  editingPublished.value = false
+  parentId.value = target
+  expectedVersion.value = 0
+  canPublish.value = actions.includes('PUBLISH')
+  requestId.value = crypto.randomUUID()
+  selectedFile.value = undefined
+  Object.assign(form, { title: '', type, body: '', attachment: null })
+  resetMetadataState()
+  formKey.value = ''
+  void loadEditorOptions()
+  editorOpen.value = true
+  void nextTick(() => (formKey.value = JSON.stringify(snapshot())))
+}
+
+async function openEdit() {
+  const item = document.value
+  if (!item) return
+  editorGeneration++
+  imageSourceIds.clear()
+  editingId.value = item.node.id
+  editingPublished.value = Boolean(item.publishedAt)
+  parentId.value = item.node.parentId
+  canPublish.value = item.node.actions.includes('PUBLISH')
+  expectedVersion.value = item.versionNo
+  selectedFile.value = undefined
+  resetMetadataState()
+  await loadEditorOptions()
+  const metadata = await metadataApi.getMetadata(item.node.id).catch(() => undefined)
+  Object.assign(form, {
+    title: item.node.title,
+    type: item.type,
+    body: item.body
+      ? await loadRichImages(item.body, item.node.id, item.versionNo, imageSourceIds)
+      : '',
+    labels: metadata ? [...metadata.labels] : [],
+    attachment: item.attachment
+  })
+  attributeValues.value = metadata ? { ...metadata.values } : {}
+  metadataOriginal.value = {
+    labels: [...form.labels],
+    values: { ...attributeValues.value }
+  }
+  labelOptions.value = Array.from(new Set([...labelOptions.value, ...form.labels]))
+  editorOpen.value = true
+  await nextTick()
+  formKey.value = JSON.stringify(snapshot())
+}
+
+function pickFile(event: Event) {
+  const field = event.target as HTMLInputElement
+  const file = field.files?.[0]
+  field.value = ''
+  if (!file) return
+  if (file.size > 200 * 1024 * 1024) {
+    message.warning('附件不能超过 200 MB')
+    return
+  }
+  selectedFile.value = file
+  if (!form.title.trim() && !editingId.value) form.title = file.name
+}
+
+/** 属性与标签只在真正改过时提交，未配置属性的库不额外发请求。 */
+async function persistMetadata(id: number) {
+  const labels = form.labels.map((label) => label.trim()).filter(Boolean)
+  const values = { ...attributeValues.value }
+  const changed =
+    JSON.stringify(labels) !== JSON.stringify(metadataOriginal.value.labels) ||
+    JSON.stringify(values) !== JSON.stringify(metadataOriginal.value.values)
+  if (!changed) return
+  const revision = (await metadataApi.getMetadata(id)).revision
+  await metadataApi.saveMetadata(id, { revision, values, labels })
+  metadataOriginal.value = { labels, values }
+}
+
+async function save(publish: boolean) {
+  if (saving.value || !form.title.trim()) return
+  saving.value = true
+  try {
+    if (publish && canPublish.value) {
+      const missing = missingAttribute()
+      if (missing) {
+        message.warning(`请填写属性「${missing}」后再发布`)
+        return
+      }
+    }
+    if (form.type === 'FILE' && selectedFile.value) {
+      form.attachment = await api.stageAttachment(props.spaceId, parentId.value, selectedFile.value)
+      selectedFile.value = undefined
+    }
+    if (form.type === 'FILE' && !form.attachment) {
+      message.warning('请选择文件')
+      return
+    }
+    const data = {
+      title: form.title.trim(),
+      body: form.type === 'RICH_TEXT' ? storeRichImages(form.body, imageSourceIds) : null,
+      attachmentId: form.type === 'FILE' ? (form.attachment?.id ?? null) : null,
+      publish
+    }
+    if (editingId.value) {
+      await api.updateDocument(editingId.value, { ...data, expectedVersion: expectedVersion.value })
+    } else {
+      editingId.value = await api.createDocument({
+        ...data,
+        spaceId: props.spaceId,
+        parentId: parentId.value,
+        requestId: requestId.value,
+        type: form.type
+      })
+    }
+    await persistMetadata(editingId.value)
+    formKey.value = JSON.stringify(snapshot())
+    editorOpen.value = false
+    message.success(publish ? '已发布' : '已保存')
+    emit('changed')
+    if (props.standalone) await openDocument(editingId.value)
+    else await router.push('/kb/node/' + editingId.value)
+  } finally {
+    saving.value = false
+  }
+}
+
+function missingAttribute(): string | undefined {
+  return attributeFieldsRef.value?.missingRequired?.()
+}
+
+async function closeEditor() {
+  if (saving.value) return
+  if (dirty.value) {
+    try {
+      await message.confirm('有未保存的修改，确认关闭吗？')
+    } catch {
+      return
+    }
+  }
+  editorOpen.value = false
+}
+
+async function beforeCloseEditor(done: () => void) {
+  if (saving.value) return
+  if (!dirty.value) {
+    done()
+    return
+  }
+  try {
+    await message.confirm('有未保存的修改，确认关闭吗？')
+  } catch {
+    return
+  }
+  done()
+}
+
+function clearVersion() {
+  versionRequest++
+  version.value = undefined
+  selectedVersionNo.value = undefined
+  versionLoading.value = false
+  versionOffice.value = false
+  if (versionPreview.value) URL.revokeObjectURL(versionPreview.value.url)
+  versionPreview.value = undefined
+}
+
+async function openVersions() {
+  const id = document.value?.node.id
+  if (!id) return
+  const history = await api.listVersions(id)
+  if (document.value?.node.id !== id) return
+  versions.value = history
+  versionsOpen.value = true
+  const current = history[0]
+  if (current) await openVersion(current.versionNo)
+}
+
+async function openVersion(versionNo: number) {
+  const item = document.value
+  if (!item) return
+  clearVersion()
+  const request = versionRequest
+  selectedVersionNo.value = versionNo
+  versionLoading.value = true
+  try {
+    const selected = await api.getVersion(item.node.id, versionNo)
+    if (request !== versionRequest) return
+    version.value = selected
+    if (!selected.attachment || !item.node.actions.includes('PREVIEW')) return
+    const filename = selected.attachment.filename
+    versionOffice.value = officeFile.test(filename)
+    if (!versionOffice.value && inlineFile.test(filename)) {
+      const preview = await createAttachmentPreview(
+        await api.getAttachment(item.node.id, versionNo, true)
+      )
+      if (request === versionRequest) versionPreview.value = preview
+      else URL.revokeObjectURL(preview.url)
+    }
+  } finally {
+    if (request === versionRequest) versionLoading.value = false
+  }
+}
+
+async function restore(versionNo: number) {
+  const item = document.value
+  if (!item) return
+  await message.confirm('恢复此历史版本并生成新版本？')
+  await api.restoreVersion(item.node.id, versionNo, item.versionNo)
+  await openDocument(item.node.id)
+  await openVersions()
+  emit('changed')
+}
+
+async function showFile(item: KbDocument | KbVersion, preview: boolean) {
+  if (!document.value || !item.attachment) return
+  if (preview && officeFile.test(item.attachment.filename)) {
+    releasePreview()
+    officePreview.value = { id: document.value.node.id, versionNo: item.versionNo }
+    previewOpen.value = true
+    return
+  }
+  const blob = await api.getAttachment(document.value.node.id, item.versionNo, preview)
+  if (preview) {
+    releasePreview()
+    expandedPreview.value = await createAttachmentPreview(blob)
+    previewOpen.value = true
+  } else {
+    downloadBlob(blob, safeFileName(item.attachment.filename, '附件'))
+  }
+}
+
+function releasePreview() {
+  if (expandedPreview.value) URL.revokeObjectURL(expandedPreview.value.url)
+  expandedPreview.value = undefined
+  officePreview.value = undefined
+}
+
+function numberScope(id: number | null) {
+  return id == null
+    ? '库默认'
+    : (rootFolders.value.find((folder) => folder.id === id)?.title ?? String(id))
+}
+
+function selectNumberScope() {
+  const current = numberRules.value.find((rule) => (rule.folderId ?? 0) === numberForm.scope)
+  Object.assign(numberForm, current ?? { prefix: '', width: 4, nextNumber: 1 })
+}
+
+async function openNumberRules() {
+  numberRules.value = await api.listNumberRules(props.spaceId)
+  numberForm.scope = 0
+  selectNumberScope()
+  numberOpen.value = true
+}
+
+async function saveNumber() {
+  await api.saveNumberRule(props.spaceId, {
+    folderId: numberForm.scope || null,
+    prefix: numberForm.prefix.trim(),
+    width: numberForm.width,
+    nextNumber: numberForm.nextNumber
+  })
+  await openNumberRules()
+  message.success('已保存')
+}
+
+watch(editorOpen, (open) => {
+  if (!open) {
+    editorGeneration++
+    editor.value?.destroy()
+    editor.value = undefined
+  }
+})
+onBeforeUnmount(() => {
+  documentRequest++
+  releasePreview()
+  clearVersion()
+})
+async function editDocument(id: number) {
+  document.value = await api.getDocument(id)
+  await openEdit()
+}
+
+defineExpose({ openCreate, openDocument, openNumberRules, editDocument })
+</script>
+
+<style lang="scss" scoped>
+.kb-current-preview {
+  --kb-preview-height: max(480px, calc(100dvh - 195px));
+
+  display: block;
+  height: var(--kb-preview-height);
+}
+
+.kb-expanded-preview {
+  --kb-preview-height: calc(100dvh - 86px);
+
+  display: block;
+  height: var(--kb-preview-height);
+}
+
+.kb-document-editor-body {
+  height: calc(100vh - 430px);
+  min-height: 320px;
+  overflow-y: auto;
+}
+
+.kb-document-editor-form :deep(.el-form-item__content) {
+  min-width: 0;
+  width: 100%;
+}
+
+.kb-document-editor-attributes :deep(.el-form-item) {
+  margin-bottom: 12px;
+}
+</style>

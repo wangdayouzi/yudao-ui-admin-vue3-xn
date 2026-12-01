@@ -1,0 +1,86 @@
+import request from '@/config/axios'
+
+export type KbVisibility = 'ORGANIZATION' | 'GRANTED' | 'INTERNAL'
+export type KbSubjectType = 'ORG' | 'DEPT' | 'USER'
+export type KbAction =
+  | 'DISCOVER'
+  | 'VIEW'
+  | 'PREVIEW'
+  | 'DOWNLOAD'
+  | 'UPLOAD'
+  | 'EDIT'
+  | 'PUBLISH'
+  | 'DELETE'
+  | 'MOVE'
+  | 'GRANT'
+  | 'ARCHIVE'
+  | 'SHARE'
+  | 'COMMENT'
+
+export interface KbOrganization {
+  id: number
+  name: string
+  virtualOrg?: boolean
+}
+
+export type KbCover = 'BLUE' | 'GREEN' | 'AMBER' | 'SLATE'
+
+export interface KbSpace {
+  id: number
+  orgId: number
+  name: string
+  description: string
+  visibility: KbVisibility
+  revision: number
+  actions: KbAction[]
+  canManage: boolean
+  cover: KbCover
+  documents: number
+  files: number
+  members: number
+  creatorId: number | null
+  createdAt: string | null
+}
+
+export interface KbGrant {
+  subjectType: KbSubjectType
+  subjectId: number
+  includeDescendants: boolean
+  actions: KbAction[]
+  expiresAt?: string | null
+}
+
+type KbSpaceDetails = Pick<KbSpace, 'name' | 'description' | 'visibility' | 'cover'>
+
+export const listSpaces = () => request.get<KbSpace[]>({ url: '/kb/space/list' })
+export const getSpace = (id: number) =>
+  request.get<KbSpace>({ url: '/kb/space/get', params: { id } })
+export const listCreationOrganizations = () =>
+  request.get<KbOrganization[]>({ url: '/kb/space/creation-organizations' })
+export const listOrganizations = () => request.get<KbOrganization[]>({ url: '/kb/org/options' })
+export const createSpace = (
+  data: KbSpaceDetails & { orgId: number; requestId: string; admins: number[]; grants: KbGrant[] }
+) => request.post<number>({ url: '/kb/space/create', data })
+export const updateSpace = (
+  id: number,
+  data: KbSpaceDetails & { revision: number; revokePublicLinks?: boolean }
+) => request.put({ url: '/kb/space/update', params: { id }, data })
+export const listGrants = (id: number) =>
+  request.get<KbGrant[]>({ url: '/kb/space/grants', params: { id } })
+export const saveGrants = (
+  id: number,
+  revision: number,
+  grants: KbGrant[],
+  revokePublicLinks?: boolean
+) =>
+  request.put({
+    url: '/kb/space/grants',
+    params: { id },
+    data: { revision, grants, revokePublicLinks }
+  })
+export const listAdministrators = (id: number) =>
+  request.get<number[]>({ url: '/kb/space/administrators', params: { id } })
+export const saveAdministrators = (id: number, revision: number, admins: number[]) =>
+  request.put({ url: '/kb/space/administrators', params: { id }, data: { revision, admins } })
+export const publicShareCount = (id: number) =>
+  request.get<number>({ url: '/kb/space/public-share-count', params: { id } })

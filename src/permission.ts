@@ -2,7 +2,7 @@ import router from './router'
 import type { RouteRecordRaw } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { isRelogin } from '@/config/axios/service'
-import { getAccessToken, removeToken, setTenantId, setToken } from '@/utils/auth'
+import { getAccessToken, getTenantId, removeTenantId, removeToken, setTenantId, setToken } from '@/utils/auth'
 import { deleteUserCache } from '@/hooks/web/useCache'
 import { useTitle } from '@/hooks/web/useTitle'
 import { useNProgress } from '@/hooks/web/useNProgress'
@@ -45,6 +45,7 @@ const remindEmptyEmail = () => {
 
 // 路由不重定向白名单
 const whiteList = [
+  '/kb-public',
   '/login',
   '/social-login',
   '/auth-redirect',
@@ -96,6 +97,12 @@ router.beforeEach(async (to, from) => {
     return { path: to.path, query: {}, replace: true }
   }
 
+  if (getAccessToken() && import.meta.env.VITE_APP_TENANT_ENABLE === 'true' && !getTenantId()) {
+    removeToken()
+    deleteUserCache()
+    useUserStoreWithOut().resetState()
+  }
+
   if (getAccessToken()) {
     if (to.path === '/login') {
       return { path: '/' }
@@ -125,6 +132,7 @@ router.beforeEach(async (to, from) => {
           // 没有用户缓存，且加载用户信息失败时，清理本地登录状态并跳转登录页，避免页面一直 loading
           // 详见 issue：https://gitee.com/yudaocode/yudao-ui-admin-vue3/issues/IBJ6SP
           removeToken()
+          removeTenantId()
           deleteUserCache()
           return { path: '/login', query: { redirect }, replace: true }
         } finally {

@@ -1,6 +1,6 @@
 import { store } from '@/store'
 import { defineStore } from 'pinia'
-import { getAccessToken, removeToken } from '@/utils/auth'
+import { getAccessToken, removeTenantId, removeToken } from '@/utils/auth'
 import { CACHE_KEY, useCache, deleteUserCache } from '@/hooks/web/useCache'
 import { getInfo, loginOut } from '@/api/login'
 
@@ -62,7 +62,9 @@ export const useUserStore = defineStore('admin-user', {
         // 特殊：在有缓存的情况下，进行加载。但是即使加载失败，也不影响后续的操作，保证可以进入系统
         try {
           userInfo = await getInfo()
-        } catch (error) {}
+        } catch (error) {
+          if (error instanceof Error && error.name === 'InvalidTenantSession') throw error
+        }
       }
       this.permissions = new Set(userInfo.permissions || []) // 兜底为 [] https://t.zsxq.com/xCJew
       this.roles = userInfo.roles
@@ -86,8 +88,10 @@ export const useUserStore = defineStore('admin-user', {
       wsCache.set(CACHE_KEY.USER, userInfo)
     },
     async loginOut() {
-      await loginOut()
+      // 服务端拒绝旧会话时，仍然清除本地登录状态。
+      await loginOut().catch(() => undefined)
       removeToken()
+      removeTenantId()
       deleteUserCache() // 删除用户缓存
       sessionStorage.removeItem('EMAIL_EMPTY_REMINDED') // 重新登录后再提醒一次
       this.resetState()

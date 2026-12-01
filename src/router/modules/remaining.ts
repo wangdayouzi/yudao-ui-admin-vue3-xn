@@ -1239,4 +1239,56 @@ const remainingRouter: AppRouteRecordRaw[] = [
   }
 ]
 
+remainingRouter.push({
+  path: '/kb-public',
+  name: 'KbPublicShare',
+  component: () => import('@/views/kb/space/PublicShare.vue'),
+  meta: { title: '知识库分享', hidden: true, noTagsView: true }
+})
+
+remainingRouter.push({
+  path: '/kb',
+  name: 'KbWorkspace',
+  component: Layout,
+  meta: { hidden: true },
+  children: [
+    {
+      path: 'recycle/:spaceId',
+      name: 'KbRecyclePage',
+      component: () => import('@/views/kb/space/RecyclePage.vue'),
+      meta: { title: '回收站', hidden: true, canTo: true, activeMenu: '/kb/space', noCache: true }
+    },
+    {
+      path: 'space/:spaceId',
+      name: 'KbSpaceDetail',
+      component: () => import('@/views/kb/space/index.vue'),
+      meta: {
+        title: '知识库详情',
+        hidden: true,
+        canTo: true,
+        activeMenu: '/kb/space',
+        noCache: true
+      }
+    },
+    {
+      path: 'space/:spaceId/folder/:folderId',
+      name: 'KbFolderDetail',
+      component: () => import('@/views/kb/space/index.vue'),
+      meta: {
+        title: '文件夹详情',
+        hidden: true,
+        canTo: true,
+        activeMenu: '/kb/space',
+        noCache: true
+      }
+    },
+    {
+      path: 'node/:nodeId',
+      name: 'KbNodeDetail',
+      component: () => import('@/views/kb/space/NodePage.vue'),
+      meta: { title: '文档详情', hidden: true, canTo: true, activeMenu: '/kb/space', noCache: true }
+    }
+  ]
+})
+
 export default remainingRouter
