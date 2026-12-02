@@ -56,7 +56,7 @@
         subjectType: 'ORG',
         subjectId: 0,
         includeDescendants: false,
-        actions: ['DISCOVER', 'VIEW', 'PREVIEW']
+        actions: scope === 'CREATE' ? [...KB_ACTIONS] : ['DISCOVER', 'VIEW', 'PREVIEW']
       })
     "
   >
@@ -67,6 +67,7 @@
 <script setup lang="ts">
 import { reactive } from 'vue'
 import KbSubjectPicker from './KbSubjectPicker.vue'
+import { KB_ACTIONS } from '@/api/kb/space'
 import type { KbAction, KbGrant, KbOrganization } from '@/api/kb/space'
 
 defineProps<{

@@ -5,6 +5,7 @@ export type PersonalKind = 'FAVORITE' | 'RECENT'
 export interface Label {
   id: number
   name: string
+  color: string | null
 }
 export interface TemplateItem {
   id: number
@@ -22,8 +23,8 @@ export type TemplateInput = Omit<TemplateItem, 'id'> & { documents: TemplateStar
 
 export const listLabels = (spaceId: number) =>
   request.get<Label[]>({ url: '/kb/label', params: { spaceId } })
-export const saveLabel = (spaceId: number, name: string, id?: number) =>
-  request.put({ url: '/kb/label', params: { spaceId, id }, data: { name } })
+export const saveLabel = (spaceId: number, data: Pick<Label, 'name' | 'color'>, id?: number) =>
+  request.put({ url: '/kb/label', params: { spaceId, id }, data })
 export const deleteLabel = (spaceId: number, id: number) =>
   request.delete({ url: '/kb/label', params: { spaceId, id } })
 export const listTemplates = (orgId: number, onlyEnabled = false) =>
@@ -53,6 +54,8 @@ export interface PersonalItem {
 export const pagePersonal = (params: {
   kind: PersonalKind
   type?: PersonalType
+  spaceId?: number
+  keyword?: string
   pageNo: number
   pageSize: number
 }) => request.get<{ list: PersonalItem[]; total: number }>({ url: '/kb/personal/page', params })

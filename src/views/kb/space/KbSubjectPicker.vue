@@ -33,7 +33,7 @@
       </div>
       <div
         class="grid gap-12px"
-        :class="{ 'sm:grid-cols-[minmax(0,1fr)_minmax(145px,0.65fr)]': multiple }"
+        :class="{ 'sm:grid-cols-[minmax(0,1fr)_minmax(145px,0.65fr)]': multiple && !applyImmediately }"
       >
         <div class="min-w-0">
           <div
@@ -79,7 +79,7 @@
           </div>
         </div>
         <div
-          v-if="multiple"
+          v-if="multiple && !applyImmediately"
           class="h-220px overflow-auto rounded border border-solid border-[var(--el-border-color)] p-8px"
         >
           <div class="mb-8px font-medium">已选 {{ picked.size }} 项</div>
@@ -89,16 +89,16 @@
               :key="item.id"
               closable
               :title="item.name + ' #' + item.id"
-              @close="picked.delete(item.id)"
+              @close="select(item)"
               >{{ item.name }}</el-tag
             >
           </div>
         </div>
       </div>
       <div class="mt-12px flex justify-end">
-        <el-button @click="visible = false">取消</el-button>
+        <el-button @click="visible = false">{{ applyImmediately ? '收起选人' : '取消' }}</el-button>
         <el-button
-          v-if="multiple"
+          v-if="multiple && !applyImmediately"
           type="primary"
           :disabled="!modelBound && !picked.size"
           @click="confirm"
@@ -116,7 +116,7 @@ import { Dialog } from '@/components/Dialog'
 import request from '@/config/axios'
 import type { KbOrganization } from '@/api/kb/space'
 
-type Scope = 'CREATE' | 'SPACE' | 'ROOT_ACL' | 'NODE_ACL' | 'SHARE'
+type Scope = 'CREATE' | 'SPACE' | 'ADMIN' | 'ROOT_ACL' | 'NODE_ACL' | 'SHARE'
 interface Option {
   id: number
   name: string
@@ -129,14 +129,14 @@ const props = defineProps<{
   label?: string
   multiple?: boolean
   inline?: boolean
+  applyImmediately?: boolean
   modelValue?: Option[]
 }>()
 const emit = defineEmits<{ choose: [option: Option]; 'update:modelValue': [options: Option[]] }>()
 const title = computed(() => (props.type === 'DEPT' ? '选择部门' : '选择人员'))
 const emptyText = computed(() => {
   if (failed.value) return '候选加载失败'
-  if (!keyword.value.trim())
-    return props.type === 'DEPT' ? '输入部门名称或 ID 开始搜索' : '输入姓名或账号 ID 开始搜索'
+  if (!props.organizations.length) return '没有可用的知识库组织'
   return props.type === 'DEPT' ? '没有匹配的部门' : '没有匹配的可选人员'
 })
 const modelBound = computed(() => props.modelValue !== undefined)
@@ -151,15 +151,25 @@ let generation = 0
 let timer: ReturnType<typeof setTimeout> | undefined
 
 watch(
-  () => [visible.value, orgId.value, keyword.value, props.resourceId, props.type] as const,
+  () =>
+    [visible.value, orgId.value, keyword.value, props.resourceId, props.type, props.scope] as const,
   ([isOpen], _, onCleanup) => {
     generation++
     results.value = []
     failed.value = false
-    loading.value = isOpen && Boolean(keyword.value.trim())
+    loading.value = isOpen && Boolean(orgId.value && props.resourceId)
     if (!loading.value) return
     timer = setTimeout(search, 200)
     onCleanup(() => clearTimeout(timer))
+  }
+)
+
+watch(
+  () => props.modelValue,
+  (options) => {
+    if (props.applyImmediately && visible.value) {
+      picked.value = new Map(options?.map((item) => [item.id, item]))
+    }
   }
 )
 
@@ -174,7 +184,7 @@ function open() {
 
 async function search() {
   clearTimeout(timer)
-  if (!visible.value || !orgId.value || !props.resourceId || !keyword.value.trim()) return
+  if (!visible.value || !orgId.value || !props.resourceId) return
   const attempt = ++generation
   loading.value = true
   failed.value = false
@@ -205,6 +215,9 @@ function select(item: Option) {
     picked.value.delete(item.id)
   } else {
     picked.value.set(item.id, item)
+  }
+  if (props.multiple && props.applyImmediately) {
+    emit('update:modelValue', [...picked.value.values()])
   }
 }
 

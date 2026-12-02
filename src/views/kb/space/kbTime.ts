@@ -1,3 +1,4 @@
+import type { KbCalendarDate } from '@/api/kb/metadata'
 import { formatNullableDate } from '@/utils/formatTime'
 
 /**
@@ -16,6 +17,11 @@ export function kbTimeShort(value?: string | number | null, emptyText = '—'): 
 }
 
 /** 只到日期。 */
-export function kbDate(value?: string | number | null, emptyText = '—'): string {
+export function kbDate(value?: KbCalendarDate | number | null, emptyText = '—'): string {
+  if (Array.isArray(value)) {
+    const [year, month, day] = value
+    if (value.length !== 3 || !value.every(Number.isInteger)) return emptyText
+    return [String(year).padStart(4, '0'), String(month).padStart(2, '0'), String(day).padStart(2, '0')].join('-')
+  }
   return formatNullableDate(value, 'YYYY-MM-DD', emptyText)
 }

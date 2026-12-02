@@ -17,9 +17,12 @@
         </el-descriptions-item>
         <el-descriptions-item v-if="metadata?.labels.length" label="标签">
           <div class="flex flex-wrap gap-6px">
-            <el-tag v-for="label in metadata.labels" :key="label" size="small" effect="plain">{{
-              label
-            }}</el-tag>
+            <KbLabelBadge
+              v-for="label in metadata.labels"
+              :key="label"
+              :name="label"
+              :color="metadata.labelColors?.[label]"
+            />
           </div>
         </el-descriptions-item>
       </el-descriptions>
@@ -66,6 +69,7 @@
 import { computed, ref, watch } from 'vue'
 import ReviewDialog from './ReviewDialog.vue'
 import DocumentAttributeFields from './DocumentAttributeFields.vue'
+import KbLabelBadge from './KbLabelBadge.vue'
 import { useMessage } from '@/hooks/web/useMessage'
 import * as api from '@/api/kb/metadata'
 import { reviewLabels } from '@/api/kb/metadata'

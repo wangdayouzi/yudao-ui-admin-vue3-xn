@@ -53,23 +53,46 @@
       <el-table-column label="创建时间" width="170" align="center">
         <template #default="{ row }">{{ kbTime(row.createdAt) }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="120" align="center" fixed="right">
+      <el-table-column label="是否关注" width="110" align="center">
         <template #default="{ row }">
-          <el-dropdown v-if="row.canManage" trigger="click" @command="(c) => manage(row, c)">
-            <el-button link type="primary"
-              >管理<Icon icon="ep:arrow-down" class="ml-2px"
-            /></el-button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <!-- 资料 -->
-                <el-dropdown-item command="edit">编辑资料</el-dropdown-item>
-                <el-dropdown-item command="grant" divided>权限设置</el-dropdown-item>
-                <el-dropdown-item v-if="row.canManage" command="admin">管理员</el-dropdown-item>
-                <el-dropdown-item command="template" divided>保存为模板</el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
-          <span v-else class="text-12px text-[var(--el-text-color-secondary)]">—</span>
+          <PersonalActions
+            v-if="row.actions.includes('VIEW')"
+            target="SPACE"
+            :id="row.id"
+            follow
+            skip-recent
+          />
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="140" align="center" fixed="right">
+        <template #default="{ row }">
+          <div class="flex flex-wrap items-center justify-center gap-8px [&_.el-button]:!ml-0">
+            <el-button
+              v-if="row.canManage && checkPermi(['kb:space:update'])"
+              link
+              type="primary"
+              @click="openEdit(row)"
+              >编辑</el-button
+            >
+            <el-dropdown v-if="row.canManage" trigger="click" @command="(c) => manage(row, c)">
+              <el-button link type="primary"
+                >更多<Icon icon="ep:arrow-down" class="ml-2px"
+              /></el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item v-if="checkPermi(['kb:space:grant'])" command="grant"
+                    >权限设置</el-dropdown-item
+                  >
+                  <el-dropdown-item v-if="checkPermi(['kb:space:admin'])" command="admin"
+                    >管理员</el-dropdown-item
+                  >
+                  <el-dropdown-item v-if="checkPermi(['kb:space:create'])" command="template"
+                    >保存为模板</el-dropdown-item
+                  >
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+          </div>
         </template>
       </el-table-column>
     </el-table>
@@ -146,22 +169,26 @@
       </template>
       <el-form-item v-if="mode === 'create' || mode === 'admins'" label="管理员" required>
         <div v-if="selectedAdmins.length" class="mb-4px flex w-full flex-wrap gap-6px">
-          <el-tag v-for="id in selectedAdmins" :key="id" closable @close="removeAdmin(id)">{{
-            adminNames[id] ?? '账号 ' + id
-          }}</el-tag>
+          <el-tag
+            v-for="admin in selectedAdmins"
+            :key="admin.id"
+            closable
+            @close="removeAdmin(admin.id)"
+          >{{ admin.name }}</el-tag>
         </div>
         <div class="w-full text-sm text-gray-500"
-          >直接从系统组织选人。上海、宁波的库需选择本租户员工。</div
+          >点选人员后直接加入管理员名单。上海、宁波的库需选择本租户员工。</div
         >
         <KbSubjectPicker
+          v-model="selectedAdmins"
           class="mt-8px"
           multiple
           inline
-          :scope="mode === 'create' ? 'CREATE' : 'SPACE'"
-          :resource-id="mode === 'create' ? form.orgId : activeSpace?.id"
+          apply-immediately
+          :scope="mode === 'create' ? 'CREATE' : 'ADMIN'"
+          :resource-id="mode === 'create' ? form.orgId : dialogSpace?.id"
           :organizations="administratorOrganizations"
           type="USER"
-          @choose="appendAdmin"
         />
       </el-form-item>
       <el-form-item v-if="mode === 'create'" label="库级授权">
@@ -174,12 +201,18 @@
         /></div>
       </el-form-item>
       <el-form-item
-        v-if="publicLinkCount && mode === 'edit' && form.visibility !== activeSpace?.visibility"
+        v-if="mode === 'edit' && form.visibility !== dialogSpace?.visibility"
         label="公开链接"
       >
         <el-checkbox v-model="revokePublicLinks"
-          >同时撤销 {{ publicLinkCount }} 条未到期且未撤销的公开链接</el-checkbox
+          >同时撤销本库的有效公开链接</el-checkbox
         >
+        <span v-if="publicLinkCount === null" class="ml-8px text-[var(--el-color-warning)]">
+          公开链接数量暂时无法确认
+        </span>
+        <span v-else-if="publicLinkCount > 0" class="ml-8px">
+          当前 {{ publicLinkCount }} 条
+        </span>
       </el-form-item>
     </el-form>
     <template #footer>
@@ -212,6 +245,7 @@ import { checkPermi } from '@/utils/permission'
 import SpaceGrantEditor from './SpaceGrantEditor.vue'
 import SpaceNodePanel from './SpaceNodePanel.vue'
 import SpacePermissionDrawer from './SpacePermissionDrawer.vue'
+import PersonalActions from './PersonalActions.vue'
 import { kbTime } from './kbTime'
 
 defineOptions({ name: 'KbSpace' })
@@ -230,8 +264,8 @@ function resetSearch() {
 const groupSpaceIds = ref<number[]>()
 const templates = ref<{ id: number; name: string }[]>([])
 const templateId = ref<number>()
-const publicLinkCount = ref(0)
-const revokePublicLinks = ref(false)
+const publicLinkCount = ref<number | null>(null)
+const revokePublicLinks = ref(true)
 const loading = ref(false)
 const saving = ref(false)
 const spaces = ref<KbSpace[]>([])
@@ -257,23 +291,21 @@ const form = reactive({
 })
 const coverLabels = { BLUE: '蓝色', GREEN: '绿色', AMBER: '琥珀', SLATE: '灰色' }
 const coverColors = { BLUE: '#4677d5', GREEN: '#229664', AMBER: '#bc8126', SLATE: '#65748c' }
-const adminIds = ref('')
-const adminNames = ref<Record<string, string>>({})
-const selectedAdmins = computed(() => adminIds.value.split(/[,，\s]+/).filter(Boolean))
+const selectedAdmins = ref<{ id: number; name: string }[]>([])
 const administratorOrganizations = computed(() => {
-  const id = mode.value === 'create' ? form.orgId : activeSpace.value?.orgId
+  const id = mode.value === 'create' ? form.orgId : dialogSpace.value?.orgId
   const owner = organizations.value.find((item) => item.id === id)
   return owner?.virtualOrg
     ? organizations.value
     : organizations.value.filter((item) => item.id === id)
 })
 function changeCreationOrganization() {
-  adminIds.value = ''
+  selectedAdmins.value = []
   if (mode.value === 'create') grants.value = form.orgId ? [orgGrant()] : []
   return loadTemplates()
 }
-function removeAdmin(id: string) {
-  adminIds.value = selectedAdmins.value.filter((value) => value !== id).join(', ')
+function removeAdmin(id: number) {
+  selectedAdmins.value = selectedAdmins.value.filter((admin) => admin.id !== id)
 }
 
 const requestId = ref('')
@@ -284,13 +316,13 @@ function orgGrant(): KbGrant {
     subjectType: 'ORG',
     subjectId: form.orgId,
     includeDescendants: false,
-    actions: ['DISCOVER', 'VIEW']
+    actions: [...api.KB_ACTIONS]
   }
 }
 const visibilityLabels: Record<KbVisibility, string> = {
   ORGANIZATION: '仅本组织',
   GRANTED: '指定主体共享',
-  INTERNAL: '集团内公开'
+  INTERNAL: '全公司可见'
 }
 const visibleSpaces = computed(() =>
   spaces.value.filter(
@@ -385,7 +417,6 @@ async function snapshot(space?: KbSpace) {
 }
 
 function manage(space: KbSpace, command: string) {
-  if (command === 'edit') return openEdit(space)
   if (command === 'grant') return openPermissions('space', space)
   if (command === 'admin') return openAdmins(space)
   if (command === 'template') return snapshot(space)
@@ -401,18 +432,18 @@ async function openCreate() {
     cover: 'BLUE'
   })
   requestId.value = crypto.randomUUID()
-  adminIds.value = ''
+  selectedAdmins.value = []
   grants.value = form.orgId ? [orgGrant()] : []
   await loadTemplates()
   formOpen.value = true
 }
 
 async function loadPublicLinkCount(id: number) {
-  revokePublicLinks.value = false
+  revokePublicLinks.value = true
   publicLinkCount.value = await request.get<number>({
     url: '/kb/space/public-share-count',
     params: { id }
-  })
+  }).catch(() => null)
 }
 
 async function openEdit(space?: KbSpace) {
@@ -425,26 +456,27 @@ async function openEdit(space?: KbSpace) {
   formOpen.value = true
 }
 
-function appendAdmin(item: { id: number; name: string }) {
-  adminNames.value[item.id] = item.name
-  const current = adminIds.value.split(/[,，\s]+/).filter(Boolean)
-  adminIds.value = [...new Set([...current, String(item.id)])].join(', ')
-}
 
 /** 库级准入和默认内容权限使用同一个设置入口。 */
-function openPermissions(tab: 'space' | 'content', space?: KbSpace) {
+async function openPermissions(tab: 'space' | 'content', space?: KbSpace) {
   const target = space ?? activeSpace.value
   if (!target?.canManage) return
+  const latest = await api.getSpace(target.id)
+  if (!latest.canManage) return
   permissionTab.value = tab
-  permissionSpace.value = target
+  permissionSpace.value = latest
   return nextTick(() => permissionDrawer.value?.open(tab))
 }
 async function openAdmins(space?: KbSpace) {
   const target = space ?? activeSpace.value
   if (!target?.canManage) return
-  dialogSpace.value = target
+  const [latest, admins] = await Promise.all([
+    api.getSpace(target.id),
+    api.listAdministratorOptions(target.id)
+  ])
+  dialogSpace.value = latest
   mode.value = 'admins'
-  adminIds.value = (await api.listAdministrators(target.id)).join(', ')
+  selectedAdmins.value = admins.map(({ id, name }) => ({ id, name: name || '账号 ' + id }))
   formOpen.value = true
 }
 
@@ -457,15 +489,12 @@ async function submit() {
     visibility: form.visibility,
     cover: form.cover
   }
-  const admins = adminIds.value
-    .split(/[,，\s]+/)
-    .filter(Boolean)
-    .map(Number)
+  const admins = selectedAdmins.value.map((admin) => Number(admin.id))
   if (
     (mode.value === 'create' || mode.value === 'admins') &&
     (!admins.length || admins.some((id) => !Number.isSafeInteger(id) || id <= 0))
   ) {
-    message.warning('请填写有效的管理员账号 ID')
+    message.warning('请至少选择一位管理员')
     return
   }
   if ((mode.value === 'create' || mode.value === 'edit') && !details.name) {

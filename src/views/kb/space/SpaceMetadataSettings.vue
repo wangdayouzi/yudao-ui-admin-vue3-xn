@@ -50,33 +50,9 @@
         </div>
       </el-tab-pane>
 
-      <el-tab-pane label="标签" name="labels">
-        <p class="mb-10px text-12px text-[var(--el-text-color-secondary)]">
-          标签用于文档分类，删除标签会同时移除文档上的该标签。
-        </p>
-        <div class="mb-10px flex flex-wrap items-center gap-8px">
-          <el-input
-            v-model="newLabel"
-            class="!w-240px"
-            maxlength="64"
-            clearable
-            placeholder="输入新标签名称"
-            @keyup.enter="createLabel"
-          />
-          <el-button type="primary" :loading="labelSaving" @click="createLabel"
-            >新建标签</el-button
-          >
-        </div>
-        <el-table v-loading="labelLoading" :data="labels" empty-text="还没有标签">
-          <el-table-column prop="name" label="标签" />
-          <el-table-column label="操作" width="160">
-            <template #default="{ row }">
-              <el-button link @click="renameLabel(row)">重命名</el-button>
-              <el-button link type="danger" @click="removeLabel(row)">删除</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-      </el-tab-pane>
+      <el-tab-pane label="标签" name="labels" lazy
+        ><KbLabelManager :key="spaceId" :space-id="spaceId"
+      /></el-tab-pane>
     </el-tabs>
   </Dialog>
 
@@ -87,7 +63,16 @@
       >
       <el-table-column prop="intervalMonths" label="周期（月）" />
       <el-table-column prop="remindDays" label="提前提醒（天）" />
+      <el-table-column label="启用" width="80">
+        <template #default="{ row }">{{ row.enabled ? '是' : '否' }}</template>
+      </el-table-column>
+      <el-table-column label="操作" width="80">
+        <template #default="{ row }">
+          <el-button link type="primary" @click="ruleScope = row.folderId ?? 0; selectRule()">编辑</el-button>
+        </template>
+      </el-table-column>
     </el-table>
+    <p class="text-12px text-[var(--el-text-color-secondary)]">一级文件夹规则覆盖知识库默认规则；停用文件夹规则可暂停该范围的周期审阅。</p>
     <el-form class="mt-12px" label-width="140px">
       <el-form-item label="位置">
         <el-select v-model="ruleScope" class="!w-full" @change="selectRule">
@@ -121,7 +106,9 @@
     <el-table :data="workbench" @row-click="(row) => emit('openDocument', row.nodeId)">
       <el-table-column prop="title" label="文档" min-width="160" />
       <el-table-column prop="number" label="编号" />
-      <el-table-column prop="dueDate" label="到期日期" />
+      <el-table-column label="到期日期">
+        <template #default="{ row }">{{ kbDate(row.dueDate) }}</template>
+      </el-table-column>
       <el-table-column label="审阅状态"
         ><template #default="{ row }"
           ><el-tag :type="row.overdue ? 'danger' : 'info'">
@@ -134,8 +121,9 @@
 </template>
 
 <script setup lang="ts">
+import { kbDate } from './kbTime'
 import { useMessage } from '@/hooks/web/useMessage'
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import * as api from '@/api/kb/metadata'
 import { reviewLabels } from '@/api/kb/metadata'
 import type {
@@ -146,17 +134,13 @@ import type {
   ReviewSummary
 } from '@/api/kb/metadata'
 import type { KbNode } from '@/api/kb/node'
-import { deleteLabel, listLabels, saveLabel, type Label } from '@/api/kb/workspace'
+import KbLabelManager from './KbLabelManager.vue'
 
 const props = defineProps<{ spaceId: number; nodes: KbNode[]; canManage: boolean }>()
 const emit = defineEmits<{ openDocument: [id: number] }>()
 const message = useMessage()
 const definitionsOpen = ref(false)
 const settingsTab = ref<'attributes' | 'labels'>('attributes')
-const labels = ref<Label[]>([])
-const newLabel = ref('')
-const labelLoading = ref(false)
-const labelSaving = ref(false)
 const rulesOpen = ref(false)
 const workbenchOpen = ref(false)
 const definitions = ref<AttributeDefinition[]>([])
@@ -207,68 +191,6 @@ async function openDefinitions() {
   definitions.value = await api.listDefinitions(props.spaceId)
   selectDefinition()
   definitionsOpen.value = true
-}
-
-async function loadLabels() {
-  labelLoading.value = true
-  try {
-    labels.value = await listLabels(props.spaceId)
-  } catch {
-    labels.value = []
-  } finally {
-    labelLoading.value = false
-  }
-}
-
-// 标签是管理动作，切到对应页签再加载，打开属性对话框时不额外发请求。
-watch(settingsTab, (tab) => {
-  if (tab === 'labels') void loadLabels()
-})
-
-async function createLabel() {
-  if (labelSaving.value) return
-  const name = newLabel.value.trim()
-  if (!name || name.length > 64) {
-    message.warning('请输入 1 到 64 字的标签名称')
-    return
-  }
-  labelSaving.value = true
-  try {
-    await saveLabel(props.spaceId, name)
-    newLabel.value = ''
-    await loadLabels()
-    message.success('已新建标签')
-  } finally {
-    labelSaving.value = false
-  }
-}
-
-async function renameLabel(label: Label) {
-  let name = ''
-  try {
-    const result = await message.prompt('填写标签名称', '重命名标签')
-    name = result.value?.trim() ?? ''
-  } catch {
-    return
-  }
-  if (!name || name.length > 64) {
-    message.warning('请输入 1 到 64 字的标签名称')
-    return
-  }
-  await saveLabel(props.spaceId, name, label.id)
-  await loadLabels()
-  message.success('已重命名标签')
-}
-
-async function removeLabel(label: Label) {
-  try {
-    await message.confirm('删除标签「' + label.name + '」及文档上的该标签？')
-  } catch {
-    return
-  }
-  await deleteLabel(props.spaceId, label.id)
-  await loadLabels()
-  message.success('已删除标签')
 }
 
 async function persistDefinition() {

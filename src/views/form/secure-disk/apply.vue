@@ -171,7 +171,11 @@
       @pagination="load"
     />
   </ContentWrap>
-  <Dialog v-model="visible" :title="changeId ? '修改安全盘申请' : '新建安全盘申请'" width="760px">
+  <Dialog
+    v-model="visible"
+    :title="`${changeId ? '修改' : '新建'}${site?.siteName || ''}安全盘申请`"
+    width="760px"
+  >
     <el-form
       ref="formRef"
       :model="form"
@@ -274,7 +278,7 @@
           />
         </el-select>
         <div class="text-xs text-[var(--el-text-color-secondary)]"
-          >打印表单使用所选预约人的 NAS 账号。</div
+          >打印表单使用所选预约人的系统用户名。</div
         >
       </el-form-item>
     </el-form>
@@ -401,6 +405,7 @@ import {
   diskApi,
   type Application,
   type ConfirmationPreview,
+  type SecureDiskSite,
   type DiskRule,
   type Person,
   type ApplicationQuery
@@ -451,6 +456,7 @@ const formRules: FormRules<typeof form> = {
   ruleIds: [{ type: 'array', required: true, message: '请选择申请目录', trigger: 'change' }]
 }
 const identity = ref<Person>()
+const site = ref<SecureDiskSite>()
 const changeId = ref<number>()
 const editingSubmitted = ref(false)
 const peopleLoading = ref(false)
@@ -503,7 +509,7 @@ const confirmSequence = ref<number>()
 const previewNumber = computed(() => {
   const preview = confirmPreview.value
   return preview && confirmSequence.value
-    ? `SD-A-V${preview.version}-${preview.year}-${String(confirmSequence.value).padStart(3, '0')}`
+    ? `${preview.numberPrefix}-V${preview.version}-${preview.year}-${String(confirmSequence.value).padStart(3, '0')}`
     : '—'
 })
 const actionBusy = ref(false)
@@ -576,7 +582,11 @@ function resetQuery() {
   return handleQuery()
 }
 async function open(row?: Application) {
-  ;[rules.value, identity.value] = await Promise.all([diskApi.rules(), diskApi.identity()])
+  ;[rules.value, identity.value, site.value] = await Promise.all([
+    diskApi.rules(),
+    diskApi.identity(),
+    diskApi.site()
+  ])
   if (!rules.value.length) {
     message.warning('暂无可申请的目录，请联系管理员')
     return
@@ -593,7 +603,11 @@ async function open(row?: Application) {
   const previousIds: number[] = JSON.parse(row?.people_ids || '[]')
   const previousNames: string[] = JSON.parse(row?.participant_names || '[]')
   const current = identity.value
-  participantIds.value = previousIds.length ? previousIds : current?.id ? [current.id] : []
+  participantIds.value = previousIds.length
+    ? previousIds
+    : current?.can_select_self && current.id
+      ? [current.id]
+      : []
   selectedPeople.value = participantIds.value.map((id, index) => ({
     id,
     nickname:

@@ -2,31 +2,41 @@
   <component
     :is="standalone ? 'section' : detailDialog"
     v-model="detailOpen"
-    title="文档详情"
-    width="900px"
+    v-bind="
+      standalone
+        ? {}
+        : { title: '文档详情', width: '900px', scroll: true, maxHeight: 'calc(100dvh - 180px)' }
+    "
   >
     <template v-if="document">
       <div
         class="mb-8px border-0 border-b border-solid border-[var(--el-border-color-lighter)] pb-8px"
       >
         <div class="flex flex-wrap items-center justify-between gap-x-12px gap-y-6px">
-          <div class="flex min-w-0 flex-1 items-center gap-10px">
+          <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-10px gap-y-4px">
             <h3 class="m-0 min-w-0 truncate text-20px font-600" :title="document.node.title">
               {{ document.node.title }}
             </h3>
             <div
-              class="flex shrink-0 items-center gap-8px whitespace-nowrap text-12px text-[var(--el-text-color-secondary)]"
+              class="flex min-w-0 flex-wrap items-center gap-x-8px gap-y-4px text-12px text-[var(--el-text-color-secondary)]"
             >
               <span>v{{ document.versionNo }}</span>
-              <span v-if="document.number" class="hidden lg:inline" :title="document.number">{{
-                document.number
-              }}</span>
-              <span v-if="document.attachment" class="hidden lg:inline">{{
-                formatSize(document.attachment.sizeBytes)
-              }}</span>
+              <span class="truncate" :title="document.creatorName || undefined">
+                创建人 {{ document.creatorName || (document.creatorId ? '用户 ' + document.creatorId : '—') }}
+              </span>
+              <span class="whitespace-nowrap">创建时间 {{ kbTime(document.createdAt) }}</span>
             </div>
           </div>
           <div class="flex flex-wrap items-center gap-8px [&_.el-button]:!ml-0">
+            <el-button
+              v-if="canPublishDraft"
+              size="small"
+              type="primary"
+              :loading="publishingDraft"
+              @click="publishDraft"
+            >
+              发布
+            </el-button>
             <el-button size="small" @click="openVersions">
               <Icon icon="ep:clock" class="mr-4px" />历史版本
             </el-button>
@@ -116,9 +126,10 @@
         </div>
       </div>
 
-      <div>
+      <div class="kb-document-content">
         <KbRichBody
           v-if="document.body"
+          class="kb-rich-content"
           :body="document.body"
           :node-id="document.node.id"
           :version="document.versionNo"
@@ -147,24 +158,26 @@
         <el-empty v-if="!document.body && !document.attachment" description="暂无正文" />
       </div>
 
-      <DocumentInteractions
-        :key="document.node.id"
-        :id="document.node.id"
-        :published="Boolean(document.publishedAt)"
-        :can-comment="document.node.actions.includes('COMMENT')"
-        :can-moderate="document.node.actions.includes('GRANT')"
-      >
-        <DocumentMetadata
-          ref="metadataPanel"
+      <div>
+        <DocumentInteractions
+          :key="document.node.id"
           :id="document.node.id"
-          :space-id="spaceId"
           :published="Boolean(document.publishedAt)"
-          :can-edit="document.node.actions.includes('EDIT')"
-          :number="document.number"
-          :published-at="document.publishedAt"
-          @changed="emit('changed')"
-        />
-      </DocumentInteractions>
+          :can-comment="document.node.actions.includes('COMMENT')"
+          :can-moderate="document.node.actions.includes('GRANT')"
+        >
+          <DocumentMetadata
+            ref="metadataPanel"
+            :id="document.node.id"
+            :space-id="spaceId"
+            :published="Boolean(document.publishedAt)"
+            :can-edit="document.node.actions.includes('EDIT')"
+            :number="document.number"
+            :published-at="document.publishedAt"
+            @changed="emit('changed')"
+          />
+        </DocumentInteractions>
+      </div>
     </template>
   </component>
 
@@ -239,21 +252,29 @@
         </div>
       </template>
       <template v-else>
-        <div class="mb-6px text-13px text-[var(--el-text-color-secondary)]">
-          {{ editingId ? '当前版本文件' : '上传文件' }}
-        </div>
-        <div v-if="form.attachment" class="mb-8px break-all text-13px">
-          {{ form.attachment.filename }}
-          <span v-if="editingId" class="text-12px text-[var(--el-text-color-secondary)]">
-            （保存前保持不变，重新选择文件即替换为新版本）
-          </span>
-        </div>
-        <div class="flex flex-wrap items-center gap-8px">
-          <input ref="fileInput" type="file" hidden @change="pickFile" />
-          <el-button @click="fileInput?.click()">{{
-            form.attachment ? '重新选择文件' : '选择文件'
-          }}</el-button>
-          <span class="text-12px text-[var(--el-text-color-secondary)]">单个文件不超过 200 MB</span>
+        <input ref="fileInput" type="file" hidden :accept="attachmentAccept" @change="pickFile" />
+        <div class="kb-upload-zone" @dragover.prevent @drop.prevent="dropFile">
+          <template v-if="selectedFile || form.attachment">
+            <div class="kb-upload-file">
+              <Icon icon="ep:document" class="text-32px text-[var(--el-color-primary)]" />
+              <div class="min-w-0 flex-1">
+                <div class="truncate font-500" :title="selectedFile?.name || form.attachment?.filename">
+                  {{ selectedFile?.name || form.attachment?.filename }}
+                </div>
+                <div class="mt-4px text-12px text-[var(--el-text-color-secondary)]">
+                  {{ formatSize(selectedFile?.size ?? form.attachment?.sizeBytes ?? 0) }}
+                  · {{ selectedFile ? '保存时上传' : '当前版本' }}
+                </div>
+              </div>
+              <el-button :disabled="saving" @click="fileInput?.click()">替换文件</el-button>
+              <el-button v-if="selectedFile" :disabled="saving" text @click="selectedFile = undefined">撤销选择</el-button>
+            </div>
+          </template>
+          <button v-else type="button" class="kb-upload-trigger" :disabled="saving" @click="fileInput?.click()">
+            <Icon icon="ep:upload-filled" class="mb-12px text-40px text-[var(--el-color-primary)]" />
+            <span class="text-15px font-500">将文件拖到这里，或点击选择</span>
+            <span class="mt-8px text-12px text-[var(--el-text-color-secondary)]">Word、Excel、PowerPoint、PDF、图片或文本，单个文件不超过 200 MB</span>
+          </button>
         </div>
       </template>
 
@@ -485,6 +506,17 @@ const emit = defineEmits<{
 }>()
 const message = useMessage()
 const document = ref<KbDocument>()
+const publishingDraft = ref(false)
+const canPublishDraft = computed(() => {
+  const item = document.value
+  return Boolean(
+    item &&
+    !item.publishedAt &&
+    item.node.actions.includes('EDIT') &&
+    item.node.actions.includes('PUBLISH') &&
+    checkPermi(['kb:document:update'])
+  )
+})
 const documentMenu = computed(() => {
   const actions = document.value?.node.actions ?? []
   const menu: { command: DocumentCommand; label: string }[] = []
@@ -675,6 +707,27 @@ const rootFolders = computed(() =>
   props.nodes.filter((node) => node.type === 'FOLDER' && node.parentId === null)
 )
 
+async function publishDraft() {
+  const item = document.value
+  if (!item || !canPublishDraft.value || publishingDraft.value) return
+  const currentRequest = documentRequest
+  publishingDraft.value = true
+  try {
+    await api.updateDocument(item.node.id, {
+      expectedVersion: item.versionNo,
+      title: item.node.title,
+      body: item.body,
+      attachmentId: item.attachment?.id ?? null,
+      publish: true
+    })
+    message.success('已发布')
+    emit('changed')
+    if (currentRequest === documentRequest) await openDocument(item.node.id)
+  } finally {
+    publishingDraft.value = false
+  }
+}
+
 async function openDocument(id: number) {
   if (document.value?.node.id !== id) {
     versionsOpen.value = false
@@ -788,11 +841,34 @@ async function openEdit() {
   formKey.value = JSON.stringify(snapshot())
 }
 
+const attachmentAccept = '.pdf,.png,.jpg,.jpeg,.gif,.txt,.csv,.doc,.docx,.xls,.xlsx,.ppt,.pptx'
+
+function dropFile(event: DragEvent) {
+  if (saving.value) return
+  if (event.dataTransfer?.files.length !== 1) {
+    message.warning('请一次选择一个文件')
+    return
+  }
+  selectFile(event.dataTransfer.files[0])
+}
+
 function pickFile(event: Event) {
   const field = event.target as HTMLInputElement
   const file = field.files?.[0]
   field.value = ''
   if (!file) return
+  selectFile(file)
+}
+
+function selectFile(file: File) {
+  if (!attachmentAccept.split(',').includes('.' + file.name.split('.').pop()?.toLowerCase())) {
+    message.warning('该文件格式不受支持')
+    return
+  }
+  if (file.size === 0) {
+    message.warning('请选择有内容的文件')
+    return
+  }
   if (file.size > 200 * 1024 * 1024) {
     message.warning('附件不能超过 200 MB')
     return
@@ -1023,8 +1099,44 @@ defineExpose({ openCreate, openDocument, openNumberRules, editDocument })
 </script>
 
 <style lang="scss" scoped>
+.kb-upload-zone {
+  padding: 24px;
+  border: 1px dashed var(--el-border-color);
+  border-radius: 8px;
+  background: var(--el-fill-color-extra-light);
+}
+.kb-upload-zone:hover {
+  border-color: var(--el-color-primary);
+}
+.kb-upload-trigger {
+  display: flex;
+  width: 100%;
+  min-height: 170px;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  border: 0;
+  background: transparent;
+  color: var(--el-text-color-primary);
+  cursor: pointer;
+}
+.kb-upload-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+.kb-document-content {
+  --kb-inline-preview-height: max(280px, calc(100dvh - 210px));
+}
+
+.kb-rich-content {
+  max-height: var(--kb-inline-preview-height);
+  overflow-y: auto;
+}
+
 .kb-current-preview {
-  --kb-preview-height: max(480px, calc(100dvh - 195px));
+  --kb-preview-height: var(--kb-inline-preview-height);
 
   display: block;
   height: var(--kb-preview-height);

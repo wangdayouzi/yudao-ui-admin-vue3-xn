@@ -614,7 +614,7 @@
                 <div
                   ><strong>{{ log.operatorName }}</strong> · {{ log.action }}</div
                 >
-                <div class="log-content">{{ log.content }}</div>
+                <div class="log-content">{{ logDisplayContent(log) }}</div>
               </el-timeline-item>
             </el-timeline>
           </el-tab-pane>
@@ -1260,6 +1260,40 @@ const progressRef = ref<FormInstance>()
 const progressBaseline = ref('')
 const detail = ref<UrgentRecord>()
 const logs = ref<UrgentLog[]>([])
+const snapshotFieldPattern =
+  /^(临床方案编号|是否新项目|BAS号|检测项|预约入库时间|预计到样|计划检测|预约人|加急原因|样本接收时间|入库地点|通知样品管理员|物流单号|备注)：/gm
+const parseLogSnapshot = (snapshot: string) => {
+  const fields = [...snapshot.matchAll(snapshotFieldPattern)]
+  return new Map<string, string>(
+    fields.map((match, index) => [
+      match[1],
+      snapshot.slice(match.index + match[0].length, fields[index + 1]?.index).trim()
+    ])
+  )
+}
+const logDisplayContent = (log: UrgentLog) => {
+  if (log.action !== '修改需求' || !log.content) return log.content
+  const snapshot = log.content.match(
+    /^([\s\S]*?)\r?\n修改前：\r?\n([\s\S]*?)\r?\n修改后：\r?\n([\s\S]*)$/
+  )
+  if (!snapshot) return `修改原因：${log.content}`
+  const [, reason, beforeText, afterText] = snapshot
+  const before = parseLogSnapshot(beforeText)
+  const after = parseLogSnapshot(afterText)
+  if (
+    !before.size ||
+    before.size !== after.size ||
+    [...before.keys()].some((field) => !after.has(field))
+  )
+    return `修改原因：${log.content}`
+  const changes = [...before].filter(([field, value]) => value !== after.get(field))
+  return [
+    `修改原因：${reason}`,
+    ...changes.map(
+      ([field, value]) => `${field}：${value || '未填写'} → ${after.get(field) || '未填写'}`
+    )
+  ].join('\n')
+}
 const acting = ref(false)
 const comment = ref('')
 const progress = reactive({

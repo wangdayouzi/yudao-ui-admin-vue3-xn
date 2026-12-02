@@ -1,108 +1,155 @@
 <template>
-  <section>
+  <section class="space-y-3">
     <el-form :inline="true" @submit.prevent="runFirst">
-      <el-form-item
-        ><el-input v-model="query.keyword" placeholder="标题、正文或编号" clearable
-      /></el-form-item>
-      <el-form-item
-        ><el-select v-model="query.spaceId" class="!w-150px" placeholder="全部可读库" clearable>
-          <el-option
-            v-for="space in spaces"
-            :key="space.id"
-            :label="space.name"
-            :value="space.id"
-          /> </el-select
-      ></el-form-item>
-      <el-form-item><el-input v-model="query.label" placeholder="标签" clearable /></el-form-item>
-      <el-form-item label="文档编号"
-        ><el-input v-model="query.documentCode" clearable
-      /></el-form-item>
-      <el-form-item label="创建人"
-        ><UserSelect v-model="query.creatorUserId" class="!w-160px"
-      /></el-form-item>
-      <!-- 自定义属性按类型渲染；只有选中单个库时才会有属性定义。 -->
-      <el-form-item v-for="field in fields" :key="field.code" :label="field.name">
-        <el-select
-          v-if="field.type === 'SELECT'"
-          v-model="selectFilters[field.code]"
-          class="!w-160px"
-          clearable
-          placeholder="全部"
-        >
-          <el-option
-            v-for="option in field.options"
-            :key="option"
-            :label="option"
-            :value="option"
+      <div class="kb-search-filters">
+        <el-form-item
+          ><el-input
+            v-model="query.keyword"
+            placeholder="标题、文件名、正文或编号"
+            class="!w-220px"
+            clearable
+        /></el-form-item>
+        <el-form-item v-if="!lockLabelScope"
+          ><el-select
+            v-model="query.spaceId"
+            class="!w-130px"
+            placeholder="知识库"
+            aria-label="知识库"
+            clearable
+            filterable
+          >
+            <el-option
+              v-for="space in spaces"
+              :key="space.id"
+              :label="space.name"
+              :value="space.id"
+            /> </el-select
+        ></el-form-item>
+        <el-form-item v-if="!lockLabelScope">
+          <el-select
+            v-model="query.label"
+            class="!w-110px"
+            placeholder="标签"
+            clearable
+            filterable
+            :loading="labelLoading"
+            @visible-change="loadLabels"
+          >
+            <el-option v-for="name in labelOptions" :key="name" :label="name" :value="name" />
+          </el-select>
+        </el-form-item>
+        <el-form-item
+          ><el-input
+            v-model="query.documentCode"
+            placeholder="文档编号"
+            aria-label="文档编号"
+            class="!w-112px"
+            clearable
+        /></el-form-item>
+        <el-form-item
+          ><UserSelect
+            v-model="query.creatorUserId"
+            placeholder="创建人"
+            aria-label="创建人"
+            class="!w-120px"
+        /></el-form-item>
+        <el-form-item>
+          <el-date-picker
+            v-model="updated"
+            class="!w-264px"
+            type="datetimerange"
+            start-placeholder="更新起始时间"
+            end-placeholder="更新结束时间"
           />
-        </el-select>
-        <el-select
-          v-else-if="field.type === 'MULTISELECT'"
-          v-model="multiFilters[field.code]"
-          class="!w-220px"
-          multiple
-          collapse-tags
-          clearable
-          placeholder="全部"
+        </el-form-item>
+        <el-form-item
+          ><el-select
+            v-model="query.reviewStatus"
+            class="!w-115px"
+            placeholder="审阅状态"
+            clearable
+          >
+            <el-option label="未审阅" value="UNREVIEWED" />
+            <el-option
+              v-for="(reviewLabel, value) in reviewLabels"
+              :key="value"
+              :label="reviewLabel"
+              :value="value"
+            /> </el-select
+        ></el-form-item>
+        <el-form-item>
+          <el-button type="primary" native-type="submit" :loading="loading">搜索</el-button>
+          <el-button @click="reset">重置</el-button>
+          <el-dropdown v-if="canCreate" class="ml-3" @command="chooseCreate">
+            <el-button type="primary" plain><Icon icon="ep:plus" class="mr-1" />新增</el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="RICH_TEXT">新建文档</el-dropdown-item>
+                <el-dropdown-item command="FILE">上传文件</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </el-form-item>
+        <el-button v-if="attributeLoadFailed" link type="primary" @click="attributeReload++"
+          >重试加载属性</el-button
         >
-          <el-option
-            v-for="option in field.options"
-            :key="option"
-            :label="option"
-            :value="option"
+        <el-form-item v-for="field in fields" :key="field.code" :label="field.name">
+          <el-select
+            v-if="field.type === 'SELECT'"
+            v-model="selectFilters[field.code]"
+            class="!w-160px"
+            clearable
+            placeholder="全部"
+          >
+            <el-option
+              v-for="option in field.options"
+              :key="option"
+              :label="option"
+              :value="option"
+            />
+          </el-select>
+          <el-select
+            v-else-if="field.type === 'MULTISELECT'"
+            v-model="multiFilters[field.code]"
+            class="!w-220px"
+            multiple
+            collapse-tags
+            clearable
+            placeholder="全部"
+          >
+            <el-option
+              v-for="option in field.options"
+              :key="option"
+              :label="option"
+              :value="option"
+            />
+          </el-select>
+          <el-date-picker
+            v-else-if="field.type === 'DATE'"
+            v-model="dateFilters[field.code]"
+            class="!w-160px"
+            type="date"
+            value-format="YYYY-MM-DD"
+            placeholder="选择日期"
+            clearable
           />
-        </el-select>
-        <el-date-picker
-          v-else-if="field.type === 'DATE'"
-          v-model="dateFilters[field.code]"
-          class="!w-160px"
-          type="date"
-          value-format="YYYY-MM-DD"
-          placeholder="选择日期"
-          clearable
-        />
-        <UserSelect
-          v-else-if="field.type === 'USER'"
-          v-model="userFilters[field.code]"
-          class="!w-160px"
-        />
-        <el-input
-          v-else
-          v-model="textFilters[field.code]"
-          class="!w-160px"
-          maxlength="500"
-          clearable
-        />
-      </el-form-item>
-      <el-form-item label="更新时间">
-        <el-date-picker
-          v-model="updated"
-          type="datetimerange"
-          start-placeholder="开始时间"
-          end-placeholder="结束时间"
-        />
-      </el-form-item>
-      <el-form-item
-        ><el-select v-model="query.reviewStatus" class="!w-130px" placeholder="审阅状态" clearable>
-          <el-option label="未审阅" value="UNREVIEWED" />
-          <el-option
-            v-for="(label, value) in reviewLabels"
-            :key="value"
-            :label="label"
-            :value="value"
-          /> </el-select
-      ></el-form-item>
-      <el-form-item
-        ><el-button type="primary" @click="runFirst">搜索</el-button
-        ><el-button @click="reset">重置</el-button
-        ><el-button :loading="exporting" @click="exportCsv">导出 CSV</el-button></el-form-item
-      >
+          <UserSelect
+            v-else-if="field.type === 'USER'"
+            v-model="userFilters[field.code]"
+            class="!w-160px"
+          />
+          <el-input
+            v-else
+            v-model="textFilters[field.code]"
+            class="!w-160px"
+            maxlength="500"
+            clearable
+          />
+        </el-form-item>
+      </div>
     </el-form>
-    <p v-if="!query.spaceId" class="mb-8px text-12px text-[var(--el-text-color-secondary)]">
-      选择单个知识库后可筛选其自定义属性
-    </p>
     <el-table v-loading="loading" :data="results" empty-text="没有可访问的匹配内容">
-      <el-table-column label="文档" min-width="160"
+      <el-table-column label="标题" min-width="160"
         ><template #default="{ row }">
           <el-button link type="primary" @click="emit('openDocument', row.spaceId, row.id)">{{
             row.title
@@ -126,8 +173,8 @@
       <el-table-column label="标签" min-width="120">
         <template #default="{ row }">
           <div v-if="row.labels?.length" class="flex flex-wrap gap-4px">
-            <el-tag v-for="label in row.labels" :key="label" size="small" effect="plain">{{
-              label
+            <el-tag v-for="tag in row.labels" :key="tag" size="small" effect="plain">{{
+              tag
             }}</el-tag>
           </div>
           <span v-else class="text-12px text-[var(--el-text-color-secondary)]">—</span>
@@ -174,14 +221,47 @@
       layout="total, prev, pager, next"
       @current-change="run"
     />
+    <Dialog v-model="createSpaceVisible" title="选择知识库" width="420px">
+      <el-select
+        v-model="createSpaceId"
+        filterable
+        class="w-full"
+        placeholder="选择新增内容所在的知识库"
+      >
+        <el-option
+          v-for="space in creatableSpaces"
+          :key="space.id"
+          :label="space.name"
+          :value="space.id"
+        />
+      </el-select>
+      <template #footer>
+        <el-button @click="createSpaceVisible = false">取消</el-button>
+        <el-button
+          type="primary"
+          :disabled="!createSpaceId"
+          :loading="createLoading"
+          @click="openCreate"
+          >继续</el-button
+        >
+      </template>
+    </Dialog>
+    <SpaceDocumentPanel
+      v-if="createTarget"
+      ref="documentPanel"
+      :space-id="createTarget.id"
+      :nodes="createTarget.tree.nodes"
+      :organizations="[]"
+      @changed="runFirst"
+    />
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useMessage } from '@/hooks/web/useMessage'
-import { search } from '@/api/kb/search'
+import { search, searchLabels } from '@/api/kb/search'
 import type { KbSearchQuery, KbSearchResult } from '@/api/kb/search'
 import {
   listDefinitions,
@@ -194,18 +274,86 @@ import { getSimpleUserList } from '@/api/system/user'
 import type { KbSpace } from '@/api/kb/space'
 import { kbTime } from './kbTime'
 import { multiText } from './kbAttributes'
-import { downloadCsv } from './kbExport'
+import SpaceDocumentPanel from './SpaceDocumentPanel.vue'
+import { getTree, type KbTree } from '@/api/kb/node'
+import { checkPermi } from '@/utils/permission'
 
-const props = defineProps<{ spaces: KbSpace[] }>()
+const props = defineProps<{ spaces: KbSpace[]; label?: string; spaceId?: number; lockLabelScope?: boolean }>()
 const emit = defineEmits<{ openDocument: [spaceId: number, nodeId: number] }>()
 
 const message = useMessage()
 const loading = ref(false)
 const route = useRoute()
 const query = reactive<KbSearchQuery>({ pageNo: 1, pageSize: 10 })
+const labelLoading = ref(false)
+const labelOptions = ref<string[]>([])
+let labelRequest = 0
+async function loadLabels(visible: boolean) {
+  if (!visible) return
+  const request = ++labelRequest
+  labelLoading.value = true
+  try {
+    const labels = await searchLabels(query.spaceId)
+    if (request === labelRequest) labelOptions.value = labels
+  } finally {
+    if (request === labelRequest) labelLoading.value = false
+  }
+}
+watch(
+  () => query.spaceId,
+  () => {
+    query.label = undefined
+    labelOptions.value = []
+    labelRequest++
+    labelLoading.value = false
+  }
+)
+const creatableSpaces = computed(() =>
+  props.spaces.filter((space) => space.actions.includes('UPLOAD'))
+)
+const canCreate = computed(
+  () => checkPermi(['kb:document:update']) && creatableSpaces.value.length > 0
+)
+const createSpaceVisible = ref(false)
+const createSpaceId = ref<number>()
+const createType = ref<'RICH_TEXT' | 'FILE'>('RICH_TEXT')
+const createLoading = ref(false)
+const createTarget = ref<{ id: number; tree: KbTree }>()
+const documentPanel = ref<InstanceType<typeof SpaceDocumentPanel>>()
+
+async function chooseCreate(type: 'RICH_TEXT' | 'FILE') {
+  createType.value = type
+  createSpaceId.value = creatableSpaces.value.find((space) => space.id === query.spaceId)?.id
+  if (createSpaceId.value) {
+    await openCreate()
+  } else {
+    createSpaceVisible.value = true
+  }
+}
+
+async function openCreate() {
+  const id = createSpaceId.value
+  if (!id || createLoading.value) return
+  createLoading.value = true
+  try {
+    const tree = await getTree(id)
+    if (!tree.rootActions.includes('UPLOAD')) {
+      message.warning('没有在该知识库新增内容的权限')
+      return
+    }
+    createTarget.value = { id, tree }
+    createSpaceVisible.value = false
+    await nextTick()
+    documentPanel.value?.openCreate(null, tree.rootActions, createType.value)
+  } finally {
+    createLoading.value = false
+  }
+}
 const results = ref<KbSearchResult[]>([])
 const total = ref(0)
 const fields = ref<AttributeDefinition[]>([])
+const attributeLoadFailed = ref(false)
+const attributeReload = ref(0)
 /** 跨库搜索时按 spaceId 缓存属性定义，用于把属性 code 还原成名称、识别多选类型。 */
 const definitionsBySpace = ref<Record<number, AttributeDefinition[]>>({})
 const definitionRequests = new Map<number, Promise<void>>()
@@ -215,7 +363,6 @@ const multiFilters = ref<Record<string, string[]>>({})
 const dateFilters = ref<Record<string, string>>({})
 const userFilters = ref<Record<string, number | undefined>>({})
 const updated = ref<[Date, Date]>()
-const exporting = ref(false)
 const spaceNames = computed(() =>
   Object.fromEntries(props.spaces.map((space) => [space.id, space.name]))
 )
@@ -254,18 +401,24 @@ function ensureDefinitions(spaceIds: number[]) {
 }
 
 watch(
-  () => query.spaceId,
-  async (spaceId, _, cleanup) => {
+  () => [query.spaceId, attributeReload.value] as const,
+  async ([spaceId], _, cleanup) => {
     let current = true
     cleanup(() => (current = false))
     fields.value = []
     clearAttributeFilters()
+    attributeLoadFailed.value = false
     if (!spaceId) return
-    const definitions = await listDefinitions(spaceId)
-    if (!current) return
-    definitionsBySpace.value = { ...definitionsBySpace.value, [spaceId]: definitions }
-    fields.value = definitions.filter((field) => field.enabled)
-  }
+    try {
+      const definitions = await listDefinitions(spaceId)
+      if (!current) return
+      definitionsBySpace.value = { ...definitionsBySpace.value, [spaceId]: definitions }
+      fields.value = definitions.filter((field) => field.enabled !== false)
+    } catch {
+      if (current) attributeLoadFailed.value = true
+    }
+  },
+  { flush: 'sync' }
 )
 
 /** 按属性类型收集筛选值；多选值转成 JSON 数组字符串与后端存储格式一致。 */
@@ -321,10 +474,7 @@ interface AttributeEntry {
 }
 
 function fieldDefinition(spaceId: number, code: string) {
-  return (
-    definitionsBySpace.value[spaceId]?.find((field) => field.code === code) ??
-    fields.value.find((field) => field.code === code)
-  )
+  return definitionsBySpace.value[spaceId]?.find((field) => field.code === code)
 }
 
 function fieldName(spaceId: number, code: string) {
@@ -387,54 +537,19 @@ function loadCreatorNames(): Promise<Map<number, string>> {
 }
 
 /** 导出当前页为 UTF-8 BOM 的 CSV，列与后端搜索页展示口径一致。 */
-async function exportCsv() {
-  if (!results.value.length) {
-    message.warning('当前没有可导出的结果')
-    return
-  }
-  exporting.value = true
-  try {
-    // 导出期间用户可能继续搜索，先快照当前页，避免导出到一半换了结果集。
-    const source = [...results.value]
-    // 等属性定义补齐，避免跨库结果里出现属性 code。
-    await ensureDefinitions(source.map((row) => row.spaceId))
-    const names = await loadCreatorNames()
-    const rows: Array<Array<string | null>> = [
-      ['标题', '编号', '知识库', '类型', '有效性', '创建人', '更新时间', '标签', '自定义属性']
-    ]
-    for (const row of source) {
-      rows.push([
-        row.title,
-        row.number ?? '',
-        spaceNames.value[row.spaceId] ?? String(row.spaceId),
-        row.type === 'FILE' ? '文件' : '文档',
-        reviewText(row),
-        names.get(row.creatorUserId) ?? String(row.creatorUserId ?? ''),
-        kbTime(row.updatedAt, ''),
-        (row.labels ?? []).join('、'),
-        attributeEntries(row)
-          .map((entry) => entry.name + '：' + entry.text)
-          .join('；')
-      ])
-    }
-    // kbTime 出来的 YYYY-MM-DD HH:mm:ss 去掉分隔符即安全的时间戳。
-    const timestamp = kbTime(Date.now(), '').replace(/[-: ]/g, '')
-    downloadCsv('知识库搜索结果-' + timestamp + '.csv', rows)
-    message.success('已开始下载')
-  } catch {
-    message.error('导出失败，请稍后重试')
-  } finally {
-    exporting.value = false
-  }
-}
 
 watch(
-  () => [route.query.label, route.query.spaceId, route.query.keyword],
+  () => [props.label ?? route.query.label, props.spaceId ?? route.query.spaceId, route.query.keyword, props.spaces.length],
   ([label, id, keyword]) => {
     query.label = typeof label === 'string' ? label : undefined
     query.keyword = typeof keyword === 'string' ? keyword : undefined
     const selected = Number(id)
-    query.spaceId = Number.isSafeInteger(selected) && selected > 0 ? selected : undefined
+    query.spaceId =
+      Number.isSafeInteger(selected) && selected > 0
+        ? selected
+        : props.spaces.length === 1
+          ? props.spaces[0].id
+          : undefined
     void runFirst()
   },
   { immediate: true }
@@ -446,8 +561,8 @@ function reset() {
     keyword: undefined,
     documentCode: undefined,
     creatorUserId: undefined,
-    spaceId: undefined,
-    label: undefined,
+    spaceId: props.lockLabelScope ? props.spaceId : undefined,
+    label: props.lockLabelScope ? props.label : undefined,
     attributeCode: undefined,
     attributeValue: undefined,
     reviewStatus: undefined
@@ -455,3 +570,22 @@ function reset() {
   return runFirst()
 }
 </script>
+
+<style scoped>
+.kb-search-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.kb-search-filters :deep(.el-form-item) {
+  flex: 0 0 auto;
+  max-width: 100%;
+  margin: 0;
+}
+
+.kb-search-filters :deep(.el-form-item__label) {
+  padding-right: 6px;
+}
+</style>

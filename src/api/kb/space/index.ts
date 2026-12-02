@@ -2,20 +2,22 @@ import request from '@/config/axios'
 
 export type KbVisibility = 'ORGANIZATION' | 'GRANTED' | 'INTERNAL'
 export type KbSubjectType = 'ORG' | 'DEPT' | 'USER'
-export type KbAction =
-  | 'DISCOVER'
-  | 'VIEW'
-  | 'PREVIEW'
-  | 'DOWNLOAD'
-  | 'UPLOAD'
-  | 'EDIT'
-  | 'PUBLISH'
-  | 'DELETE'
-  | 'MOVE'
-  | 'GRANT'
-  | 'ARCHIVE'
-  | 'SHARE'
-  | 'COMMENT'
+export const KB_ACTIONS = [
+  'DISCOVER',
+  'VIEW',
+  'PREVIEW',
+  'DOWNLOAD',
+  'UPLOAD',
+  'EDIT',
+  'PUBLISH',
+  'DELETE',
+  'MOVE',
+  'GRANT',
+  'ARCHIVE',
+  'SHARE',
+  'COMMENT',
+] as const
+export type KbAction = (typeof KB_ACTIONS)[number]
 
 export interface KbOrganization {
   id: number
@@ -78,8 +80,11 @@ export const saveGrants = (
     params: { id },
     data: { revision, grants, revokePublicLinks }
   })
-export const listAdministrators = (id: number) =>
-  request.get<number[]>({ url: '/kb/space/administrators', params: { id } })
+export const listAdministratorOptions = (id: number) =>
+  request.get<{ id: number; name: string | null }[]>({
+    url: '/kb/space/administrator-options',
+    params: { id }
+  })
 export const saveAdministrators = (id: number, revision: number, admins: number[]) =>
   request.put({ url: '/kb/space/administrators', params: { id }, data: { revision, admins } })
 export const publicShareCount = (id: number) =>

@@ -22,9 +22,6 @@
           scope="SPACE"
           :resource-id="space.id"
         />
-        <el-checkbox v-if="publicLinkCount" v-model="revokePublicLinks" class="mt-12px !h-auto">
-          <span class="text-13px">同时撤销 {{ publicLinkCount }} 条未到期且未撤销的公开链接</span>
-        </el-checkbox>
       </el-tab-pane>
 
       <el-tab-pane label="默认内容权限" name="content">
@@ -34,9 +31,9 @@
         <el-alert
           v-if="hasPublicSnapshot"
           class="mb-12px"
-          type="warning"
+          type="info"
           :closable="false"
-          title="当前包含集团访客的默认查看权限。保存以下配置后将撤销这项默认权限。"
+          title="全公司可见的知识库保留基础查看权限。需要限制某个目录或文档时，请设置其独立权限。"
         />
         <SpaceGrantEditor
           v-model="defaultAcl"
@@ -46,6 +43,15 @@
         />
       </el-tab-pane>
     </el-tabs>
+    <el-checkbox v-model="revokePublicLinks" class="mt-12px !h-auto">
+      同时撤销本库的有效公开链接
+    </el-checkbox>
+    <p v-if="publicLinkCount === null" class="text-13px text-[var(--el-color-warning)]">
+      公开链接数量暂时无法确认，勾选后仍可撤销。
+    </p>
+    <p v-else-if="publicLinkCount > 0" class="text-13px text-[var(--el-text-color-secondary)]">
+      当前有 {{ publicLinkCount }} 条有效公开链接。
+    </p>
 
     <template #footer>
       <div class="flex items-center justify-end gap-8px">
@@ -78,19 +84,20 @@ const saving = ref(false)
 const spaceGrants = ref<KbGrant[]>([])
 const defaultAcl = ref<KbGrant[]>([])
 const hasPublicSnapshot = ref(false)
-const publicLinkCount = ref(0)
+const publicLinkCount = ref<number | null>(null)
 const revokePublicLinks = ref(false)
+let initialDefaultAcl = ''
 
 const visibilityLabels: Record<KbVisibility, string> = {
   ORGANIZATION: '仅本组织',
   GRANTED: '指定主体共享',
-  INTERNAL: '集团内公开'
+  INTERNAL: '全公司可见'
 }
 
 async function loadSpace() {
   const [grants, count] = await Promise.all([
     api.listGrants(props.space.id),
-    api.publicShareCount(props.space.id).catch(() => 0)
+    api.publicShareCount(props.space.id).catch(() => null)
   ])
   spaceGrants.value = grants
   publicLinkCount.value = count
@@ -100,6 +107,7 @@ async function loadSpace() {
 function applyDefaultAcl(entries: KbGrant[]) {
   hasPublicSnapshot.value = entries.some((entry) => entry.subjectId === 0)
   defaultAcl.value = entries.filter((entry) => entry.subjectId > 0)
+  initialDefaultAcl = JSON.stringify(defaultAcl.value)
 }
 
 async function loadContent() {
@@ -131,7 +139,16 @@ async function submit() {
       emit('saved')
       await loadSpace()
     } else {
-      await saveDefaultAcl(props.space.id, props.space.revision, defaultAcl.value)
+      const revokeOnly =
+        revokePublicLinks.value && JSON.stringify(defaultAcl.value) === initialDefaultAcl
+      await saveDefaultAcl(
+        props.space.id,
+        props.space.revision,
+        revokeOnly ? null : defaultAcl.value,
+        revokePublicLinks.value
+      )
+      revokePublicLinks.value = false
+      publicLinkCount.value = await api.publicShareCount(props.space.id).catch(() => null)
       emit('refreshSpace')
       await loadContent()
     }

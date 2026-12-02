@@ -1,7 +1,7 @@
 <template>
   <ContentWrap>
     <div class="mb-4">
-      <h2 class="m-0 text-lg font-semibold">上海安全盘配置</h2>
+      <h2 class="m-0 text-lg font-semibold">{{ site?.siteName || '' }}安全盘配置</h2>
       <p class="mb-0 mt-1 text-sm text-gray-500"
         >按目录配置固定权限。实验员选择目录后，表单按规则自动勾选。</p
       >
@@ -65,49 +65,19 @@
         />
       </el-tab-pane>
       <el-tab-pane label="表单模板" name="template">
-        <p>系统内置上海 FORM-SOP-IT-001A V2 原模板。需要替换时上传带原占位符的同版 DOCX。</p>
-        <input type="file" accept=".docx" :disabled="busy" @change="upload" />
-      </el-tab-pane>
-      <el-tab-pane label="人员" name="accounts">
-        <p class="text-gray-500"
-          >绑定人员的 NAS 安全盘账号和域账号。申请页显示绑定信息，并用 NAS 账号填表。</p
+        <p v-if="site?.site === 'SHANGHAI'"
+          >系统内置上海 FORM-SOP-IT-001A V2 原模板。替换时上传带原占位符的同版 DOCX。</p
         >
-        <el-form label-width="120px" class="max-w-2xl">
-          <el-form-item label="人员">
-            <el-select
-              v-model="accountUserId"
-              filterable
-              remote
-              :remote-method="searchAccounts"
-              :loading="accountLoading"
-              placeholder="搜索姓名或芋道账号"
-              class="w-full"
-              @change="selectAccount"
-            >
-              <el-option
-                v-for="person in accountOptions"
-                :key="person.id"
-                :value="person.id"
-                :label="`${person.nickname}（${person.username}）`"
-              />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="NAS 安全盘账号">
-            <el-input v-model.trim="nasAccount" maxlength="100" />
-          </el-form-item>
-          <el-form-item label="域账号">
-            <el-input v-model.trim="domainAccount" maxlength="100" />
-          </el-form-item>
-          <el-form-item>
-            <el-button
-              type="primary"
-              :loading="busy"
-              :disabled="!accountUserId || !nasAccount"
-              @click="saveAccount"
-              >保存绑定</el-button
-            >
-          </el-form-item>
-        </el-form>
+        <template v-else-if="site?.site === 'NINGBO'">
+          <p>{{
+            site.templateReady ? '已配置宁波模板' : '尚未配置宁波模板，上传后可生成 PDF。'
+          }}</p>
+          <p
+            >请在宁波正式 DOCX
+            中保留项目号、账号、仪器或用途、目录、权限和纸质表单号对应的填表占位符。</p
+          >
+        </template>
+        <input type="file" accept=".docx" :disabled="busy" @change="upload" />
       </el-tab-pane>
       <el-tab-pane label="表单流水" name="numbering">
         <p class="text-gray-500"
@@ -195,68 +165,17 @@ import {
   readPermissionCodes,
   writePermissionCodes
 } from './permissions'
-import { diskApi, type Person, type DiskRule, type Numbering } from '@/api/form/secureDisk'
+import { diskApi, type DiskRule, type Numbering, type SecureDiskSite } from '@/api/form/secureDisk'
 
 defineOptions({ name: 'SecureDiskManage' })
 const message = useMessage()
 const tab = ref('rules')
 const rules = ref<DiskRule[]>([])
+const site = ref<SecureDiskSite>()
 const numbering = ref<Numbering[]>([])
 const busy = ref(false)
 const visible = ref(false)
 const preview = ref('SH25BAS0664')
-const accountUserId = ref<number>()
-const nasAccount = ref('')
-const domainAccount = ref('')
-const accountOptions = ref<Person[]>([])
-const accountLoading = ref(false)
-let accountSearchVersion = 0
-
-async function searchAccounts(keyword: string) {
-  const version = ++accountSearchVersion
-  accountLoading.value = true
-  try {
-    const people = await diskApi.accountPeople(keyword)
-    if (version === accountSearchVersion) {
-      const selected = accountOptions.value.filter((person) => person.id === accountUserId.value)
-      accountOptions.value = [
-        ...new Map([...selected, ...people].map((person) => [person.id, person])).values()
-      ]
-    }
-  } finally {
-    if (version === accountSearchVersion) accountLoading.value = false
-  }
-}
-
-function selectAccount(id: number) {
-  const person = accountOptions.value.find((item) => item.id === id)
-  nasAccount.value = person?.nas_account ?? ''
-  domainAccount.value = person?.domain_account ?? ''
-}
-
-async function saveAccount() {
-  if (busy.value || !accountUserId.value || !nasAccount.value) return
-  if (!/^[a-zA-Z0-9._@-]{1,100}$/.test(nasAccount.value)) {
-    message.warning('NAS 账号仅支持字母、数字和 . _ @ -')
-    return
-  }
-  busy.value = true
-  try {
-    await diskApi.bind({
-      userId: accountUserId.value,
-      nasAccount: nasAccount.value,
-      domainAccount: domainAccount.value
-    })
-    const person = accountOptions.value.find((item) => item.id === accountUserId.value)
-    if (person) {
-      person.nas_account = nasAccount.value
-      person.domain_account = domainAccount.value
-    }
-    message.success('账号绑定已保存')
-  } finally {
-    busy.value = false
-  }
-}
 const ruleFormRef = ref<FormInstance>()
 const ruleFormRules: FormRules<DiskRule> = {
   category: [{ required: true, message: '请输入共享分类', trigger: 'blur' }],
@@ -305,7 +224,8 @@ watch(
 async function load() {
   loading.value = true
   try {
-    const result = await diskApi.settings()
+    const [result, siteInfo] = await Promise.all([diskApi.settings(), diskApi.site()])
+    site.value = siteInfo
     rules.value = result.rules
     numbering.value = result.numbering
   } finally {
@@ -341,7 +261,6 @@ async function remove(item: DiskRule) {
   }
 }
 watch(tab, (value) => {
-  if (value === 'accounts') void searchAccounts('')
   if (value === 'numbering') void load()
 })
 async function edit(value?: DiskRule) {
@@ -386,6 +305,7 @@ async function upload(event: Event) {
     const data = new FormData()
     data.append('file', file)
     await diskApi.upload(data)
+    site.value = await diskApi.site()
     message.success('模板已通过生成验证并保存')
   } finally {
     input.value = ''

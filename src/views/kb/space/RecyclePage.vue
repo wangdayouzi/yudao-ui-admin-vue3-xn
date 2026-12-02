@@ -1,9 +1,12 @@
 <template>
   <ContentWrap v-loading="loading">
-    <KbPageHeader
-      title="回收站"
-      :back-to="route.params.spaceId ? '/kb/space/' + route.params.spaceId : '/kb/space'"
-    />
+    <el-button
+      v-if="route.params.spaceId"
+      class="mb-12px"
+      @click="$router.push('/kb/space/' + route.params.spaceId)"
+    >
+      返回知识库
+    </el-button>
     <el-select
       v-if="!route.params.spaceId"
       v-model="selectedId"
@@ -24,7 +27,6 @@
 </template>
 
 <script setup lang="ts">
-import KbPageHeader from './KbPageHeader.vue'
 import { onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getSpace, listSpaces, type KbSpace } from '@/api/kb/space'

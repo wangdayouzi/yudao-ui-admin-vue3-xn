@@ -1,92 +1,75 @@
 <template>
-  <ContentWrap>
-    <KbPageHeader title="知识库标签" />
-    <el-form inline>
-      <el-form-item label="知识库">
-        <el-select v-model="spaceId" class="!w-220px" @change="reload">
-          <el-option
-            v-for="space in spaces"
-            :key="space.id"
-            :label="space.name"
-            :value="space.id"
-          />
-        </el-select>
-      </el-form-item>
-      <el-button type="primary" :disabled="!spaceId" @click="save()">新建标签</el-button>
-    </el-form>
-    <el-table v-loading="loading" :data="labels">
-      <el-table-column label="标签">
-        <template #default="{ row }">
-          <el-button
-            link
-            type="primary"
-            @click="router.push({ path: '/kb/search', query: { label: row.name, spaceId } })"
-            >{{ row.name }}</el-button
-          >
-        </template>
-      </el-table-column>
-      <el-table-column label="操作" width="160">
-        <template #default="{ row }">
-          <el-button link @click="save(row)">编辑</el-button>
-          <el-button link type="danger" @click="remove(row)">删除</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
-  </ContentWrap>
+  <div v-loading="loading" class="kb-label-layout">
+    <ContentWrap v-if="spaceId" class="!mb-0">
+      <el-select
+        v-model="spaceId"
+        filterable
+        class="mb-16px w-full"
+        placeholder="选择知识库"
+        aria-label="选择知识库"
+      >
+        <el-option v-for="space in spaces" :key="space.id" :label="space.name" :value="space.id" />
+      </el-select>
+      <KbLabelManager
+        :key="spaceId"
+        :space-id="spaceId"
+        :selected-label="selectedLabel"
+        show-documents
+        @filter="selectedLabel = $event"
+      />
+    </ContentWrap>
+    <ContentWrap v-if="spaceId" class="min-w-0 !mb-0">
+      <h2 class="mb-16px mt-0 text-16px font-600">{{ selectedLabel || '全部文档' }}</h2>
+      <SpaceSearch
+        :key="spaceId"
+        :spaces="spaces"
+        :space-id="spaceId"
+        :label="selectedLabel"
+        lock-label-scope
+        @open-document="(_, id) => router.push('/kb/node/' + id)"
+      />
+    </ContentWrap>
+    <ContentWrap v-else class="col-span-full !mb-0">
+      <el-empty v-if="!loading" description="没有可管理的知识库" />
+    </ContentWrap>
+  </div>
 </template>
 
 <script setup lang="ts">
-import KbPageHeader from './KbPageHeader.vue'
-import { onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
-import { listLabels, saveLabel, deleteLabel, type Label } from '@/api/kb/workspace'
-import { useMessage } from '@/hooks/web/useMessage'
+import { onMounted, ref, watch } from 'vue'
 import { listSpaces, type KbSpace } from '@/api/kb/space'
+import KbLabelManager from './KbLabelManager.vue'
+import SpaceSearch from './SpaceSearch.vue'
+import { useRouter } from 'vue-router'
 
-const message = useMessage()
-const router = useRouter()
 const spaces = ref<KbSpace[]>([])
-const labels = ref<Label[]>([])
 const spaceId = ref<number>()
-const loading = ref(false)
-
-async function reload() {
-  const selected = spaceId.value
-  if (!selected) return
-  loading.value = true
-  labels.value = []
-  try {
-    const list = await listLabels(selected)
-    if (selected === spaceId.value) labels.value = list
-  } finally {
-    if (selected === spaceId.value) loading.value = false
-  }
-}
-
-async function save(label?: Label) {
-  const selected = spaceId.value
-  if (!selected) return
-  const { value } = await message.prompt('填写标签名称', label ? '编辑标签' : '新建标签')
-  const name = value?.trim()
-  if (!name || name.length > 64) {
-    message.warning('请输入 1 到 64 字的标签名称')
-    return
-  }
-  await saveLabel(selected, name, label?.id)
-  await reload()
-}
-
-async function remove(label: Label) {
-  const selected = spaceId.value
-  if (!selected) return
-  await message.confirm('删除标签「' + label.name + '」及文档上的该标签？')
-  await deleteLabel(selected, label.id)
-  await reload()
-}
+const selectedLabel = ref('')
+const loading = ref(true)
+watch(spaceId, () => (selectedLabel.value = ''), { flush: 'sync' })
+const router = useRouter()
 
 onMounted(async () => {
-  spaces.value = (await listSpaces()).filter((space) => space.canManage)
-  spaceId.value = spaces.value[0]?.id
-  await reload()
+  try {
+    spaces.value = (await listSpaces()).filter((space) => space.canManage)
+    spaceId.value = spaces.value[0]?.id
+  } finally {
+    loading.value = false
+  }
 })
 </script>
+
+<style scoped>
+.kb-label-layout {
+  display: grid;
+  grid-template-columns: minmax(240px, 288px) minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+
+@media (max-width: 900px) {
+  .kb-label-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>

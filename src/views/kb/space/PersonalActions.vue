@@ -15,7 +15,12 @@
 import { ref, watch } from 'vue'
 import { isFavorite, markPersonal, type PersonalTarget } from '@/api/kb/workspace'
 
-const props = defineProps<{ target: PersonalTarget; id: number; follow?: boolean }>()
+const props = defineProps<{
+  target: PersonalTarget
+  id: number
+  follow?: boolean
+  skipRecent?: boolean
+}>()
 const favorite = ref(false)
 const ready = ref(false)
 const busy = ref(false)
@@ -26,12 +31,11 @@ watch(
     let current = true
     cleanup(() => (current = false))
     ready.value = false
-    void markPersonal(target, id, 'RECENT', true).catch(() => undefined)
-    const selected = await isFavorite(target, id)
-    if (current) {
-      favorite.value = selected
-      ready.value = true
-    }
+    if (!props.skipRecent) void markPersonal(target, id, 'RECENT', true).catch(() => undefined)
+    const selected = await isFavorite(target, id).catch(() => undefined)
+    if (!current || selected === undefined) return
+    favorite.value = selected
+    ready.value = true
   },
   { immediate: true }
 )

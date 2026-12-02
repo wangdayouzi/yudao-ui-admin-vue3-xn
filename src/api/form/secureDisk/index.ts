@@ -33,9 +33,7 @@ export interface Person {
   id: number
   nickname: string
   username: string
-  nas_account?: string
-  domain_account?: string
-  effective_nas_account?: string
+  can_select_self?: boolean
 }
 export interface Numbering {
   issue_year: number
@@ -43,10 +41,18 @@ export interface Numbering {
   version: number
   source: string
 }
+export interface SecureDiskSite {
+  site: 'SHANGHAI' | 'NINGBO'
+  siteName: string
+  numberPrefix: string
+  templateReady: boolean
+}
+
 export interface ConfirmationPreview {
   year: number
   version: number
   nextSequence: number
+  numberPrefix: string
 }
 
 export interface ApplicationQuery {
@@ -57,19 +63,13 @@ export interface ApplicationQuery {
 }
 const base = '/form/secure-disk'
 export const diskApi = {
+  site: () => request.get<SecureDiskSite>({ url: base + '/site' }),
   rules: () => request.get<DiskRule[]>({ url: base + '/rules' }),
   settings: () =>
     request.get<{ rules: DiskRule[]; numbering: Numbering[] }>({ url: base + '/settings' }),
   remove: (id: number) => request.delete({ url: base + '/rule', params: { id } }),
   save: (data: DiskRule) => request.post({ url: base + '/rule', data }),
   identity: () => request.get<Person>({ url: base + '/identity' }),
-  accountPeople: (query: string) =>
-    request.get<Person[]>({
-      url: base + '/account-people',
-      params: { query }
-    }),
-  bind: (data: { userId: number; nasAccount: string; domainAccount: string }) =>
-    request.post({ url: base + '/account', data }),
   confirmationPreview: () =>
     request.get<ConfirmationPreview>({ url: base + '/confirmation-preview' }),
   confirm: (data: { id: number; year: number; expectedSequence: number; sequence: number }) =>

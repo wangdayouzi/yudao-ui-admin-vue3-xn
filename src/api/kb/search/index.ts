@@ -33,3 +33,6 @@ export const search = (params: KbSearchQuery) =>
   request.get<{ list: KbSearchResult[]; total: number }>({ url: '/kb/search/page', params })
 export const reindex = (spaceId: number) =>
   request.post<number>({ url: '/kb/search/reindex-space', params: { spaceId } })
+
+export const searchLabels = (spaceId?: number) =>
+  request.get<string[]>({ url: '/kb/search/labels', params: { spaceId } })

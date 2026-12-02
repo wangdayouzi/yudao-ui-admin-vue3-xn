@@ -1,4 +1,5 @@
 <template>
+  <input ref="folderInput" type="file" hidden multiple webkitdirectory @change="pickFolder" />
   <Dialog v-model="visible" title="批量导入" width="820px" :close-on-click-modal="false">
     <el-form label-width="110px">
       <el-form-item label="本地来源">
@@ -8,14 +9,6 @@
           <span class="text-12px text-[var(--el-text-color-secondary)]">
             {{ files.length ? `已选 ${files.length} 个文件` : '支持整个文件夹连同子目录一起导入' }}
           </span>
-          <input
-            ref="folderInput"
-            type="file"
-            hidden
-            multiple
-            webkitdirectory
-            @change="pickFolder"
-          />
           <input ref="fileInput" type="file" hidden multiple @change="pickFiles" />
         </div>
       </el-form-item>
@@ -222,6 +215,7 @@ function pickFolder(event: Event) {
   files.value = picked.map(toImportFile)
   done.value = false
   keepStructure.value = true
+  visible.value = true
 }
 
 function pickFiles(event: Event) {
@@ -234,7 +228,7 @@ function pickFiles(event: Event) {
   keepStructure.value = false
 }
 
-function open(parentId?: number | null) {
+function resetImport(parentId?: number | null) {
   files.value = []
   done.value = false
   running.value = false
@@ -242,7 +236,18 @@ function open(parentId?: number | null) {
   keepStructure.value = true
   skipExisting.value = true
   targetParent.value = parentId ?? 0
+}
+
+function open(parentId?: number | null) {
+  if (running.value) return
+  resetImport(parentId)
   visible.value = true
+}
+
+function openFolder(parentId?: number | null) {
+  if (running.value) return
+  resetImport(parentId)
+  folderInput.value?.click()
 }
 
 function close() {
@@ -354,5 +359,5 @@ async function ensureFolder(dir: string, cache: Map<string, number>): Promise<nu
   return parent
 }
 
-defineExpose({ open })
+defineExpose({ open, openFolder })
 </script>

@@ -44,9 +44,24 @@ export const getAcl = (id: number) =>
   request.get<KbNodeAcl>({ url: '/kb/node/acl', params: { id } })
 export const saveAcl = (
   id: number,
-  data: { revision: number; mode: KbAclMode; grants: KbGrant[] | null; retainVisitor?: boolean }
+  data: {
+    revision: number
+    mode: KbAclMode
+    grants: KbGrant[] | null
+    retainVisitor?: boolean
+    revokePublicLinks?: boolean
+  }
 ) => request.put({ url: '/kb/node/acl', params: { id }, data })
 export const getDefaultAcl = (spaceId: number) =>
   request.get<KbGrant[]>({ url: '/kb/node/default-acl', params: { spaceId } })
-export const saveDefaultAcl = (spaceId: number, revision: number, grants: KbGrant[]) =>
-  request.put({ url: '/kb/node/default-acl', params: { spaceId }, data: { revision, grants } })
+export const saveDefaultAcl = (
+  spaceId: number,
+  revision: number,
+  grants: KbGrant[] | null,
+  revokePublicLinks?: boolean
+) =>
+  request.put({
+    url: '/kb/node/default-acl',
+    params: { spaceId },
+    data: { revision, grants, revokePublicLinks }
+  })

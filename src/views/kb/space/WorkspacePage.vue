@@ -1,11 +1,10 @@
 <template>
   <ContentWrap>
-    <KbPageHeader :title="title" />
     <SpaceSearch v-if="kind === 'search'" :spaces="spaces" @open-document="(_, id) => open(id)" />
     <template v-else>
-      <el-form v-if="kind === 'review'" inline>
+      <el-form v-if="kind === 'review'" inline @submit.prevent="reload">
         <el-form-item label="知识库">
-          <el-select v-model="spaceId" clearable class="!w-200px" @change="reload">
+          <el-select v-model="spaceId" filterable clearable placeholder="全部知识库" class="!w-200px" @change="changeReviewSpace">
             <el-option
               v-for="space in spaces"
               :key="space.id"
@@ -14,8 +13,31 @@
             />
           </el-select>
         </el-form-item>
-        <el-checkbox v-model="onlyDue" @change="reload">只看已到期和临期</el-checkbox>
-        <el-button class="ml-12px" @click="reload">刷新</el-button>
+        <el-form-item label="文档">
+          <el-input v-model="reviewKeyword" clearable placeholder="名称或编号" />
+        </el-form-item>
+        <el-form-item label="待审状态">
+          <el-select v-model="reviewStage" class="!w-160px">
+            <el-option label="全部状态" value="ALL" />
+            <el-option v-for="(stage, value) in reviewStages" :key="value" :label="stage.label" :value="value" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="最近结论">
+          <el-select v-model="reviewStatus" clearable placeholder="全部状态" class="!w-150px">
+            <el-option label="未审阅" value="UNREVIEWED" />
+            <el-option v-for="(label, value) in reviewLabels" :key="value" :label="label" :value="value" />
+          </el-select>
+        </el-form-item>
+        <el-form-item><el-button native-type="submit">刷新</el-button></el-form-item>
+      </el-form>
+      <el-form v-if="kind !== 'review'" inline @submit.prevent="filterPersonal">
+        <el-form-item label="知识库">
+          <el-select v-model="personalSpaceId" clearable filterable class="!w-220px" @change="filterPersonal">
+            <el-option v-for="space in spaces" :key="space.id" :value="space.id" :label="space.name" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="名称"><el-input v-model="personalKeyword" clearable @clear="filterPersonal" /></el-form-item>
+        <el-button native-type="submit">搜索</el-button>
       </el-form>
       <el-tabs v-if="kind !== 'review'" v-model="personalType" @tab-change="filterPersonal">
         <el-tab-pane label="全部" name="" />
@@ -23,7 +45,7 @@
         <el-tab-pane label="文件夹" name="FOLDER" />
         <el-tab-pane label="文档" name="DOCUMENT" />
       </el-tabs>
-      <el-table v-loading="loading" :data="kind === 'review' ? reviews : nodes">
+      <el-table v-loading="loading" :data="kind === 'review' ? pageReviews : nodes">
         <el-table-column label="名称" min-width="220">
           <template #default="{ row }">
             <el-button link type="primary" @click="showRow(row)">{{ row.title }}</el-button>
@@ -36,8 +58,20 @@
           <template #default="{ row }">{{ names[row.spaceId] }}</template>
         </el-table-column>
         <template v-if="kind === 'review'">
-          <el-table-column prop="number" label="文档编号" />
-          <el-table-column prop="dueDate" label="应审日期" />
+          <el-table-column prop="number" label="文档编号" min-width="120" />
+          <el-table-column label="所属知识库" min-width="130">
+            <template #default="{ row }">{{ names[row.spaceId ?? spaceId ?? 0] ?? '—' }}</template>
+          </el-table-column>
+          <el-table-column label="待审状态" width="130">
+            <template #default="{ row }">
+              <el-tag size="small" :type="reviewStages[stageOf(row)].type">
+                {{ reviewStages[stageOf(row)].label }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="应审日期" width="120">
+            <template #default="{ row }">{{ kbDate(row.dueDate) }}</template>
+          </el-table-column>
           <el-table-column label="最近结论">
             <template #default="{ row }">{{
               row.status ? reviewLabels[row.status as ReviewResult] : '未审阅'
@@ -63,7 +97,13 @@
         </el-table-column>
       </el-table>
       <Pagination
-        v-if="kind !== 'review'"
+        v-if="kind === 'review'"
+        v-model:page="pageNo"
+        v-model:limit="pageSize"
+        :total="filteredReviews.length"
+      />
+      <Pagination
+        v-else
         v-model:page="pageNo"
         v-model:limit="pageSize"
         :total="total"
@@ -74,13 +114,14 @@
   <ReviewDialog
     ref="reviewDialog"
     title="文档审阅"
+    workbench
     :has-next="Boolean(nextReview)"
     @submitted="reload"
     @next="openNext"
+    @open-document="open"
   />
 </template>
 <script setup lang="ts">
-import KbPageHeader from './KbPageHeader.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -99,24 +140,19 @@ import {
 import { getDocument } from '@/api/kb/document'
 import ReviewDialog from './ReviewDialog.vue'
 import SpaceSearch from './SpaceSearch.vue'
-import { kbTime } from './kbTime'
+import { kbDate, kbTime } from './kbTime'
 
 const route = useRoute()
 const router = useRouter()
 const kind = computed(() => String(route.meta.kbPage ?? route.path.split('/').at(-1)))
-const titles: Record<string, string> = {
-  search: '知识库搜索',
-  favorite: '我的收藏',
-  recent: '最近浏览',
-  review: '审阅工作台'
-}
-const title = computed(() => titles[kind.value])
 const spaces = ref<KbSpace[]>([])
 const names = computed(() =>
   Object.fromEntries(spaces.value.map((space) => [space.id, space.name]))
 )
 const nodes = ref<PersonalItem[]>([])
 const personalType = ref<PersonalType | ''>('')
+const personalSpaceId = ref<number>()
+const personalKeyword = ref('')
 const pageNo = ref(1)
 const pageSize = ref(10)
 const total = ref(0)
@@ -130,22 +166,60 @@ function filterPersonal() {
   return reload()
 }
 function showRow(row: PersonalItem | ReviewSummary) {
-  if ('nodeId' in row) return open(row.nodeId)
+  if ('nodeId' in row) return openReview(row.nodeId)
   if (row.type === 'SPACE') return router.push('/kb/space/' + row.spaceId)
   if (row.type === 'FOLDER') return router.push(`/kb/space/${row.spaceId}/folder/${row.id}`)
   return open(row.id)
 }
 const reviews = ref<ReviewSummary[]>([])
+const reviewKeyword = ref('')
+const reviewStatus = ref<ReviewResult | 'UNREVIEWED'>()
+const reviewStages = {
+  OVERDUE: { label: '逾期待审', type: 'danger' },
+  UPCOMING: { label: '临期待审', type: 'warning' },
+  NORMAL: { label: '未到提醒期', type: 'success' },
+  NO_RULE: { label: '未配置周期', type: 'info' },
+  CLOSED: { label: '已替代或作废', type: 'info' }
+} as const
+type ReviewStage = keyof typeof reviewStages
+const reviewStage = ref<ReviewStage | 'ALL'>('ALL')
+
+function stageOf(row: ReviewSummary): ReviewStage {
+  if (row.status === 'REPLACED' || row.status === 'ABOLISHED') return 'CLOSED'
+  if (!row.dueDate) return 'NO_RULE'
+  if (row.overdue) return 'OVERDUE'
+  if (row.reminding) return 'UPCOMING'
+  return 'NORMAL'
+}
+
+const filteredReviews = computed(() => {
+  const keyword = reviewKeyword.value.trim().toLowerCase()
+  return reviews.value.filter((row) =>
+    (reviewStage.value === 'ALL' || stageOf(row) === reviewStage.value) &&
+    (!reviewStatus.value || (row.status || 'UNREVIEWED') === reviewStatus.value) &&
+    (!keyword || row.title.toLowerCase().includes(keyword) || row.number?.toLowerCase().includes(keyword))
+  )
+})
+const pageReviews = computed(() =>
+  filteredReviews.value.slice((pageNo.value - 1) * pageSize.value, pageNo.value * pageSize.value)
+)
+watch([reviewKeyword, reviewStage, reviewStatus], () => {
+  if (kind.value === 'review') pageNo.value = 1
+})
+watch(filteredReviews, (rows) => {
+  if (kind.value === 'review') {
+    pageNo.value = Math.min(pageNo.value, Math.max(1, Math.ceil(rows.length / pageSize.value)))
+  }
+})
 const spaceId = ref<number>()
-const onlyDue = ref(true)
 const loading = ref(false)
 let generation = 0
 let reviewAttempt = 0
 const reviewDialog = ref<InstanceType<typeof ReviewDialog>>()
 const activeReview = ref<number>()
 const nextReview = computed(() => {
-  const current = reviews.value.findIndex((item) => item.nodeId === activeReview.value)
-  return current >= 0 ? reviews.value[current + 1] : reviews.value[0]
+  const current = filteredReviews.value.findIndex((item) => item.nodeId === activeReview.value)
+  return current >= 0 ? filteredReviews.value[current + 1] : filteredReviews.value[0]
 })
 
 async function openReview(id: number) {
@@ -153,7 +227,7 @@ async function openReview(id: number) {
   const document = await getDocument(id)
   if (attempt !== reviewAttempt || kind.value !== 'review') return
   activeReview.value = id
-  await reviewDialog.value?.open(id, document.node.actions.includes('EDIT'))
+  await reviewDialog.value?.open(id, document.node.actions.includes('EDIT'), document)
 }
 
 function openNext() {
@@ -163,17 +237,24 @@ function openNext() {
 function open(id: number) {
   return router.push('/kb/node/' + id)
 }
+function changeReviewSpace() {
+  pageNo.value = 1
+  return reload()
+}
+
 async function reload() {
   const attempt = ++generation
   const page = kind.value
   loading.value = true
   try {
     if (page === 'review') {
-      const rows = await listReviewWorkbench(spaceId.value, onlyDue.value)
+      const rows = await listReviewWorkbench(spaceId.value, false)
       if (attempt === generation) reviews.value = rows
     } else if (page === 'favorite' || page === 'recent') {
       const result = await pagePersonal({
         kind: page === 'favorite' ? 'FAVORITE' : 'RECENT',
+        spaceId: personalSpaceId.value,
+        keyword: personalKeyword.value.trim() || undefined,
         type: personalType.value || undefined,
         pageNo: pageNo.value,
         pageSize: pageSize.value

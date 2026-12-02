@@ -23,6 +23,7 @@ export interface KbMetadata {
   definitions: AttributeDefinition[]
   values: Record<string, string>
   labels: string[]
+  labelColors?: Record<string, string>
 }
 export const listDefinitions = (spaceId: number) =>
   request.get<AttributeDefinition[]>({ url: '/kb/attribute/definitions', params: { spaceId } })
@@ -30,16 +31,20 @@ export const saveDefinition = (spaceId: number, data: AttributeDefinition) =>
   request.put({ url: '/kb/attribute/definition', params: { spaceId }, data })
 export const getMetadata = (id: number) =>
   request.get<KbMetadata>({ url: '/kb/attribute/metadata', params: { id } })
-export const saveMetadata = (id: number, data: Omit<KbMetadata, 'definitions'>) =>
-  request.put({ url: '/kb/attribute/metadata', params: { id }, data })
+export const saveMetadata = (
+  id: number,
+  data: Pick<KbMetadata, 'revision' | 'values' | 'labels'>
+) => request.put({ url: '/kb/attribute/metadata', params: { id }, data })
 
 export type ReviewResult = 'VALID' | 'PENDING' | 'REPLACED' | 'ABOLISHED'
+export type KbCalendarDate = string | [year: number, month: number, day: number]
 export interface ReviewSummary {
+  spaceId?: number
   nodeId: number
   title: string
   number: string | null
   status: ReviewResult | null
-  dueDate: string | null
+  dueDate: KbCalendarDate | null
   overdue: boolean
   reminding: boolean
 }
@@ -55,7 +60,8 @@ export interface ReviewRecord {
   result: ReviewResult
   remark: string
   reviewedBy: number
-  reviewedOn: string
+  reviewerName?: string
+  reviewedOn: KbCalendarDate
 }
 export const reviewLabels: Record<ReviewResult, string> = {
   VALID: '有效',

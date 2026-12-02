@@ -1,6 +1,5 @@
 <template>
   <ContentWrap>
-    <KbPageHeader title="知识库模板" />
     <el-form inline @submit.prevent="reload">
       <el-form-item label="维护组织">
         <el-select v-model="orgId" class="!w-160px" @change="reload">
@@ -35,7 +34,6 @@
 </template>
 
 <script setup lang="ts">
-import KbPageHeader from './KbPageHeader.vue'
 import { computed, onMounted, ref } from 'vue'
 import { listTemplates, deleteTemplate, type TemplateItem } from '@/api/kb/workspace'
 import { useMessage } from '@/hooks/web/useMessage'

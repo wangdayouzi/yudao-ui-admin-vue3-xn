@@ -147,7 +147,7 @@ export const generateBaseReceipt = (data: any) => {
 
 // 手动触发试剂全链路同步（erpSync + erpPush + 扁平；2 分钟内限一次）
 export const syncReagentChain = (param?: string) => {
-  return request.post({ url: '/mes/erp-reagent/sync', params: { param } })
+  return request.post({ url: '/reagent/erp-sync/sync', params: { param } })
 }
 
 // ==================== 领用台账 API ====================

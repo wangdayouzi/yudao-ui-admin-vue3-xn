@@ -23,7 +23,7 @@
 
   <Dialog v-model="archiveOpen" title="导入归档 ZIP" width="520px">
     <p class="mb-10px text-13px text-[var(--el-text-color-secondary)]">
-      导入归档 ZIP 会解析压缩包中的文档并写入当前知识库。整库导出请使用页面顶部「更多 → 导出整库（ZIP）」。
+      仅支持新版知识库导出的归档 ZIP。普通 ZIP 请先解压，再使用「导入本地文件夹」。
     </p>
     <div class="flex flex-wrap items-center gap-12px">
       <el-select v-model="archiveParent" class="!w-210px" clearable placeholder="导入到库根目录">
@@ -62,7 +62,9 @@ const restoreOpen = ref(false)
 const restoreEntry = ref<Recycled>()
 const restoreParent = ref<number>()
 const archiveParent = ref<number>()
-const destinations = computed(() => props.nodes.filter((node) => node.actions.includes('UPLOAD')))
+const destinations = computed(() =>
+  props.nodes.filter((node) => node.type === 'FOLDER' && node.actions.includes('UPLOAD'))
+  )
 const archiveOpen = ref(false)
 const busy = ref(false)
 const fileInput = ref<HTMLInputElement>()
@@ -141,7 +143,8 @@ async function importArchive(event: Event) {
 }
 
 /** 入口已收进库详情顶部「更多」，这里只负责打开对话框，内部归档逻辑不变。 */
-function openArchive() {
+function openArchive(parentId?: number) {
+  archiveParent.value = parentId
   archiveOpen.value = true
 }
 

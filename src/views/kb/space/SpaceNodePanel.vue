@@ -139,7 +139,7 @@
           </el-button>
           <h2 class="m-0 truncate text-20px font-600" :title="space.name">{{ space.name }}</h2>
         </div>
-        <el-breadcrumb v-if="!isHome" class="min-w-0 flex-1">
+        <el-breadcrumb v-if="!isHome" :separator-icon="ArrowRight" class="kb-breadcrumb min-w-0 flex-1">
           <el-breadcrumb-item
             ><el-button link @click="goHome">{{ space.name }}</el-button></el-breadcrumb-item
           >
@@ -149,11 +149,13 @@
           <el-breadcrumb-item v-if="activeDocument">{{ activeDocument.title }}</el-breadcrumb-item>
         </el-breadcrumb>
         <el-input
+          v-if="checkPermi(['kb:document:query'])"
           v-model="spaceKeyword"
           class="!w-200px shrink-0"
           size="small"
           clearable
           placeholder="在此知识库搜索"
+          maxlength="160"
           @keyup.enter="searchInSpace"
         >
           <template #append>
@@ -224,10 +226,20 @@
             >上传文件</el-button
           >
           <el-button
+            v-if="canCreateDocument && canCreateFolder"
+            @click="batchImport?.openFolder(selectedFolder.id)"
+          >
+            导入本地文件夹
+          </el-button>
+          <el-button
             v-hasPermi="['kb:document:update']"
             @click="batchImport?.open(selectedFolder.id)"
-            >批量导入</el-button
           >
+            批量导入
+          </el-button>
+          <el-button v-if="canExport" @click="operations?.openArchive(selectedFolder.id)">
+            导入归档 ZIP
+          </el-button>
         </template>
         <el-button v-if="canExport" :loading="exporting" @click="exportFolder(selectedFolder)"
           >导出此目录（ZIP）</el-button
@@ -383,6 +395,45 @@
     :root-actions="rootActions"
     @changed="refresh"
   />
+  <Dialog v-model="spaceSearchOpen" title="库内搜索" width="min(92vw, 680px)">
+    <div v-loading="spaceSearchLoading" class="min-h-90px">
+      <p class="mt-0 break-words text-13px text-[var(--el-text-color-secondary)]">
+        搜索词 {{ submittedSpaceKeyword }}
+      </p>
+      <div v-if="spaceSearchFailed" class="py-12px">
+        <span>搜索失败</span>
+        <el-button link type="primary" @click="loadSpaceSearch(spaceSearchPage)">重试</el-button>
+      </div>
+      <el-empty
+        v-else-if="!spaceSearchLoading && !spaceSearchRows.length"
+        description="当前知识库没有可访问的匹配内容"
+        :image-size="56"
+      />
+      <ul v-else class="m-0 list-none p-0">
+        <li
+          v-for="item in spaceSearchRows"
+          :key="item.id"
+          class="border-0 border-b border-solid border-[var(--el-border-color-lighter)] py-8px"
+        >
+          <el-button link type="primary" @click="openSpaceSearchResult(item.id)">
+            {{ item.title }}
+          </el-button>
+          <p v-if="item.summary" class="mb-0 mt-4px break-words text-13px">
+            {{ item.summary }}
+          </p>
+        </li>
+      </ul>
+      <el-pagination
+        v-if="spaceSearchTotal > SPACE_SEARCH_PAGE_SIZE"
+        :current-page="spaceSearchPage"
+        :page-size="SPACE_SEARCH_PAGE_SIZE"
+        :total="spaceSearchTotal"
+        class="mt-12px"
+        layout="prev, pager, next"
+        @current-change="loadSpaceSearch"
+      />
+    </div>
+  </Dialog>
   <Dialog v-model="exportOpen" title="导出整库（ZIP）" width="420px">
     <p class="mb-10px text-13px text-[var(--el-text-color-secondary)]">
       将「{{ space.name }}」打包为 ZIP 下载，文件名使用库名。
@@ -442,11 +493,11 @@
       >
         <div class="w-full">
           <el-checkbox v-if="editor === 'acl' && hasPublicSnapshot" v-model="retainVisitor">
-            保留集团访客的默认查看权限
+            保留全公司访客的默认查看权限
           </el-checkbox>
           <el-alert
             v-else-if="hasPublicSnapshot"
-            title="保存新的默认权限会移除现有集团访客的默认查看权限。"
+            title="全公司可见的知识库保留基础查看权限。需要限制某个目录或文档时，请设置其独立权限。"
             type="warning"
             :closable="false"
           />
@@ -457,6 +508,18 @@
             :resource-id="editor === 'acl' ? selected?.id : space.id"
           />
         </div>
+      </el-form-item>
+      <el-form-item
+        v-if="editor === 'defaultAcl' || (editor === 'acl' && space.canManage)"
+        label="公开链接"
+      >
+        <el-checkbox v-model="revokePublicLinks">
+          {{
+            editor === 'defaultAcl'
+              ? '同时撤销本库的有效公开链接'
+              : '同时撤销此节点及下级的有效公开链接'
+          }}
+        </el-checkbox>
       </el-form-item>
     </el-form>
     <DraftCollaborators
@@ -477,15 +540,18 @@ import { useMessage } from '@/hooks/web/useMessage'
 import { computed, nextTick, ref, watch } from 'vue'
 import PersonalActions from './PersonalActions.vue'
 import SpaceOperations from './SpaceOperations.vue'
+import { useKbNodeAcl } from './useKbNodeAcl'
 import * as api from '@/api/kb/node'
 import { pagePersonal } from '@/api/kb/workspace'
 import { renameDocument } from '@/api/kb/document'
-import type { KbAclMode, KbNode, KbTree } from '@/api/kb/node'
-import type { KbAction, KbGrant, KbOrganization, KbSpace } from '@/api/kb/space'
+import { search, type KbSearchResult } from '@/api/kb/search'
+import type { KbNode, KbTree } from '@/api/kb/node'
+import type { KbAction, KbOrganization, KbSpace } from '@/api/kb/space'
 import SpaceGrantEditor from './SpaceGrantEditor.vue'
 import DraftCollaborators from './DraftCollaborators.vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { DropdownInstance } from 'element-plus'
+import { ArrowRight } from '@element-plus/icons-vue'
 import { checkPermi } from '@/utils/permission'
 import SpaceDocumentPanel from './SpaceDocumentPanel.vue'
 import SpaceBatchImport from './SpaceBatchImport.vue'
@@ -532,15 +598,66 @@ function filterNode(value: string, data: any) {
     .includes(value.toLowerCase())
 }
 watch(treeFilter, (value) => treeRef.value?.filter(value))
+const SPACE_SEARCH_PAGE_SIZE = 10
 const spaceKeyword = ref('')
+const submittedSpaceKeyword = ref('')
+const spaceSearchOpen = ref(false)
+const spaceSearchLoading = ref(false)
+const spaceSearchFailed = ref(false)
+const spaceSearchRows = ref<KbSearchResult[]>([])
+const spaceSearchPage = ref(1)
+const spaceSearchTotal = ref(0)
+let spaceSearchRequest = 0
+
 function searchInSpace() {
   const keyword = spaceKeyword.value.trim()
   if (!keyword) return
-  void router.push({
-    path: '/kb/search',
-    query: { spaceId: String(props.space.id), keyword }
-  })
+  submittedSpaceKeyword.value = keyword
+  spaceSearchOpen.value = true
+  spaceSearchTotal.value = 0
+  void loadSpaceSearch(1)
 }
+
+async function loadSpaceSearch(pageNo: number) {
+  const request = ++spaceSearchRequest
+  spaceSearchPage.value = pageNo
+  spaceSearchRows.value = []
+  spaceSearchLoading.value = true
+  spaceSearchFailed.value = false
+  try {
+    const result = await search({
+      spaceId: props.space.id,
+      keyword: submittedSpaceKeyword.value,
+      pageNo,
+      pageSize: SPACE_SEARCH_PAGE_SIZE
+    })
+    if (request !== spaceSearchRequest) return
+    spaceSearchRows.value = result.list
+    spaceSearchTotal.value = result.total
+  } catch {
+    if (request === spaceSearchRequest) spaceSearchFailed.value = true
+  } finally {
+    if (request === spaceSearchRequest) spaceSearchLoading.value = false
+  }
+}
+
+function openSpaceSearchResult(id: number) {
+  spaceSearchOpen.value = false
+  if (route.params.nodeId) {
+    void documentPanel.value?.openDocument(id)
+    return
+  }
+  openDocument(id)
+}
+
+watch(
+  () => props.space.id,
+  () => {
+    spaceSearchRequest++
+    spaceKeyword.value = ''
+    spaceSearchOpen.value = false
+  }
+)
 const canCreateFolder = computed(() => checkPermi(['kb:node:update']))
 const canCreateDocument = computed(() => checkPermi(['kb:document:update']))
 const canCreate = computed(() => canCreateFolder.value || canCreateDocument.value)
@@ -611,15 +728,20 @@ const targetParent = ref<number>()
 const moveSpaces = ref<Array<{ id: number; name: string }>>([])
 const destinationLoading = ref(false)
 const destinationTree = ref<KbTree>()
-const aclMode = ref<KbAclMode>('INHERIT')
-const originalMode = ref<KbAclMode>('INHERIT')
+const {
+  aclMode,
+  originalMode,
+  inheritedFrom,
+  aclEntries,
+  revokePublicLinks,
+  hasPublicSnapshot,
+  retainVisitor,
+  loadNodeAcl,
+  loadDefaultAcl,
+  saveSpaceDefaultAcl,
+  saveNodeAcl
+} = useKbNodeAcl()
 const canManageDraft = ref(false)
-const initialAcl = ref('')
-
-const inheritedFrom = ref<number | null>(null)
-const aclEntries = ref<KbGrant[]>([])
-const hasPublicSnapshot = ref(false)
-const retainVisitor = ref(false)
 const editorTitle = computed(
   () =>
     ({
@@ -935,27 +1057,16 @@ async function openMove(node: KbNode) {
   await loadDestinations()
 }
 
-function setEntries(entries: KbGrant[]) {
-  hasPublicSnapshot.value = entries.some((entry) => entry.subjectId === 0)
-  retainVisitor.value = hasPublicSnapshot.value
-  aclEntries.value = entries.filter((entry) => entry.subjectId > 0)
-}
-
 async function openAcl(node: KbNode, manageDraft = false) {
-  const config = await api.getAcl(node.id)
+  await loadNodeAcl(node.id)
   selected.value = node
   editor.value = 'acl'
   canManageDraft.value = manageDraft
-  aclMode.value = config.mode
-  originalMode.value = config.mode
-  inheritedFrom.value = config.inheritsFrom
-  setEntries(config.grants)
-  initialAcl.value = JSON.stringify(aclEntries.value)
   editorVisible.value = true
 }
 
 async function openDefaultAcl() {
-  setEntries(await api.getDefaultAcl(props.space.id))
+  await loadDefaultAcl(props.space.id)
   editor.value = 'defaultAcl'
   editorVisible.value = true
 }
@@ -997,22 +1108,13 @@ async function submit() {
         parentId: targetParent.value || null
       })
     } else if (editor.value === 'defaultAcl') {
-      await api.saveDefaultAcl(props.space.id, props.space.revision, aclEntries.value)
+      await saveSpaceDefaultAcl(props.space.id, props.space.revision)
       emit('refreshSpace')
     } else if (editor.value === 'acl' && node) {
-      const unchanged =
-        JSON.stringify(aclEntries.value) === initialAcl.value &&
-        retainVisitor.value === hasPublicSnapshot.value
-      if (aclMode.value === originalMode.value && (unchanged || aclMode.value === 'INHERIT')) {
+      if (!(await saveNodeAcl(node, props.space.canManage))) {
         editorVisible.value = false
         return
       }
-      await api.saveAcl(node.id, {
-        revision: node.revision,
-        mode: aclMode.value,
-        grants: aclMode.value === 'EXPLICIT' && !unchanged ? aclEntries.value : null,
-        retainVisitor: aclMode.value === 'EXPLICIT' && retainVisitor.value
-      })
     }
     editorVisible.value = false
     await refresh()
@@ -1050,6 +1152,7 @@ type ToolCommand =
   | 'review-workbench'
   | 'export'
   | 'archive'
+  | 'import-folder'
   | 'recycle'
 interface ToolAction {
   command: ToolCommand
@@ -1084,12 +1187,14 @@ const toolActions = computed<ToolAction[]>(() => {
   if (canExport.value) tools.push({ command: 'export', label: '导出整库（ZIP）' })
 
   const operations: ToolAction[] = []
+  if (rootActions.value.includes('UPLOAD') && canCreateDocument.value && canCreateFolder.value)
+    operations.push({ command: 'import-folder', label: '导入本地文件夹' })
   if (
     props.space.canManage &&
     props.space.actions.includes('ARCHIVE') &&
     checkPermi(['kb:operation:archive'])
   )
-    operations.push({ command: 'archive', label: '导入' })
+    operations.push({ command: 'archive', label: '导入归档 ZIP' })
   // 运维分组前补一条分隔线，和属性/导出入口区分开。
   const firstOperation = operations[0]
   if (tools.length && firstOperation) firstOperation.divided = true
@@ -1106,6 +1211,7 @@ function runTool(command: ToolCommand) {
     exportOpen.value = true
     return
   }
+  if (command === 'import-folder') return batchImport.value?.openFolder()
   if (command === 'archive') return operations.value?.openArchive()
   if (command === 'recycle') return router.push('/kb/recycle/' + props.space.id)
 }
@@ -1149,6 +1255,25 @@ defineExpose({ openDefaultAcl, openDocument })
 </script>
 
 <style scoped>
+.kb-breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  line-height: 20px;
+}
+
+.kb-breadcrumb :deep(.el-breadcrumb__item),
+.kb-breadcrumb :deep(.el-breadcrumb__inner) {
+  display: inline-flex;
+  align-items: center;
+}
+
+.kb-breadcrumb :deep(.el-button.is-link) {
+  height: auto;
+  padding: 0;
+  line-height: inherit;
+}
+
 /* 目录树：更多操作按需出现，保持树的干净。 */
 .kb-tree-node .kb-node-more {
   opacity: 0;

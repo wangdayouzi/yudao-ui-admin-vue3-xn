@@ -15,6 +15,9 @@ export interface KbDocument {
   versionNo: number
   number: string | null
   publishedAt: string | null
+  creatorId?: number
+  creatorName?: string | null
+  createdAt?: string
   body: string | null
   attachment: KbAttachment | null
 }
