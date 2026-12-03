@@ -20,6 +20,7 @@
       :key="space.id"
       :space="space"
       :nodes="nodes"
+      :root-actions="rootActions"
       recycle-page
       @changed="refreshNodes"
     />
@@ -29,7 +30,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { getSpace, listSpaces, type KbSpace } from '@/api/kb/space'
+import { getSpace, listSpaces, type KbAction, type KbSpace } from '@/api/kb/space'
 import { getTree, type KbNode } from '@/api/kb/node'
 import SpaceOperations from './SpaceOperations.vue'
 
@@ -45,13 +46,17 @@ onMounted(async () => {
   selectedId.value = libraries.value[0]?.id
 })
 const nodes = ref<KbNode[]>([])
+const rootActions = ref<KbAction[]>([])
 const loading = ref(false)
 
 async function refreshNodes() {
   const id = space.value?.id
   if (!id) return
   const result = await getTree(id)
-  if (space.value?.id === id) nodes.value = result.nodes
+  if (space.value?.id === id) {
+    nodes.value = result.nodes
+    rootActions.value = result.rootActions
+  }
 }
 
 watch(
@@ -67,6 +72,7 @@ watch(
       const [library, tree] = await Promise.all([getSpace(id), getTree(id)])
       if (!current) return
       nodes.value = tree.nodes
+      rootActions.value = tree.rootActions
       space.value = library
     } finally {
       if (current) loading.value = false

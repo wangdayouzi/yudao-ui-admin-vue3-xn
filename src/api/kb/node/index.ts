@@ -32,8 +32,24 @@ export const createFolder = (data: {
 }) => request.post<number>({ url: '/kb/node/folder', data })
 export const rename = (id: number, revision: number, title: string) =>
   request.put({ url: '/kb/node/rename', params: { id }, data: { revision, title } })
-export const recycle = (id: number, revision: number) =>
-  request.delete({ url: '/kb/node/recycle', params: { id, revision } })
+export const getRecycleImpact = (id: number, revision: number) =>
+  request.get<{ folders: number; documents: number }>({
+    url: '/kb/node/recycle-impact',
+    params: { id, revision }
+  })
+export const recycle = (id: number, revision: number, expectedCount?: number) =>
+  request.delete({ url: '/kb/node/recycle', params: { id, revision, expectedCount } })
+export const restoreRecycled = (
+  id: number,
+  spaceId: number,
+  revision: number,
+  parentId: number | null
+) =>
+  request.post({
+    url: '/kb/operation/recycle/restore',
+    params: { id },
+    data: { spaceId, revision, targetParentId: parentId }
+  })
 export const getMoveSpaces = (id: number) =>
   request.get<Array<{ id: number; name: string }>>({ url: '/kb/node/move-spaces', params: { id } })
 export const move = (

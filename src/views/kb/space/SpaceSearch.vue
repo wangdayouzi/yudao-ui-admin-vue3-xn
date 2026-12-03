@@ -64,9 +64,12 @@
         </el-form-item>
         <el-form-item
           ><el-select
-            v-model="query.reviewStatus"
-            class="!w-115px"
+            v-model="query.reviewStatuses"
+            class="!w-190px"
             placeholder="审阅状态"
+            multiple
+            collapse-tags
+            collapse-tags-tooltip
             clearable
           >
             <el-option label="未审阅" value="UNREVIEWED" />
@@ -80,15 +83,9 @@
         <el-form-item>
           <el-button type="primary" native-type="submit" :loading="loading">搜索</el-button>
           <el-button @click="reset">重置</el-button>
-          <el-dropdown v-if="canCreate" class="ml-3" @command="chooseCreate">
-            <el-button type="primary" plain><Icon icon="ep:plus" class="mr-1" />新增</el-button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item command="RICH_TEXT">新建文档</el-dropdown-item>
-                <el-dropdown-item command="FILE">上传文件</el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
+          <el-button v-if="canCreate" type="primary" plain @click="startCreate">
+            <Icon icon="ep:plus" class="mr-1" />新增
+          </el-button>
         </el-form-item>
         <el-button v-if="attributeLoadFailed" link type="primary" @click="attributeReload++"
           >重试加载属性</el-button
@@ -151,9 +148,9 @@
     <el-table v-loading="loading" :data="results" empty-text="没有可访问的匹配内容">
       <el-table-column label="标题" min-width="160"
         ><template #default="{ row }">
-          <el-button link type="primary" @click="emit('openDocument', row.spaceId, row.id)">{{
-            row.title
-          }}</el-button>
+          <el-button link type="primary" @click="openResult(row)">
+            <KbSearchText :text="row.title" :keyword="resultKeyword" />
+          </el-button>
         </template></el-table-column
       >
       <el-table-column prop="number" label="编号" width="140" />
@@ -211,7 +208,13 @@
       <el-table-column label="更新时间" width="180"
         ><template #default="{ row }">{{ kbTime(row.updatedAt, '') }}</template></el-table-column
       >
-      <el-table-column prop="summary" label="摘要" min-width="240" />
+      <el-table-column label="摘要" min-width="240">
+        <template #default="{ row }">
+          <button v-if="row.summary" type="button" class="kb-search-summary" @click="openResult(row)">
+            <KbSearchText :text="row.summary" :keyword="resultKeyword" />
+          </button>
+        </template>
+      </el-table-column>
     </el-table>
     <el-pagination
       v-model:current-page="query.pageNo"
@@ -274,12 +277,13 @@ import { getSimpleUserList } from '@/api/system/user'
 import type { KbSpace } from '@/api/kb/space'
 import { kbTime } from './kbTime'
 import { multiText } from './kbAttributes'
+import KbSearchText from './KbSearchText.vue'
 import SpaceDocumentPanel from './SpaceDocumentPanel.vue'
 import { getTree, type KbTree } from '@/api/kb/node'
 import { checkPermi } from '@/utils/permission'
 
 const props = defineProps<{ spaces: KbSpace[]; label?: string; spaceId?: number; lockLabelScope?: boolean }>()
-const emit = defineEmits<{ openDocument: [spaceId: number, nodeId: number] }>()
+const emit = defineEmits<{ openDocument: [spaceId: number, nodeId: number, keyword?: string] }>()
 
 const message = useMessage()
 const loading = ref(false)
@@ -316,19 +320,13 @@ const canCreate = computed(
 )
 const createSpaceVisible = ref(false)
 const createSpaceId = ref<number>()
-const createType = ref<'RICH_TEXT' | 'FILE'>('RICH_TEXT')
 const createLoading = ref(false)
 const createTarget = ref<{ id: number; tree: KbTree }>()
 const documentPanel = ref<InstanceType<typeof SpaceDocumentPanel>>()
 
-async function chooseCreate(type: 'RICH_TEXT' | 'FILE') {
-  createType.value = type
-  createSpaceId.value = creatableSpaces.value.find((space) => space.id === query.spaceId)?.id
-  if (createSpaceId.value) {
-    await openCreate()
-  } else {
-    createSpaceVisible.value = true
-  }
+function startCreate() {
+  createSpaceId.value = undefined
+  createSpaceVisible.value = true
 }
 
 async function openCreate() {
@@ -344,12 +342,17 @@ async function openCreate() {
     createTarget.value = { id, tree }
     createSpaceVisible.value = false
     await nextTick()
-    documentPanel.value?.openCreate(null, tree.rootActions, createType.value)
+    documentPanel.value?.openCreate(null, tree.rootActions)
   } finally {
     createLoading.value = false
   }
 }
 const results = ref<KbSearchResult[]>([])
+const resultKeyword = ref('')
+
+function openResult(row: KbSearchResult) {
+  emit('openDocument', row.spaceId, row.id, resultKeyword.value || undefined)
+}
 const total = ref(0)
 const fields = ref<AttributeDefinition[]>([])
 const attributeLoadFailed = ref(false)
@@ -448,13 +451,16 @@ async function run() {
   loading.value = true
   try {
     const filters = collectAttributeFilters()
+    const keyword = query.keyword?.trim()
     const page = await search({
       ...query,
+      keyword,
       updatedFrom: updated.value?.[0]?.toISOString(),
       updatedTo: updated.value?.[1]?.toISOString(),
       attributeFilters: Object.keys(filters).length ? JSON.stringify(filters) : undefined
     })
     if (attempt !== generation) return
+    resultKeyword.value = keyword ?? ''
     results.value = page.list
     total.value = page.total
     // 不等属性定义加载完再渲染，先出结果，名称回填后自动更新。
@@ -565,13 +571,27 @@ function reset() {
     label: props.lockLabelScope ? props.label : undefined,
     attributeCode: undefined,
     attributeValue: undefined,
-    reviewStatus: undefined
+    reviewStatuses: []
   })
   return runFirst()
 }
 </script>
 
 <style scoped>
+.kb-search-summary {
+  padding: 0;
+  color: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  background: none;
+  border: 0;
+}
+
+.kb-search-summary:hover {
+  text-decoration: underline;
+}
+
 .kb-search-filters {
   display: flex;
   flex-wrap: wrap;

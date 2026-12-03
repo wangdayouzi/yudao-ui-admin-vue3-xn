@@ -15,7 +15,7 @@ export const KB_ACTIONS = [
   'GRANT',
   'ARCHIVE',
   'SHARE',
-  'COMMENT',
+  'COMMENT'
 ] as const
 export type KbAction = (typeof KB_ACTIONS)[number]
 
@@ -89,3 +89,17 @@ export const saveAdministrators = (id: number, revision: number, admins: number[
   request.put({ url: '/kb/space/administrators', params: { id }, data: { revision, admins } })
 export const publicShareCount = (id: number) =>
   request.get<number>({ url: '/kb/space/public-share-count', params: { id } })
+
+export interface DeletedKbSpace {
+  id: number
+  orgId: number
+  name: string
+  revision: number
+  deletedAt: string
+}
+
+export const listDeletedSpaces = () => request.get<DeletedKbSpace[]>({ url: '/kb/space/recycled' })
+export const recycleSpace = (id: number, revision: number, name: string) =>
+  request.post({ url: '/kb/space/recycle', params: { id }, data: { revision, name } })
+export const restoreSpace = (id: number, revision: number) =>
+  request.put({ url: '/kb/space/restore', params: { id, revision } })

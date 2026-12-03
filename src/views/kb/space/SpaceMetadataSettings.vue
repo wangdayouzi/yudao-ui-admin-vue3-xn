@@ -63,6 +63,9 @@
       >
       <el-table-column prop="intervalMonths" label="周期（月）" />
       <el-table-column prop="remindDays" label="提前提醒（天）" />
+      <el-table-column label="钉钉提醒人" min-width="110">
+        <template #default="{ row }">{{ row.reminderUserName || '未设置' }}</template>
+      </el-table-column>
       <el-table-column label="启用" width="80">
         <template #default="{ row }">{{ row.enabled ? '是' : '否' }}</template>
       </el-table-column>
@@ -91,6 +94,22 @@
       <el-form-item label="提前提醒（天）"
         ><el-input-number v-model="rule.remindDays" :min="0" :max="365"
       /></el-form-item>
+      <el-form-item label="钉钉提醒人">
+        <div class="flex flex-wrap items-center gap-8px">
+          <el-tag v-if="rule.reminderUserId" closable @close="clearReminderUser">
+            {{ rule.reminderUserName || rule.reminderUserId }}
+          </el-tag>
+          <span v-else>未设置，留空不发送提醒</span>
+          <KbSubjectPicker
+            scope="REVIEW"
+            :resource-id="spaceId"
+            :organizations="organizations"
+            type="USER"
+            label="选择提醒人"
+            @choose="selectReminderUser"
+          />
+        </div>
+      </el-form-item>
       <el-form-item label="启用"><el-switch v-model="rule.enabled" /></el-form-item>
     </el-form>
     <template #footer><el-button type="primary" @click="persistRule">保存规则</el-button></template>
@@ -135,8 +154,15 @@ import type {
 } from '@/api/kb/metadata'
 import type { KbNode } from '@/api/kb/node'
 import KbLabelManager from './KbLabelManager.vue'
+import KbSubjectPicker from './KbSubjectPicker.vue'
+import type { KbOrganization } from '@/api/kb/space'
 
-const props = defineProps<{ spaceId: number; nodes: KbNode[]; canManage: boolean }>()
+const props = defineProps<{
+  spaceId: number
+  nodes: KbNode[]
+  canManage: boolean
+  organizations: KbOrganization[]
+}>()
 const emit = defineEmits<{ openDocument: [id: number] }>()
 const message = useMessage()
 const definitionsOpen = ref(false)
@@ -223,6 +249,16 @@ function folderName(id: number | null) {
   return id == null
     ? '库默认'
     : (rootFolders.value.find((folder) => folder.id === id)?.title ?? String(id))
+}
+
+function selectReminderUser(user: { id: number; name: string }) {
+  rule.value.reminderUserId = user.id
+  rule.value.reminderUserName = user.name
+}
+
+function clearReminderUser() {
+  rule.value.reminderUserId = null
+  rule.value.reminderUserName = null
 }
 
 function selectRule() {

@@ -7,14 +7,21 @@
       <el-form-item>
         <el-button native-type="submit"><Icon icon="ep:search" />搜索</el-button>
         <el-button @click="resetSearch"><Icon icon="ep:refresh" />重置</el-button>
-        <el-button v-if="creationOrganizations.length" type="primary" @click="openCreate"
-          >新建知识库</el-button
-        >
+        <el-tooltip :disabled="!creationBlockedReason" :content="creationBlockedReason">
+          <span>
+            <el-button type="primary" :disabled="Boolean(creationBlockedReason)" @click="openCreate">
+              新建知识库
+            </el-button>
+          </span>
+        </el-tooltip>
+        <el-button v-if="canMaintainDeletedSpaces" @click="openDeletedSpaces">
+          已删除的知识库
+        </el-button>
       </el-form-item>
     </el-form>
   </ContentWrap>
   <ContentWrap v-if="!route.params.spaceId">
-    <SpacePersonal :spaces="spaces" @filter="groupSpaceIds = $event" />
+    <SpacePersonal :spaces="spaces" :favorites="favoriteSpaceIds" @filter="groupSpaceIds = $event" />
     <el-table v-loading="loading" :data="pageSpaces" class="mt-8px" empty-text="没有可访问的知识库">
       <el-table-column label="知识库" min-width="260">
         <template #default="{ row }">
@@ -56,11 +63,13 @@
       <el-table-column label="是否关注" width="110" align="center">
         <template #default="{ row }">
           <PersonalActions
-            v-if="row.actions.includes('VIEW')"
+            v-if="row.actions.includes('VIEW') && checkPermi(['kb:document:query'])"
             target="SPACE"
             :id="row.id"
             follow
             skip-recent
+            :known-favorite="favoriteSpaceIds?.includes(row.id)"
+            @favorite-change="updateFavoriteSpace"
           />
         </template>
       </el-table-column>
@@ -86,9 +95,12 @@
                   <el-dropdown-item v-if="checkPermi(['kb:space:admin'])" command="admin"
                     >管理员</el-dropdown-item
                   >
-                  <el-dropdown-item v-if="checkPermi(['kb:space:create'])" command="template"
+                  <el-dropdown-item v-if="templateOrganizationIds.has(row.orgId)" command="template"
                     >保存为模板</el-dropdown-item
                   >
+                  <el-dropdown-item v-if="canMaintainDeletedSpaces" command="delete" divided>
+                    <span class="text-[var(--el-color-danger)]">删除知识库</span>
+                  </el-dropdown-item>
                 </el-dropdown-menu>
               </template>
             </el-dropdown>
@@ -113,6 +125,7 @@
       :space="activeSpace"
       :organizations="organizations"
       @refresh-space="refresh"
+      @favorite-space-change="updateFavoriteSpace"
     />
   </ContentWrap>
 
@@ -229,6 +242,24 @@
     @saved="refresh"
     @refresh-space="refresh"
   />
+  <Dialog v-model="deletedSpacesOpen" title="已删除的知识库" width="min(92vw, 760px)">
+    <el-table v-loading="deletedSpacesLoading" :data="deletedSpaces" empty-text="暂无已删除的知识库">
+      <el-table-column prop="name" label="知识库" min-width="180" show-overflow-tooltip />
+      <el-table-column label="维护组织" width="130">
+        <template #default="{ row }">{{ organizationName(row.orgId) }}</template>
+      </el-table-column>
+      <el-table-column label="删除时间" width="165">
+        <template #default="{ row }">{{ kbTime(row.deletedAt) }}</template>
+      </el-table-column>
+      <el-table-column label="操作" width="90">
+        <template #default="{ row }">
+          <el-button link type="primary" :disabled="spaceLifecycleBusy" @click="restoreDeletedSpace(row)">
+            恢复
+          </el-button>
+        </template>
+      </el-table-column>
+    </el-table>
+  </Dialog>
 </template>
 
 <script setup lang="ts">
@@ -237,10 +268,12 @@ import { listTemplates, snapshotTemplate } from '@/api/kb/workspace'
 import KbSubjectPicker from './KbSubjectPicker.vue'
 import SpacePersonal from './SpacePersonal.vue'
 import { useMessage } from '@/hooks/web/useMessage'
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { onActivated, computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { ElMessageBox } from 'element-plus'
 import * as api from '@/api/kb/space'
+import { listTemplateOrganizations, pagePersonal } from '@/api/kb/workspace'
 import { useRoute, useRouter } from 'vue-router'
-import type { KbCover, KbGrant, KbOrganization, KbSpace, KbVisibility } from '@/api/kb/space'
+import type { DeletedKbSpace, KbCover, KbGrant, KbOrganization, KbSpace, KbVisibility } from '@/api/kb/space'
 import { checkPermi } from '@/utils/permission'
 import SpaceGrantEditor from './SpaceGrantEditor.vue'
 import SpaceNodePanel from './SpaceNodePanel.vue'
@@ -271,6 +304,35 @@ const saving = ref(false)
 const spaces = ref<KbSpace[]>([])
 const organizations = ref<KbOrganization[]>([])
 const creationOrganizations = ref<KbOrganization[]>([])
+const templateOrganizationIds = ref(new Set<number>())
+const creationLoaded = ref(false)
+const creationFailed = ref(false)
+const creationBlockedReason = computed(() => {
+  if (!checkPermi(['kb:space:create'])) return '当前角色未开通新建知识库权限'
+  if (!creationLoaded.value) return '正在加载可建库组织'
+  if (creationFailed.value) return '获取可建库组织失败，请刷新重试'
+  return creationOrganizations.value.length ? '' : '当前租户尚未关联知识库组织'
+})
+const favoriteSpaceIds = ref<number[]>()
+
+async function loadFavoriteSpaces() {
+  const ids: number[] = []
+  for (let pageNo = 1; ; pageNo++) {
+    const { list, total } = await pagePersonal({ kind: 'FAVORITE', type: 'SPACE', pageNo, pageSize: 100 })
+    ids.push(...list.map((item) => item.id))
+    if (!list.length || pageNo * 100 >= total) break
+  }
+  favoriteSpaceIds.value = ids
+}
+
+function updateFavoriteSpace(id: number, selected: boolean) {
+  if (!favoriteSpaceIds.value) {
+    void loadFavoriteSpaces().catch(() => undefined)
+    return
+  }
+  const ids = favoriteSpaceIds.value.filter((item) => item !== id)
+  favoriteSpaceIds.value = selected ? [...ids, id] : ids
+}
 const activeSpace = ref<KbSpace>()
 const dialogSpace = ref<KbSpace>()
 const permissionDrawer = ref<InstanceType<typeof SpacePermissionDrawer>>()
@@ -420,6 +482,68 @@ function manage(space: KbSpace, command: string) {
   if (command === 'grant') return openPermissions('space', space)
   if (command === 'admin') return openAdmins(space)
   if (command === 'template') return snapshot(space)
+  if (command === 'delete') return deleteSpace(space)
+}
+
+const canMaintainDeletedSpaces = computed(() => checkPermi(['kb:space:admin']))
+const deletedSpacesOpen = ref(false)
+const deletedSpacesLoading = ref(false)
+const deletedSpaces = ref<DeletedKbSpace[]>([])
+const spaceLifecycleBusy = ref(false)
+
+async function openDeletedSpaces() {
+  deletedSpacesOpen.value = true
+  await refreshDeletedSpaces()
+}
+
+async function refreshDeletedSpaces() {
+  deletedSpacesLoading.value = true
+  try {
+    deletedSpaces.value = await api.listDeletedSpaces()
+  } finally {
+    deletedSpacesLoading.value = false
+  }
+}
+
+async function deleteSpace(space: KbSpace) {
+  if (spaceLifecycleBusy.value) return
+  spaceLifecycleBusy.value = true
+  try {
+    let confirmation: { value: string }
+    try {
+      confirmation = await ElMessageBox.prompt(
+        `删除后，成员将无法访问此库。目录、附件和历史版本会保留，可在「已删除的知识库」中恢复。请输入「${space.name}」确认。`,
+        '删除知识库',
+        {
+          type: 'warning',
+          confirmButtonText: '删除',
+          cancelButtonText: '取消',
+          inputValidator: (value) => value === space.name || '请输入完整的知识库名称'
+        }
+      )
+    } catch (error) {
+      if (error === 'cancel' || error === 'close') return
+      throw error
+    }
+    await api.recycleSpace(space.id, space.revision, confirmation.value)
+    message.success('知识库已移入回收站')
+    await refresh()
+  } finally {
+    spaceLifecycleBusy.value = false
+  }
+}
+
+async function restoreDeletedSpace(space: DeletedKbSpace) {
+  if (spaceLifecycleBusy.value) return
+  spaceLifecycleBusy.value = true
+  try {
+    await message.confirm(`恢复「${space.name}」后，成员和仍有效的分享链接会按原权限重新获得访问。确认恢复？`)
+    await api.restoreSpace(space.id, space.revision)
+    message.success('知识库已恢复')
+    await Promise.all([refresh(), refreshDeletedSpaces()])
+  } finally {
+    spaceLifecycleBusy.value = false
+  }
 }
 
 async function openCreate() {
@@ -551,13 +675,25 @@ async function submit() {
   }
 }
 
+onActivated(() => {
+  if (favoriteSpaceIds.value) void loadFavoriteSpaces().catch(() => undefined)
+})
+
 onMounted(async () => {
-  const results = await Promise.all([
-    api.listOrganizations(),
-    checkPermi(['kb:space:create']) ? api.listCreationOrganizations() : []
-  ])
-  organizations.value = results[0]
-  creationOrganizations.value = results[1]
-  await refresh()
+  const tasks: Promise<unknown>[] = [
+    refresh(),
+    api.listOrganizations().then((items) => (organizations.value = items))
+  ]
+  if (checkPermi(['kb:space:create'])) {
+    tasks.push(listTemplateOrganizations().then((items) => {
+      templateOrganizationIds.value = new Set(items.map((item) => item.id))
+    }))
+    tasks.push(api.listCreationOrganizations()
+      .then((items) => (creationOrganizations.value = items))
+      .catch(() => (creationFailed.value = true))
+      .finally(() => (creationLoaded.value = true)))
+  }
+  if (checkPermi(['kb:document:query'])) tasks.push(loadFavoriteSpaces())
+  await Promise.allSettled(tasks)
 })
 </script>

@@ -13,7 +13,7 @@ let monacoPromise: Promise<MonacoApi> | undefined
 
 // 首次创建编辑器时才加载 monaco（参考上游 00989b7ac），worker 使用 Vite 原生 ?worker；
 // 页面已有 MonacoEnvironment（如其它 monaco 封装）时不覆写
-const loadMonaco = (): Promise<MonacoApi> => {
+export const loadMonaco = (): Promise<MonacoApi> => {
   if (!monacoPromise) {
     monacoPromise = import('monaco-editor').then((monaco) => {
       if (!self.MonacoEnvironment) {

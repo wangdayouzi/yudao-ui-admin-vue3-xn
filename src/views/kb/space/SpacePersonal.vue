@@ -3,6 +3,7 @@
     <el-tabs v-model="groupTab" class="min-w-0 flex-1" @tab-change="selectGroup">
       <el-tab-pane :label="'全部知识库（' + spaces.length + '）'" name="all" />
       <el-tab-pane :label="'未分组（' + ungrouped.length + '）'" name="ungrouped" />
+      <el-tab-pane v-if="favorites" :label="'我的关注（' + favorites.length + '）'" name="favorite" />
       <el-tab-pane
         v-for="group in groups"
         :key="group.id"
@@ -41,7 +42,7 @@
   </Dialog>
 </template>
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import request from '@/config/axios'
 import type { KbSpace } from '@/api/kb/space'
 import { useMessage } from '@/hooks/web/useMessage'
@@ -51,7 +52,7 @@ interface Group {
   name: string
   spaceIds: number[]
 }
-const props = defineProps<{ spaces: KbSpace[] }>()
+const props = defineProps<{ spaces: KbSpace[]; favorites?: number[] }>()
 const emit = defineEmits<{
   filter: [ids?: number[]]
 }>()
@@ -77,11 +78,16 @@ async function loadGroups() {
 function selectGroup() {
   emit(
     'filter',
-    groupTab.value === 'ungrouped'
-      ? ungrouped.value
+    groupTab.value === 'favorite'
+      ? props.favorites ?? []
+      : groupTab.value === 'ungrouped'
+        ? ungrouped.value
       : groups.value.find((group) => group.id === selectedGroup.value)?.spaceIds
   )
 }
+watch(() => props.favorites, () => {
+  if (groupTab.value === 'favorite') selectGroup()
+})
 function fillGroup() {
   const item = groups.value.find((group) => group.id === editId.value)
   groupName.value = item?.name ?? ''

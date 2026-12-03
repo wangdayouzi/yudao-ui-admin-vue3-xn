@@ -22,7 +22,7 @@
       </el-divider>
 
       <div v-loading="loading">
-        <div v-if="canComment" class="mb-16px">
+        <div v-if="canComment" class="mb-8px">
           <el-input
             v-model="draft"
             type="textarea"
@@ -39,16 +39,17 @@
         <el-empty v-if="!roots.length" :image-size="72" description="暂无评论" />
 
         <div
-          v-for="comment in roots"
+          v-for="(comment, index) in roots"
           :key="comment.id"
-          class="flex gap-12px border-0 border-b border-solid border-[var(--el-border-color-lighter)] py-16px text-14px leading-[1.6]"
+          class="flex gap-12px border-0 border-b border-solid border-[var(--el-border-color-lighter)] pb-16px text-14px leading-[1.6]"
+          :class="index === 0 ? 'pt-4px' : 'pt-16px'"
         >
           <el-avatar :size="32" class="kb-comment-avatar shrink-0">
             {{ initial(comment) }}
           </el-avatar>
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-10px">
-              <span class="font-500">{{ comment.authorName }}</span>
+              <span class="font-500">{{ authorName(comment) }}</span>
               <span class="text-12px text-[var(--el-text-color-secondary)]">
                 {{ kbTime(comment.createdAt) }}
               </span>
@@ -77,7 +78,7 @@
               </el-avatar>
               <div class="min-w-0 flex-1">
                 <div class="flex flex-wrap items-center gap-10px">
-                  <span class="font-500">{{ reply.authorName }}</span>
+                  <span class="font-500">{{ authorName(reply) }}</span>
                   <span class="text-12px text-[var(--el-text-color-secondary)]">
                     {{ kbTime(reply.createdAt) }}
                   </span>
@@ -139,7 +140,7 @@ interface Comment {
   id: number
   parentId?: number | null
   authorId: number
-  authorName: string
+  authorName?: string | null
   body: string
   createdAt: string
   deleted: boolean
@@ -195,13 +196,17 @@ function repliesOf(rootId: number) {
   )
 }
 
+function authorName(comment: Comment) {
+  return comment.authorName?.trim() || '未知用户'
+}
+
 function replyTargetName(reply: Comment) {
   const parent = byId(reply.parentId)
-  return parent && parent.id !== rootOf(reply).id ? parent.authorName : ''
+  return parent && parent.id !== rootOf(reply).id ? authorName(parent) : ''
 }
 
 function initial(comment: Comment) {
-  return (comment.authorName || '?').slice(0, 1)
+  return authorName(comment).slice(0, 1)
 }
 
 function bodyOf(comment: Comment) {
@@ -224,7 +229,7 @@ async function refresh() {
 function startReply(target: Comment, root?: Comment) {
   replyAnchor.value = root?.id ?? target.id
   replyParentId.value = target.id
-  replyToName.value = target.authorName
+  replyToName.value = authorName(target)
   replyDraft.value = ''
 }
 

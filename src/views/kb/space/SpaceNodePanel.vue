@@ -75,6 +75,7 @@
       <el-tree
         ref="treeRef"
         class="kb-sidebar-tree py-4px"
+        :indent="12"
         :data="treeItems"
         :filter-node-method="filterNode"
         node-key="id"
@@ -92,7 +93,7 @@
       >
         <template #default="{ data }">
           <div
-            class="kb-tree-node group flex w-full items-center gap-6px px-8px"
+            class="kb-tree-node group flex w-full min-w-0 items-center gap-4px pr-6px"
             tabindex="0"
             @contextmenu.prevent.stop="showContext($event, data)"
             @keydown="handleShortcut($event, data)"
@@ -113,8 +114,11 @@
           </div>
         </template>
       </el-tree>
+      <el-button v-if="canFavoriteNodes" link class="my-8px px-8px" @click="showFavoriteNodes">
+        <Icon icon="ep:star" class="mr-6px" />我的关注
+      </el-button>
       <el-button v-if="canUseRecycle" link class="my-8px px-8px" @click="runTool('recycle')">
-        <Icon icon="ep:delete" class="mr-6px" />最近删除
+        <Icon icon="ep:delete" class="mr-6px" />回收站
       </el-button>
     </div>
     <div
@@ -170,6 +174,7 @@
           target="SPACE"
           :id="space.id"
           follow
+          @favorite-change="(id, selected) => emit('favoriteSpaceChange', id, selected)"
         />
         <el-dropdown v-if="isHome && toolActions.length" trigger="click" @command="runTool">
           <el-button size="small">更多<Icon icon="ep:arrow-down" class="ml-4px" /></el-button>
@@ -196,7 +201,14 @@
         <h2 class="m-0 min-w-0 flex-1 truncate text-20px" :title="selectedFolder.title">{{
           selectedFolder.title
         }}</h2>
-        <PersonalActions v-hasPermi="['kb:document:query']" target="NODE" :id="selectedFolder.id" />
+        <PersonalActions
+          v-hasPermi="['kb:document:query']"
+          target="NODE"
+          :id="selectedFolder.id"
+          :known-favorite="favoritesReady ? favoriteIds.has(selectedFolder.id) : undefined"
+          follow
+          @favorite-change="updateFavoriteNode"
+        />
         <el-button
           v-if="nodeActions(selectedFolder).length"
           size="small"
@@ -245,9 +257,9 @@
           >导出此目录（ZIP）</el-button
         >
       </div>
-      <el-tabs v-if="isHome" v-model="homeTab" @tab-change="loadFavorites">
+      <el-tabs v-if="isHome" v-model="homeTab">
         <el-tab-pane label="全部文档" name="all" />
-        <el-tab-pane v-if="checkPermi(['kb:document:query'])" label="我关注的" name="favorite" />
+        <el-tab-pane v-if="checkPermi(['kb:document:query'])" label="我的关注" name="favorite" />
       </el-tabs>
       <div v-if="isHome" v-loading="homeTab === 'favorite' && favoritesLoading">
         <el-table
@@ -262,6 +274,20 @@
                 <Icon :icon="row.type === 'FOLDER' ? 'ep:folder' : 'ep:document'" class="mr-8px" />
                 <span class="truncate" :title="row.title">{{ row.title }}</span>
               </el-button>
+            </template>
+          </el-table-column>
+          <el-table-column v-if="homeTab === 'favorite'" min-width="150">
+            <template #default="{ row }">{{ favoriteLocation(row) }}</template>
+          </el-table-column>
+          <el-table-column v-if="canFavoriteNodes" width="52" align="center">
+            <template #default="{ row }">
+              <KbNodeFavoriteButton
+                v-if="canFavoriteNodes"
+                :selected="favoriteIds.has(row.id)"
+                :pending="favoritePending.has(row.id)"
+                :disabled="favoritesLoading || favoritePending.has(row.id)"
+                @toggle="toggleFavoriteNode(row.id)"
+              />
             </template>
           </el-table-column>
           <el-table-column width="100" align="right">
@@ -284,6 +310,17 @@
           </el-table-column>
           <el-table-column label="类型" width="95">
             <template #default="{ row }">{{ row.type === 'FOLDER' ? '文件夹' : '文档' }}</template>
+          </el-table-column>
+          <el-table-column v-if="canFavoriteNodes" label="关注" width="64" align="center">
+            <template #default="{ row }">
+              <KbNodeFavoriteButton
+                v-if="canFavoriteNodes"
+                :selected="favoriteIds.has(row.id)"
+                :pending="favoritePending.has(row.id)"
+                :disabled="favoritesLoading || favoritePending.has(row.id)"
+                @toggle="toggleFavoriteNode(row.id)"
+              />
+            </template>
           </el-table-column>
           <el-table-column label="操作" width="180">
             <template #default="{ row }">
@@ -348,6 +385,8 @@
           @collaborate="openAcl"
           @manage="runRowAction"
           @changed="refresh"
+          :favorite-ids="favoritesReady ? favoriteIds : undefined"
+          @favorite-change="updateFavoriteNode"
         />
       </template>
       <!-- 两个子组件只保留各自对话框，入口统一在上方「更多」。 -->
@@ -355,6 +394,7 @@
       <SpaceMetadataSettings
         ref="metadataSettings"
         :space-id="space.id"
+        :organizations="organizations"
         :nodes="items"
         :can-manage="space.canManage"
         @open-document="openDocument"
@@ -387,6 +427,8 @@
     :nodes="items"
     :organizations="organizations"
     @changed="refresh"
+    :favorite-ids="favoritesReady ? favoriteIds : undefined"
+    @favorite-change="updateFavoriteNode"
   />
   <SpaceBatchImport
     ref="batchImport"
@@ -416,10 +458,10 @@
           class="border-0 border-b border-solid border-[var(--el-border-color-lighter)] py-8px"
         >
           <el-button link type="primary" @click="openSpaceSearchResult(item.id)">
-            {{ item.title }}
+            <KbSearchText :text="item.title" :keyword="submittedSpaceKeyword" />
           </el-button>
           <p v-if="item.summary" class="mb-0 mt-4px break-words text-13px">
-            {{ item.summary }}
+            <KbSearchText :text="item.summary" :keyword="submittedSpaceKeyword" />
           </p>
         </li>
       </ul>
@@ -434,11 +476,18 @@
       />
     </div>
   </Dialog>
-  <Dialog v-model="exportOpen" title="导出整库（ZIP）" width="420px">
+  <Dialog v-model="exportOpen" :title="exportTarget ? '导出目录（ZIP）' : '导出整库（ZIP）'" width="520px">
     <p class="mb-10px text-13px text-[var(--el-text-color-secondary)]">
-      将「{{ space.name }}」打包为 ZIP 下载，文件名使用库名。
+      将「{{ exportTarget?.title ?? space.name }}」打包为 ZIP 下载。
     </p>
-    <el-checkbox v-model="exportHistory">包含历史版本</el-checkbox>
+    <el-radio-group v-model="exportFormat" class="mb-8px">
+      <el-radio value="ARCHIVE">可恢复归档</el-radio>
+      <el-radio value="FILES">可直接打开的文件</el-radio>
+    </el-radio-group>
+    <p class="mt-0 text-13px text-[var(--el-text-color-secondary)]">
+      {{ exportFormat === 'ARCHIVE' ? '保留目录、正文、附件和可映射的属性、标签。可通过「导入归档 ZIP」恢复。' : '保留目录和当前版本，附件按文件名导出，在线文档导出为 Markdown。' }}
+    </p>
+    <el-checkbox v-if="exportFormat === 'ARCHIVE'" v-model="exportHistory">包含历史版本</el-checkbox>
     <template #footer>
       <el-button @click="exportOpen = false">取消</el-button>
       <el-button type="primary" :loading="exporting" @click="exportSpace">开始导出</el-button>
@@ -537,14 +586,16 @@
 
 <script setup lang="ts">
 import { useMessage } from '@/hooks/web/useMessage'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, h, nextTick, ref, watch } from 'vue'
+import { ElButton, ElMessage } from 'element-plus'
 import PersonalActions from './PersonalActions.vue'
+import KbNodeFavoriteButton from './KbNodeFavoriteButton.vue'
 import SpaceOperations from './SpaceOperations.vue'
 import { useKbNodeAcl } from './useKbNodeAcl'
 import * as api from '@/api/kb/node'
-import { pagePersonal } from '@/api/kb/workspace'
+import { isFavorite, markPersonal, pagePersonal } from '@/api/kb/workspace'
 import { renameDocument } from '@/api/kb/document'
-import { search, type KbSearchResult } from '@/api/kb/search'
+import { reindex, search, type KbSearchResult } from '@/api/kb/search'
 import type { KbNode, KbTree } from '@/api/kb/node'
 import type { KbAction, KbOrganization, KbSpace } from '@/api/kb/space'
 import SpaceGrantEditor from './SpaceGrantEditor.vue'
@@ -553,6 +604,7 @@ import { useRoute, useRouter } from 'vue-router'
 import type { DropdownInstance } from 'element-plus'
 import { ArrowRight } from '@element-plus/icons-vue'
 import { checkPermi } from '@/utils/permission'
+import KbSearchText from './KbSearchText.vue'
 import SpaceDocumentPanel from './SpaceDocumentPanel.vue'
 import SpaceBatchImport from './SpaceBatchImport.vue'
 import SpaceMetadataSettings from './SpaceMetadataSettings.vue'
@@ -563,7 +615,7 @@ const props = defineProps<{
   organizations: KbOrganization[]
   workspace?: boolean
 }>()
-const emit = defineEmits<{ refreshSpace: [] }>()
+const emit = defineEmits<{ refreshSpace: []; favoriteSpaceChange: [id: number, selected: boolean] }>()
 const message = useMessage()
 const loading = ref(false)
 const treeRef = ref()
@@ -644,10 +696,10 @@ async function loadSpaceSearch(pageNo: number) {
 function openSpaceSearchResult(id: number) {
   spaceSearchOpen.value = false
   if (route.params.nodeId) {
-    void documentPanel.value?.openDocument(id)
+    void documentPanel.value?.openDocument(id, submittedSpaceKeyword.value)
     return
   }
-  openDocument(id)
+  openDocument(id, submittedSpaceKeyword.value)
 }
 
 watch(
@@ -680,6 +732,8 @@ const operations = ref<InstanceType<typeof SpaceOperations>>()
 const metadataSettings = ref<InstanceType<typeof SpaceMetadataSettings>>()
 const exportOpen = ref(false)
 const exportHistory = ref(false)
+const exportFormat = ref<'ARCHIVE' | 'FILES'>('ARCHIVE')
+const exportTarget = ref<KbNode>()
 const exporting = ref(false)
 const editorVisible = ref(false)
 const editor = ref<'create' | 'rename' | 'move' | 'acl' | 'defaultAcl'>('create')
@@ -687,31 +741,90 @@ const selected = ref<KbNode>()
 const openDocId = ref<number>()
 const isHome = computed(() => !openDocId.value && !route.params.folderId && !route.params.nodeId)
 const homeTab = ref('all')
+const canFavoriteNodes = computed(() => checkPermi(['kb:document:query']))
 const favoritesLoading = ref(false)
+const favoritesReady = ref(false)
+const favoritePending = ref(new Set<number>())
+let favoritesRequest = 0
+const favoriteChanges = new Map<number, boolean>()
 const favoriteIds = ref<Set<number>>(new Set())
 const favoriteNodes = computed(() => items.value.filter((node) => favoriteIds.value.has(node.id)))
 
+function updateFavoriteNode(id: number, selected: boolean) {
+  if (favoritesLoading.value) favoriteChanges.set(id, selected)
+  const ids = new Set(favoriteIds.value)
+  if (selected) ids.add(id)
+  else ids.delete(id)
+  favoriteIds.value = ids
+}
+
 async function loadFavorites() {
-  if (homeTab.value !== 'favorite' || favoritesLoading.value) return
+  if (!canFavoriteNodes.value || favoritesLoading.value) return
+  const request = ++favoritesRequest
   favoritesLoading.value = true
+  favoriteChanges.clear()
   const spaceId = props.space.id
   try {
     const ids: number[] = []
     const pageSize = 100
     for (let pageNo = 1; ; pageNo++) {
-      const { list, total } = await pagePersonal({ kind: 'FAVORITE', pageNo, pageSize })
+      const { list, total } = await pagePersonal({ kind: 'FAVORITE', spaceId, pageNo, pageSize })
       ids.push(
         ...list
           .filter((item) => item.spaceId === spaceId && item.type !== 'SPACE')
           .map((item) => item.id)
       )
+      if (request !== favoritesRequest) return
       if (!list.length || pageNo * pageSize >= total) break
     }
-    if (spaceId === props.space.id) favoriteIds.value = new Set(ids)
+    const updated = new Set(ids)
+    for (const [id, selected] of favoriteChanges) {
+      if (selected) updated.add(id)
+      else updated.delete(id)
+    }
+    favoriteIds.value = updated
+    favoritesReady.value = true
+  } catch {
+    // The next visit to the follow list retries and individual actions can still query their own state.
   } finally {
-    favoritesLoading.value = false
+    if (request === favoritesRequest) favoritesLoading.value = false
   }
 }
+
+async function toggleFavoriteNode(id: number) {
+  if (favoritePending.value.has(id) || !canFavoriteNodes.value) return
+  const spaceId = props.space.id
+  favoritePending.value.add(id)
+  try {
+    const current = favoritesReady.value ? favoriteIds.value.has(id) : await isFavorite('NODE', id)
+    if (props.space.id !== spaceId) return
+    await markPersonal('NODE', id, 'FAVORITE', !current)
+    if (props.space.id === spaceId) updateFavoriteNode(id, !current)
+  } finally {
+    if (props.space.id === spaceId) favoritePending.value.delete(id)
+  }
+}
+
+function showFavoriteNodes() {
+  openDocId.value = undefined
+  homeTab.value = 'favorite'
+  return router.push({ path: '/kb/space/' + props.space.id, query: { tab: 'following' } })
+}
+
+watch(() => props.space.id, () => {
+  favoritesRequest++
+  favoritesLoading.value = false
+  favoritesReady.value = false
+  favoritePending.value = new Set()
+  favoriteIds.value = new Set()
+  void loadFavorites()
+}, { immediate: true })
+watch(() => route.query.tab, (tab) => {
+  if (tab === 'following' && canFavoriteNodes.value) homeTab.value = 'favorite'
+}, { immediate: true })
+watch(homeTab, (tab) => {
+  if (tab === 'favorite' && !favoritesReady.value) void loadFavorites()
+})
 
 function goHome() {
   openDocId.value = undefined
@@ -770,6 +883,9 @@ function ancestorPath(id?: number) {
     node = node.parentId == null ? undefined : itemById.value.get(node.parentId)
   }
   return path
+}
+function favoriteLocation(node: KbNode) {
+  return ancestorPath(node.parentId ?? undefined).map((item) => item.title).join(' / ') || '库根目录'
 }
 const expandedKeys = computed(() => ancestorPath(currentNodeId.value).map((node) => node.id))
 const activeDocument = computed(() =>
@@ -1029,8 +1145,36 @@ function openTitle(node?: KbNode, rename = false) {
 }
 
 async function remove(node: KbNode) {
-  await message.confirm('将此内容及其下级内容移入回收站？')
-  await api.recycle(node.id, node.revision)
+  const impact = node.type === 'FOLDER' ? await api.getRecycleImpact(node.id, node.revision) : undefined
+  await message.confirm(
+    impact
+      ? `将文件夹「${node.title}」移入回收站？包含 ${impact.folders - 1} 个子文件夹和 ${impact.documents} 份文档。`
+      : `将「${node.title}」移入回收站？`
+  )
+  await api.recycle(node.id, node.revision, impact ? impact.folders + impact.documents : 1)
+  const canRestore = node.parentId == null
+    ? rootActions.value.includes('UPLOAD')
+    : items.value.some((parent) => parent.id === node.parentId && parent.actions.includes('UPLOAD'))
+  if (canRestore) {
+    const notice = ElMessage.success({
+      duration: 6000,
+      message: h('span', [
+        '已移入回收站 ',
+        h(ElButton, {
+          link: true,
+          type: 'primary',
+          onClick: async () => {
+            notice.close()
+            await api.restoreRecycled(node.id, node.spaceId, node.revision + 1, node.parentId)
+            message.success('已恢复')
+            if (node.spaceId === props.space.id) await refresh()
+          }
+        }, () => '撤销')
+      ])
+    })
+  } else {
+    message.success('已移入回收站')
+  }
   if (currentNodeId.value === node.id) await goHome()
   await refresh()
 }
@@ -1124,18 +1268,18 @@ async function submit() {
   }
 }
 
-function openDocument(id: number) {
+function openDocument(id: number, keyword?: string) {
   if (route.params.nodeId && Number(route.params.nodeId) !== id)
     return router.push('/kb/node/' + id)
   openDocId.value = id
-  void nextTick(() => documentInline.value?.openDocument(id))
+  void nextTick(() => documentInline.value?.openDocument(id, keyword))
 }
 
 watch(() => props.space.id, refresh, { immediate: true })
 watch(
-  () => route.params.nodeId,
-  (value) => {
-    if (value) openDocument(Number(value))
+  [() => route.params.nodeId, () => route.query.match],
+  ([value, keyword]) => {
+    if (value) openDocument(Number(value), typeof keyword === 'string' ? keyword : undefined)
     else openDocId.value = undefined
   },
   { immediate: true }
@@ -1150,6 +1294,7 @@ type ToolCommand =
   | 'attributes'
   | 'review-rules'
   | 'review-workbench'
+  | 'rebuild-search'
   | 'export'
   | 'archive'
   | 'import-folder'
@@ -1160,12 +1305,27 @@ interface ToolAction {
   divided?: boolean
 }
 
-const canUseRecycle = computed(
+const canUseRecycle = computed(() => checkPermi(['kb:operation:recycle', 'kb:node:update']))
+const rebuildingSearch = ref(false)
+const canRebuildSearch = computed(
   () =>
-    props.space.canManage &&
-    props.space.actions.includes('DELETE') &&
-    checkPermi(['kb:operation:recycle'])
+    props.space.canManage && checkPermi(['kb:operation:archive'])
 )
+
+async function rebuildSearch() {
+  if (rebuildingSearch.value || !canRebuildSearch.value) return
+  const { id, name } = props.space
+  await message.confirm('重新索引「' + name + '」中已发布的文档，其他库不受影响。是否继续？')
+  if (rebuildingSearch.value || props.space.id !== id || !canRebuildSearch.value) return
+  rebuildingSearch.value = true
+  try {
+    const count = await reindex(id)
+    message.success(count ? '已提交 ' + count + ' 篇文档，后台将重新索引' : '当前知识库没有已发布文档')
+  } finally {
+    rebuildingSearch.value = false
+  }
+}
+
 const canExport = computed(
   () =>
     props.space.canManage &&
@@ -1187,6 +1347,12 @@ const toolActions = computed<ToolAction[]>(() => {
   if (canExport.value) tools.push({ command: 'export', label: '导出整库（ZIP）' })
 
   const operations: ToolAction[] = []
+  if (canRebuildSearch.value) {
+    operations.push({
+      command: 'rebuild-search',
+      label: rebuildingSearch.value ? '正在重建搜索索引…' : '重建当前库索引'
+    })
+  }
   if (rootActions.value.includes('UPLOAD') && canCreateDocument.value && canCreateFolder.value)
     operations.push({ command: 'import-folder', label: '导入本地文件夹' })
   if (
@@ -1202,18 +1368,26 @@ const toolActions = computed<ToolAction[]>(() => {
 })
 
 function runTool(command: ToolCommand) {
+  if (command === 'rebuild-search') return rebuildSearch()
   if (command === 'number-rules') return openNumberRules()
   if (command === 'attributes') return metadataSettings.value?.openDefinitions()
   if (command === 'review-rules') return metadataSettings.value?.openRules()
   if (command === 'review-workbench') return metadataSettings.value?.openWorkbench()
   if (command === 'export') {
-    exportHistory.value = false
-    exportOpen.value = true
+    openExport()
     return
   }
   if (command === 'import-folder') return batchImport.value?.openFolder()
   if (command === 'archive') return operations.value?.openArchive()
   if (command === 'recycle') return router.push('/kb/recycle/' + props.space.id)
+}
+
+function openExport(folder?: KbNode) {
+  if (exporting.value) return
+  exportTarget.value = folder
+  exportFormat.value = 'ARCHIVE'
+  exportHistory.value = false
+  exportOpen.value = true
 }
 
 async function exportSpace() {
@@ -1223,32 +1397,25 @@ async function exportSpace() {
   }
   exporting.value = true
   try {
-    const blob = await fetchArchiveZip(props.space.id, { history: exportHistory.value })
-    downloadBlob(blob, safeFileName(props.space.name) + '.zip')
+    const format = exportFormat.value
+    const blob = await fetchArchiveZip(props.space.id, {
+      nodeId: exportTarget.value?.id,
+      history: format === 'ARCHIVE' && exportHistory.value,
+      format
+    })
+    const suffix = format === 'ARCHIVE' ? '-知识库归档.zip' : '-文件.zip'
+    downloadBlob(blob, safeFileName(exportTarget.value?.title ?? props.space.name) + suffix)
     exportOpen.value = false
     message.success('已开始下载')
-  } catch {
-    message.error('导出失败，请稍后重试')
+  } catch (error) {
+    message.error(error instanceof Error ? error.message : '导出失败，请稍后重试')
   } finally {
     exporting.value = false
   }
 }
 
-async function exportFolder(node: KbNode) {
-  if (exporting.value) {
-    message.warning('正在导出，请稍候')
-    return
-  }
-  exporting.value = true
-  try {
-    const blob = await fetchArchiveZip(props.space.id, { nodeId: node.id })
-    downloadBlob(blob, safeFileName(node.title, '目录') + '.zip')
-    message.success('已开始下载')
-  } catch {
-    message.error('导出失败，请稍后重试')
-  } finally {
-    exporting.value = false
-  }
+function exportFolder(node: KbNode) {
+  openExport(node)
 }
 
 defineExpose({ openDefaultAcl, openDocument })
@@ -1298,6 +1465,10 @@ defineExpose({ openDefaultAcl, openDocument })
 
 .kb-row-actions .el-button + .el-button {
   margin-left: 0;
+}
+
+.kb-sidebar-tree :deep(.el-tree-node__expand-icon) {
+  padding-inline-end: 2px;
 }
 
 .kb-sidebar-tree :deep(.el-tree-node__content) {

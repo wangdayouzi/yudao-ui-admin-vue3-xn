@@ -1,5 +1,5 @@
 import request from '@/config/axios'
-import type { KbCover } from './space'
+import type { KbCover, KbOrganization } from './space'
 
 export type PersonalKind = 'FAVORITE' | 'RECENT'
 export interface Label {
@@ -27,6 +27,7 @@ export const saveLabel = (spaceId: number, data: Pick<Label, 'name' | 'color'>, 
   request.put({ url: '/kb/label', params: { spaceId, id }, data })
 export const deleteLabel = (spaceId: number, id: number) =>
   request.delete({ url: '/kb/label', params: { spaceId, id } })
+export const listTemplateOrganizations = () => request.get<KbOrganization[]>({ url: '/kb/template/organizations' })
 export const listTemplates = (orgId: number, onlyEnabled = false) =>
   request.get<TemplateItem[]>({ url: '/kb/template', params: { orgId, onlyEnabled } })
 export const getTemplate = (orgId: number, id: number) =>

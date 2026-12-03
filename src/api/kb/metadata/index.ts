@@ -49,6 +49,8 @@ export interface ReviewSummary {
   reminding: boolean
 }
 export interface ReviewRule {
+  reminderUserId?: number | null
+  reminderUserName?: string | null
   id?: number
   folderId: number | null
   intervalMonths: number

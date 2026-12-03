@@ -1,24 +1,82 @@
 <template>
   <section v-if="recyclePage">
-    <el-table :data="recycled">
-      <el-table-column prop="title" label="名称" />
-      <el-table-column label="回收时间">
+    <el-table v-loading="recycleLoading" :data="recycled" empty-text="暂无回收记录">
+      <el-table-column prop="title" label="名称" min-width="160" show-overflow-tooltip />
+      <el-table-column label="类型" width="95">
+        <template #default="{ row }">{{ row.nodeType === 'FOLDER' ? '文件夹' : '文档' }}</template>
+      </el-table-column>
+      <el-table-column label="原目录" min-width="140" show-overflow-tooltip>
+        <template #default="{ row }">{{ originalLocation(row) }}</template>
+      </el-table-column>
+      <el-table-column label="删除人" width="110" show-overflow-tooltip>
+        <template #default="{ row }">{{ row.deletedBy || '未知用户' }}</template>
+      </el-table-column>
+      <el-table-column label="删除时间" min-width="165">
         <template #default="{ row }">{{ kbTime(row.recycledAt) }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="180">
+      <el-table-column label="操作" width="220">
         <template #default="{ row }">
-          <el-button link @click="chooseRestore(row)">恢复</el-button>
-          <el-button link type="danger" @click="purge(row)">永久删除</el-button>
+          <el-button v-if="row.itemCount > 1" link @click="showEntries(row)">批次内容</el-button>
+          <el-button v-if="row.canRestore" type="primary" link @click="chooseRestore(row)"
+            >恢复</el-button
+          >
+          <span v-else class="text-12px text-[var(--el-text-color-secondary)]">联系管理员恢复</span>
+          <el-button
+            v-if="row.canPurge"
+            link
+            type="danger"
+            :disabled="recycleBusy"
+            @click="purge(row)"
+            >永久删除</el-button
+          >
         </template>
       </el-table-column>
     </el-table>
   </section>
 
-  <Dialog v-model="restoreOpen" title="选择恢复位置" width="500px">
-    <el-select v-model="restoreParent" class="!w-full" clearable placeholder="恢复到库根目录">
-      <el-option v-for="node in destinations" :key="node.id" :label="node.title" :value="node.id" />
+  <Dialog v-model="entriesOpen" title="批次内容" width="min(90vw, 620px)" scroll max-height="420px">
+    <el-table v-loading="entriesLoading" :data="entries" empty-text="暂无可查看的下级内容">
+      <el-table-column prop="title" label="名称" show-overflow-tooltip />
+      <el-table-column label="类型" width="100">
+        <template #default="{ row }">{{ row.nodeType === 'FOLDER' ? '文件夹' : '文档' }}</template>
+      </el-table-column>
+    </el-table>
+  </Dialog>
+
+  <Dialog v-model="restoreOpen" title="恢复内容" width="500px">
+    <p v-if="restoreEntry" class="mb-12px break-words">
+      {{ restoreEntry.title }} · 本次删除共 {{ restoreEntry.itemCount }} 项
+    </p>
+    <p v-if="restoreNotice" class="mb-12px text-13px text-[var(--el-text-color-secondary)]">
+      {{ restoreNotice }}
+    </p>
+    <el-select
+      v-if="restoreEntry?.canChooseDestination"
+      v-model="restoreParent"
+      class="!w-full"
+      placeholder="请选择恢复位置"
+      aria-label="恢复位置"
+      filterable
+    >
+      <el-option v-if="rootActions?.includes('UPLOAD')" :value="0" label="知识库根目录" />
+      <el-option
+        v-for="node in destinations"
+        :key="node.id"
+        :label="folderPath(node.id)"
+        :value="node.id"
+      />
     </el-select>
-    <template #footer><el-button type="primary" @click="restore">恢复</el-button></template>
+    <template #footer>
+      <el-button :disabled="recycleBusy" @click="restoreOpen = false">取消</el-button>
+      <el-button
+        type="primary"
+        :loading="recycleBusy"
+        :disabled="restoreParent === undefined"
+        @click="restore"
+      >
+        恢复
+      </el-button>
+    </template>
   </Dialog>
 
   <Dialog v-model="archiveOpen" title="导入归档 ZIP" width="520px">
@@ -48,76 +106,160 @@
 
 <script setup lang="ts">
 import { useMessage } from '@/hooks/web/useMessage'
-import { ref, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import request from '@/config/axios'
-import { computed } from 'vue'
-import type { KbNode } from '@/api/kb/node'
-import type { KbSpace } from '@/api/kb/space'
+import { restoreRecycled, type KbNode } from '@/api/kb/node'
+import type { KbAction, KbSpace } from '@/api/kb/space'
 import { kbTime } from './kbTime'
 
-const props = defineProps<{ space: KbSpace; nodes: KbNode[]; recyclePage?: boolean }>()
+const props = defineProps<{
+  space: KbSpace
+  nodes: KbNode[]
+  rootActions?: KbAction[]
+  recyclePage?: boolean
+}>()
 const emit = defineEmits<{ changed: [] }>()
 const message = useMessage()
 const restoreOpen = ref(false)
+const recycleLoading = ref(false)
+const recycleBusy = ref(false)
 const restoreEntry = ref<Recycled>()
 const restoreParent = ref<number>()
 const archiveParent = ref<number>()
 const destinations = computed(() =>
   props.nodes.filter((node) => node.type === 'FOLDER' && node.actions.includes('UPLOAD'))
-  )
+)
 const archiveOpen = ref(false)
 const busy = ref(false)
 const fileInput = ref<HTMLInputElement>()
 interface Recycled {
   id: number
-  parentId?: number
+  parentId: number | null
+  nodeType: KbNode['type']
+  deletedBy?: string
+  itemCount: number
+  originalParentPurged: boolean
+  canRestore: boolean
+  canPurge: boolean
+  canChooseDestination: boolean
   revision: number
   title: string
   recycledAt: string
 }
+interface BatchEntry {
+  id: number
+  title: string
+  nodeType: KbNode['type']
+}
+const entriesOpen = ref(false)
+const entriesLoading = ref(false)
+const entries = ref<BatchEntry[]>([])
+
+async function showEntries(item: Recycled) {
+  if (entriesLoading.value) return
+  entries.value = []
+  entriesOpen.value = true
+  entriesLoading.value = true
+  try {
+    entries.value = await request.get({
+      url: '/kb/operation/recycle/entries',
+      params: { spaceId: props.space.id, id: item.id, revision: item.revision }
+    })
+  } finally {
+    entriesLoading.value = false
+  }
+}
+
 const recycled = ref<Recycled[]>([])
 
 onMounted(() => {
   if (props.recyclePage) void openRecycle()
 })
 
+const nodeById = computed(() => new Map(props.nodes.map((node) => [node.id, node])))
+const restoreNotice = computed(() => {
+  const item = restoreEntry.value
+  if (!item) return ''
+  if (item.originalParentPurged) return '原目录已永久删除，请选择新的恢复位置。'
+  if (restoreParent.value === undefined) {
+    return item.canChooseDestination
+      ? '原目录不可用或没有写入权限，请选择新的恢复位置。'
+      : '原目录不可用或没有写入权限，请联系知识库管理员恢复。'
+  }
+  return item.canChooseDestination ? '' : `恢复到${originalLocation(item)}`
+})
+
+function folderPath(id: number) {
+  const parts: string[] = []
+  let node = nodeById.value.get(id)
+  while (node) {
+    parts.unshift(node.title)
+    node = node.parentId == null ? undefined : nodeById.value.get(node.parentId)
+  }
+  return parts.join(' / ')
+}
+
+function originalLocation(item: Recycled) {
+  if (item.originalParentPurged) return '原目录已永久删除'
+  if (item.parentId == null) return '知识库根目录'
+  return folderPath(item.parentId) || '原目录不可用'
+}
+
 async function openRecycle() {
-  recycled.value = await request.get({
-    url: '/kb/operation/recycle',
-    params: { spaceId: props.space.id }
-  })
+  recycleLoading.value = true
+  try {
+    recycled.value = await request.get({
+      url: '/kb/operation/recycle',
+      params: { spaceId: props.space.id }
+    })
+  } finally {
+    recycleLoading.value = false
+  }
 }
 
 function chooseRestore(item: Recycled) {
   restoreEntry.value = item
-  restoreParent.value = destinations.value.find((node) => node.id === item.parentId)?.id
+  restoreParent.value = undefined
+  if (!item.originalParentPurged) {
+    if (item.parentId == null && props.rootActions?.includes('UPLOAD')) restoreParent.value = 0
+    else restoreParent.value = destinations.value.find((node) => node.id === item.parentId)?.id
+  }
   restoreOpen.value = true
 }
 
 async function restore() {
   const item = restoreEntry.value
-  if (!item) return
-  await request.post({
-    url: '/kb/operation/recycle/restore',
-    params: { id: item.id },
-    data: {
-      spaceId: props.space.id,
-      targetParentId: restoreParent.value || undefined,
-      revision: item.revision
+  if (!item || restoreParent.value === undefined || recycleBusy.value) return
+  recycleBusy.value = true
+  try {
+    const target = restoreParent.value || null
+    if (item.originalParentPurged || target !== item.parentId) {
+      await message.confirm('恢复到新目录可能改变访问范围。请确认目标目录的权限适合这些内容。')
     }
-  })
-  restoreOpen.value = false
-  await openRecycle()
-  emit('changed')
+    await restoreRecycled(item.id, props.space.id, item.revision, target)
+    restoreOpen.value = false
+    emit('changed')
+    await openRecycle()
+  } finally {
+    recycleBusy.value = false
+  }
 }
 
 async function purge(item: Recycled) {
-  await message.confirm('永久删除该条目和其中的内容？')
-  await request.delete({
-    url: '/kb/operation/recycle',
-    params: { spaceId: props.space.id, id: item.id, revision: item.revision }
-  })
-  await openRecycle()
+  if (recycleBusy.value) return
+  recycleBusy.value = true
+  try {
+    await message.confirm(
+      `永久删除「${item.title}」及本次回收的共 ${item.itemCount} 项内容？操作后无法恢复。`
+    )
+    await request.delete({
+      url: '/kb/operation/recycle',
+      params: { spaceId: props.space.id, id: item.id, revision: item.revision }
+    })
+    await openRecycle()
+  } finally {
+    recycleBusy.value = false
+  }
 }
 
 async function importArchive(event: Event) {

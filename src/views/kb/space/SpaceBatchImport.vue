@@ -1,7 +1,7 @@
 <template>
   <input ref="folderInput" type="file" hidden multiple webkitdirectory @change="pickFolder" />
   <Dialog v-model="visible" title="批量导入" width="820px" :close-on-click-modal="false">
-    <el-form label-width="110px">
+    <el-form label-width="110px" :disabled="running">
       <el-form-item label="本地来源">
         <div class="flex w-full flex-wrap items-center gap-8px">
           <el-button @click="folderInput?.click()">选择文件夹</el-button>
@@ -207,28 +207,39 @@ function sizeStatus(size: number) {
   return size > MAX_SIZE ? '超过 200 MB' : '待导入'
 }
 
-function pickFolder(event: Event) {
+let selectionGeneration = 0
+
+async function pickImportFiles(event: Event, preserveFolders: boolean) {
   const input = event.target as HTMLInputElement
   const picked = Array.from(input.files ?? [])
   input.value = ''
   if (!picked.length) return
+  const selection = ++selectionGeneration
+  const manifests = picked.filter((file) => file.name === 'manifest.json')
+  const archiveManifests = await Promise.all(
+    manifests.map(async (file) => /"format"\s*:\s*"kb-platform-v[12]"/.test(await file.slice(0, 4096).text()))
+  )
+  if (selection !== selectionGeneration) return
+  if (archiveManifests.some(Boolean)) {
+    message.warning('检测到知识库归档清单，请用原 ZIP 从「导入归档 ZIP」恢复')
+    return
+  }
   files.value = picked.map(toImportFile)
   done.value = false
-  keepStructure.value = true
+  keepStructure.value = preserveFolders
   visible.value = true
 }
 
+function pickFolder(event: Event) {
+  return pickImportFiles(event, true)
+}
+
 function pickFiles(event: Event) {
-  const input = event.target as HTMLInputElement
-  const picked = Array.from(input.files ?? [])
-  input.value = ''
-  if (!picked.length) return
-  files.value = picked.map(toImportFile)
-  done.value = false
-  keepStructure.value = false
+  return pickImportFiles(event, false)
 }
 
 function resetImport(parentId?: number | null) {
+  selectionGeneration++
   files.value = []
   done.value = false
   running.value = false
@@ -258,52 +269,61 @@ function close() {
   visible.value = false
 }
 
-/** 目标目录下已有同名文档时跳过，避免重复导入产生多份。 */
-function existingTitles(): Set<string> {
-  const parentId = targetParent.value || null
-  return new Set(
-    props.nodes
-      .filter((node) => node.type === 'DOCUMENT' && (node.parentId ?? null) === parentId)
-      .map((node) => node.title)
-  )
-}
-
 async function startImport() {
   if (!canImport.value) return
   running.value = true
   done.value = false
   cancelRequested.value = false
-  const existing = skipExisting.value ? existingTitles() : new Set<string>()
-  const folderCache = new Map<string, number>()
-  const canPublish = canPublishTo(targetParent.value)
+  const existing = new Map<number | null, Set<string>>()
+  if (skipExisting.value) {
+    for (const node of props.nodes) {
+      if (node.type !== 'DOCUMENT') continue
+      const parent = node.parentId ?? null
+      const titles = existing.get(parent) ?? new Set<string>()
+      titles.add(node.title)
+      existing.set(parent, titles)
+    }
+  }
+  const folderCache = new Map<string, FolderDestination>()
   for (const item of files.value) {
     if (cancelRequested.value) {
       item.status = item.state === 'pending' ? '已停止' : item.status
       continue
     }
     if (item.state !== 'pending') continue
-    const title = item.name
-    if (existing.has(title)) {
-      item.state = 'skip'
-      item.status = '同名已存在'
-      continue
-    }
+    const isMarkdown = /\.(md|markdown)$/i.test(item.name)
+    const title = isMarkdown ? item.name.replace(/\.(md|markdown)$/i, '') || item.name : item.name
     item.state = 'importing'
     item.status = '导入中…'
     try {
-      const parentId = await ensureFolder(item.dir, folderCache)
-      const attachment = await api.stageAttachment(props.spaceId, parentId, item.file)
+      const { parentId, canPublish } = await ensureFolder(item.dir, folderCache)
+      const titles = existing.get(parentId) ?? new Set<string>()
+      if (skipExisting.value && titles.has(title)) {
+        item.state = 'skip'
+        item.status = '同名已存在'
+        continue
+      }
+      let body: string | null = null
+      let attachmentId: string | null = null
+      if (isMarkdown) {
+        if (item.file.size > 4_000_000) throw new Error('Markdown 正文最多 100 万字符')
+        body = await item.file.text()
+        if (body.length > 1_000_000) throw new Error('Markdown 正文最多 100 万字符')
+      } else {
+        attachmentId = (await api.stageAttachment(props.spaceId, parentId, item.file)).id
+      }
       await api.createDocument({
         title,
-        body: null,
-        attachmentId: attachment.id,
+        body,
+        attachmentId,
         publish: canPublish,
         spaceId: props.spaceId,
         parentId,
         requestId: crypto.randomUUID(),
-        type: 'FILE'
+        type: isMarkdown ? 'RICH_TEXT' : 'FILE'
       })
-      existing.add(title)
+      titles.add(title)
+      existing.set(parentId, titles)
       item.state = 'ok'
       item.status = canPublish ? '已导入' : '已存为草稿'
     } catch (error) {
@@ -326,37 +346,43 @@ function canPublishTo(parentId: number) {
   return node ? node.actions.includes('PUBLISH') : false
 }
 
-/** 按相对目录逐级创建（或复用）文件夹，返回叶子目录的节点编号。 */
-async function ensureFolder(dir: string, cache: Map<string, number>): Promise<number | null> {
-  if (!keepStructure.value || !dir || dir === '.') return targetParent.value || null
-  const segments = dir.split('/').filter(Boolean)
-  let parent: number | null = targetParent.value || null
+interface FolderDestination {
+  parentId: number | null
+  canPublish: boolean
+}
+
+async function ensureFolder(dir: string, cache: Map<string, FolderDestination>): Promise<FolderDestination> {
+  let destination: FolderDestination = {
+    parentId: targetParent.value || null,
+    canPublish: canPublishTo(targetParent.value)
+  }
+  if (!keepStructure.value || !dir || dir === '.') return destination
+
   let prefix = ''
-  for (const segment of segments) {
+  for (const segment of dir.split('/').filter(Boolean)) {
     prefix = prefix ? `${prefix}/${segment}` : segment
     const cached = cache.get(prefix)
     if (cached) {
-      parent = cached
+      destination = cached
       continue
     }
     const existing = props.nodes.find(
-      (node) => node.type === 'FOLDER' && (node.parentId ?? null) === parent && node.title === segment
+      (node) => node.type === 'FOLDER' && (node.parentId ?? null) === destination.parentId && node.title === segment
     )
     if (existing) {
-      cache.set(prefix, existing.id)
-      parent = existing.id
-      continue
+      destination = { parentId: existing.id, canPublish: existing.actions.includes('PUBLISH') }
+    } else {
+      const created = await createFolder({
+        spaceId: props.spaceId,
+        parentId: destination.parentId,
+        title: segment,
+        requestId: crypto.randomUUID()
+      })
+      destination = { parentId: created, canPublish: destination.canPublish }
     }
-    const created = await createFolder({
-      spaceId: props.spaceId,
-      parentId: parent,
-      title: segment,
-      requestId: crypto.randomUUID()
-    })
-    cache.set(prefix, created)
-    parent = created
+    cache.set(prefix, destination)
   }
-  return parent
+  return destination
 }
 
 defineExpose({ open, openFolder })

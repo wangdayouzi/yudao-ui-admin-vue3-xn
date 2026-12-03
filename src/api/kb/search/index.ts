@@ -25,14 +25,19 @@ export interface KbSearchQuery {
   label?: string
   attributeCode?: string
   attributeValue?: string
-  reviewStatus?: string
+  reviewStatuses?: string[]
   pageNo: number
   pageSize: number
 }
-export const search = (params: KbSearchQuery) =>
-  request.get<{ list: KbSearchResult[]; total: number }>({ url: '/kb/search/page', params })
+export const search = ({ reviewStatuses, ...params }: KbSearchQuery) =>
+  request.get<{ list: KbSearchResult[]; total: number }>({
+    url: '/kb/search/page',
+    params: { ...params, reviewStatus: reviewStatuses?.join(',') || undefined }
+  })
 export const reindex = (spaceId: number) =>
   request.post<number>({ url: '/kb/search/reindex-space', params: { spaceId } })
+export const rebuild = () =>
+  request.post<number>({ url: '/kb/search/rebuild', timeout: 0 })
 
 export const searchLabels = (spaceId?: number) =>
   request.get<string[]>({ url: '/kb/search/labels', params: { spaceId } })

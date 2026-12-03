@@ -58,22 +58,13 @@
     :title="documentIndex == null ? '添加模板文档' : '编辑模板文档'"
     width="760px"
     destroy-on-close
-    @closed="destroy"
   >
     <el-form label-width="90px">
       <el-form-item label="文档标题"
         ><el-input v-model="document.title" maxlength="255"
       /></el-form-item>
       <el-form-item label="文档正文">
-        <div class="w-full border">
-          <Toolbar :editor="editor" :default-config="toolbar" />
-          <Editor
-            v-model="document.body"
-            class="h-260px"
-            :default-config="config"
-            @on-created="setEditor"
-          />
-        </div>
+        <KbMarkdownEditor v-if="documentOpen" v-model="document.body" :height="360" />
       </el-form-item>
     </el-form>
     <template #footer
@@ -83,10 +74,8 @@
   </Dialog>
 </template>
 <script setup lang="ts">
-import { onBeforeUnmount, reactive, ref, shallowRef } from 'vue'
-import { Editor, Toolbar } from '@wangeditor-next/editor-for-vue'
-import type { IDomEditor, IEditorConfig, IToolbarConfig } from '@wangeditor-next/editor'
-import '@wangeditor-next/editor/dist/css/style.css'
+import { reactive, ref } from 'vue'
+import KbMarkdownEditor from './KbMarkdownEditor.vue'
 import { useMessage } from '@/hooks/web/useMessage'
 import {
   getTemplate,
@@ -103,24 +92,12 @@ const saving = ref(false)
 const orgId = ref<number>()
 const editingId = ref<number>()
 const documentIndex = ref<number>()
-const editor = shallowRef<IDomEditor>()
 const covers = [
   { value: 'BLUE', label: '蓝色' },
   { value: 'GREEN', label: '绿色' },
   { value: 'AMBER', label: '琥珀' },
   { value: 'SLATE', label: '灰色' }
 ] as const
-const toolbar: Partial<IToolbarConfig> = {
-  excludeKeys: [
-    'group-image',
-    'group-video',
-    'uploadImage',
-    'insertImage',
-    'uploadVideo',
-    'insertVideo'
-  ]
-}
-const config: Partial<IEditorConfig> = { placeholder: '输入模板正文' }
 const form = reactive<TemplateInput>({
   name: '',
   description: '',
@@ -165,25 +142,14 @@ function openDocument(index?: number) {
 function saveDocument() {
   const title = document.title.trim()
   const markup = document.body.trim()
-  if (!title || editor.value?.isEmpty() || !markup || markup.length > 100000) {
+  if (!title || !markup || markup.length > 100000) {
     message.warning('请填写标题及正文，正文最多 10 万字符')
-    return
-  }
-  if (/<(?:img|video|audio|iframe|object|embed)\b/i.test(markup)) {
-    message.warning('模板正文暂不支持图片或媒体')
     return
   }
   const item = { title, body: markup }
   if (documentIndex.value == null) form.documents.push(item)
   else form.documents[documentIndex.value] = item
   documentOpen.value = false
-}
-function setEditor(value: IDomEditor) {
-  editor.value = value
-}
-function destroy() {
-  editor.value?.destroy()
-  editor.value = undefined
 }
 async function save() {
   if (!orgId.value || !form.name.trim()) {
@@ -199,6 +165,5 @@ async function save() {
     saving.value = false
   }
 }
-onBeforeUnmount(destroy)
 defineExpose({ open })
 </script>

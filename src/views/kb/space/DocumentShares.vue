@@ -1,6 +1,6 @@
 <template>
   <el-button v-hasPermi="['kb:document:share']" size="small" type="primary" @click="open"
-    ><Icon icon="ep:share" class="mr-4px" />分享</el-button
+    ><Icon icon="ep:share" class="mr-4px" />分享链接</el-button
   >
   <Dialog v-model="visible" title="文档分享" width="700px">
     <el-form label-width="96px">
@@ -41,8 +41,14 @@
         ><el-input v-model="code" type="password" maxlength="32" placeholder="可选，至少四位"
       /></el-form-item>
       <el-button type="primary" :loading="creating" @click="create">生成链接</el-button>
-      <el-input v-if="link" class="mt-12px" :model-value="link" readonly />
+      <div v-if="link" class="mt-12px flex flex-wrap items-center gap-8px">
+        <el-input class="min-w-220px flex-1" :model-value="link" readonly />
+        <el-button type="primary" @click="copyLink(link)">复制链接</el-button>
+      </div>
     </el-form>
+    <p v-if="items.some((item) => !item.revokedAt && !generatedLinks[item.id])" class="mt-12px text-13px text-[var(--el-text-color-secondary)]">
+      历史记录只保存链接摘要。如未留存原链接，请重新生成并复制。
+    </p>
     <el-table :data="items" class="mt-12px">
       <el-table-column label="范围">
         <template #default="{ row }">{{
@@ -52,16 +58,22 @@
       <el-table-column label="有效期">
         <template #default="{ row }">{{ kbTime(row.expiresAt) }}</template>
       </el-table-column>
-      <el-table-column label="操作">
+      <el-table-column label="操作" min-width="150">
         <template #default="{ row }">
           <span v-if="row.revokedAt">已撤销</span>
-          <el-button v-else type="danger" link @click="revoke(row.id)">撤销</el-button>
+          <template v-else>
+            <el-button v-if="generatedLinks[row.id]" type="primary" link @click="copyLink(generatedLinks[row.id])">
+              复制链接
+            </el-button>
+            <el-button type="danger" link @click="revoke(row.id)">撤销</el-button>
+          </template>
         </template>
       </el-table-column>
     </el-table>
   </Dialog>
 </template>
 <script setup lang="ts">
+import { useClipboard } from '@/hooks/web/useClipboard'
 import { useMessage } from '@/hooks/web/useMessage'
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -82,6 +94,13 @@ function removeRecipient(id: number) {
 const code = ref('')
 const days = ref(7)
 const link = ref('')
+const generatedLinks = ref<Record<number, string>>({})
+const { copy } = useClipboard()
+
+async function copyLink(value: string) {
+  if (await copy(value)) message.success('链接已复制')
+  else message.warning('复制失败，请在链接输入框中手动复制')
+}
 const creating = ref(false)
 const items = ref<{ id: number; scope: string; expiresAt: string; revokedAt?: string }[]>([])
 
@@ -107,7 +126,7 @@ async function create() {
     await message.confirm('拥有链接和访问码的人可在有效期内访问。生成公开链接？')
   creating.value = true
   try {
-    const result = await request.post<{ token: string }>({
+    const result = await request.post<{ id: number; token: string }>({
       url: '/kb/share/create',
       params: { id: props.id },
       data: {
@@ -121,6 +140,7 @@ async function create() {
       router.resolve({ path: '/kb-public', hash: '#' + result.token }).href,
       window.location.href
     ).href
+    generatedLinks.value[result.id] = link.value
     code.value = ''
     await refresh()
   } finally {
@@ -130,7 +150,8 @@ async function create() {
 async function revoke(shareId: number) {
   await message.confirm('撤销链接及其预览入口？')
   await request.delete({ url: '/kb/share/revoke', params: { id: props.id, shareId } })
-  link.value = ''
+  if (link.value === generatedLinks.value[shareId]) link.value = ''
+  delete generatedLinks.value[shareId]
   await refresh()
 }
 </script>

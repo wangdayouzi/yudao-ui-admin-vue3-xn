@@ -5,6 +5,30 @@
   </div>
 </template>
 
+<script lang="ts">
+const officeScripts = new Map<string, Promise<void>>()
+
+function loadOfficeScript(url: string) {
+  const cached = officeScripts.get(url)
+  if (cached) return cached
+  const pending = new Promise<void>((resolve, reject) => {
+    const script = document.createElement('script')
+    script.src = url
+    script.onload = () => resolve()
+    script.onerror = () => {
+      script.remove()
+      reject(new Error('Office 预览服务暂不可用'))
+    }
+    document.head.append(script)
+  }).catch((error) => {
+    officeScripts.delete(url)
+    throw error
+  })
+  officeScripts.set(url, pending)
+  return pending
+}
+</script>
+
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { getOfficePreview } from '@/api/kb/document'
@@ -30,13 +54,7 @@ onMounted(async () => {
       : getOfficePreview(props.id!, props.versionNo!))
     const browser = window as Window & { DocsAPI?: OfficeApi }
     if (!browser.DocsAPI && !disposed) {
-      await new Promise<void>((resolve, reject) => {
-        const script = document.createElement('script')
-        script.src = `${docServerUrl.replace(/\/$/, '')}/web-apps/apps/api/documents/api.js`
-        script.onload = () => resolve()
-        script.onerror = () => reject(new Error('Office 预览服务暂不可用'))
-        document.head.append(script)
-      })
+      await loadOfficeScript(docServerUrl.replace(/\/$/, '') + '/web-apps/apps/api/documents/api.js')
     }
     if (!disposed && browser.DocsAPI) editor = new browser.DocsAPI.DocEditor(mountId, config)
   } catch (failure) {

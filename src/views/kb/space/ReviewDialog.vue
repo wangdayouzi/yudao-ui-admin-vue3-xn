@@ -9,7 +9,7 @@
       <div class="mb-12px flex justify-end">
         <el-button link type="primary" @click="openDocument">打开文档详情</el-button>
       </div>
-      <KbRichBody
+      <KbMarkdownBody
         v-if="document.body"
         class="mb-16px max-h-420px overflow-auto rounded border border-solid border-[var(--el-border-color)] p-12px"
         :body="document.body"
@@ -83,7 +83,7 @@ import { computed, ref, watch } from 'vue'
 import { ElDrawer } from 'element-plus'
 import { Dialog } from '@/components/Dialog'
 import { getAttachment, type KbDocument } from '@/api/kb/document'
-import KbRichBody from './KbRichBody.vue'
+import KbMarkdownBody from './KbMarkdownBody.vue'
 import KbOfficeViewer from './KbOfficeViewer.vue'
 import { kbDate } from './kbTime'
 import { createAttachmentPreview } from './kbAttachmentPreview'

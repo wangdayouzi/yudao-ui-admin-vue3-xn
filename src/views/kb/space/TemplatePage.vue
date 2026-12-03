@@ -37,7 +37,8 @@
 import { computed, onMounted, ref } from 'vue'
 import { listTemplates, deleteTemplate, type TemplateItem } from '@/api/kb/workspace'
 import { useMessage } from '@/hooks/web/useMessage'
-import { listCreationOrganizations, type KbOrganization } from '@/api/kb/space'
+import type { KbOrganization } from '@/api/kb/space'
+import { listTemplateOrganizations } from '@/api/kb/workspace'
 import TemplateForm from './TemplateForm.vue'
 
 const message = useMessage()
@@ -81,7 +82,7 @@ async function remove(item: TemplateItem) {
   await reload()
 }
 onMounted(async () => {
-  const options = await listCreationOrganizations()
+  const options = await listTemplateOrganizations()
   orgs.value = options
   orgId.value = options[0]?.id
   await reload()

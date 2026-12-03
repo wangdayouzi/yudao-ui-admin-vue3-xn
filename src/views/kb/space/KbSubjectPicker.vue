@@ -116,7 +116,7 @@ import { Dialog } from '@/components/Dialog'
 import request from '@/config/axios'
 import type { KbOrganization } from '@/api/kb/space'
 
-type Scope = 'CREATE' | 'SPACE' | 'ADMIN' | 'ROOT_ACL' | 'NODE_ACL' | 'SHARE'
+type Scope = 'CREATE' | 'SPACE' | 'ADMIN' | 'ROOT_ACL' | 'NODE_ACL' | 'SHARE' | 'REVIEW'
 interface Option {
   id: number
   name: string

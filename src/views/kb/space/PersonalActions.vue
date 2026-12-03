@@ -20,7 +20,9 @@ const props = defineProps<{
   id: number
   follow?: boolean
   skipRecent?: boolean
+  knownFavorite?: boolean
 }>()
+const emit = defineEmits<{ favoriteChange: [id: number, selected: boolean] }>()
 const favorite = ref(false)
 const ready = ref(false)
 const busy = ref(false)
@@ -32,10 +34,26 @@ watch(
     cleanup(() => (current = false))
     ready.value = false
     if (!props.skipRecent) void markPersonal(target, id, 'RECENT', true).catch(() => undefined)
+    if (props.knownFavorite !== undefined) {
+      favorite.value = props.knownFavorite
+      ready.value = true
+      return
+    }
     const selected = await isFavorite(target, id).catch(() => undefined)
     if (!current || selected === undefined) return
     favorite.value = selected
     ready.value = true
+  },
+  { immediate: true }
+)
+
+watch(
+  () => props.knownFavorite,
+  (selected) => {
+    if (selected !== undefined) {
+      favorite.value = selected
+      ready.value = true
+    }
   },
   { immediate: true }
 )
@@ -47,6 +65,7 @@ async function toggle() {
   try {
     await markPersonal(target, id, 'FAVORITE', selected)
     if (props.target === target && props.id === id) favorite.value = selected
+    emit('favoriteChange', id, selected)
   } finally {
     busy.value = false
   }

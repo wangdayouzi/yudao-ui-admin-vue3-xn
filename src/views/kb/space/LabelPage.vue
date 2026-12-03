@@ -26,7 +26,7 @@
         :space-id="spaceId"
         :label="selectedLabel"
         lock-label-scope
-        @open-document="(_, id) => router.push('/kb/node/' + id)"
+        @open-document="(_, id, keyword) => router.push({ path: '/kb/node/' + id, query: { match: keyword } })"
       />
     </ContentWrap>
     <ContentWrap v-else class="col-span-full !mb-0">

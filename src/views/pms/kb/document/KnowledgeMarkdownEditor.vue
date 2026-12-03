@@ -8,7 +8,13 @@ import 'vditor/dist/index.css'
 import { useUpload } from '@/components/UploadFile/src/useUpload'
 import { isLegacyKnowledgeHtml } from './knowledgeMarkdown'
 
-const props = defineProps<{ modelValue: string }>()
+const props = defineProps<{
+  modelValue: string
+  height?: string | number
+  uploadImage?: (file: File) => Promise<string>
+  privateImages?: boolean
+  fullWidth?: boolean
+}>()
 const emit = defineEmits<{
   'update:modelValue': [value: string]
   ready: []
@@ -25,7 +31,7 @@ let activeUploads = 0
 
 function setContent(value: string) {
   if (!ready || !editor) return
-  const markdown = isLegacyKnowledgeHtml(value) ? editor.html2md(value) : value
+  const markdown = !props.privateImages && isLegacyKnowledgeHtml(value) ? editor.html2md(value) : value
   if (markdown !== editor.getValue()) editor.setValue(markdown || '')
   if (markdown !== value) {
     emit('update:modelValue', markdown)
@@ -39,12 +45,23 @@ onMounted(() => {
   if (!editorElement.value) return
   editor = new Vditor(editorElement.value, {
     cdn: `${import.meta.env.BASE_URL.replace(/\/$/, '')}/vditor`,
-    height: 'max(360px, calc(100vh - 280px))',
+    height: props.height ?? 'max(360px, calc(100vh - 280px))',
     mode: 'wysiwyg',
     lang: 'zh_CN',
     value: props.modelValue,
     cache: { enable: false },
-    toolbar: ['headings', 'bold', 'italic', 'strike', '|', 'list', 'ordered-list', 'check', 'quote', 'code', 'inline-code', '|', 'link', 'upload', 'table', '|', 'undo', 'redo', 'edit-mode', 'fullscreen'],
+    preview: {
+      // Vditor also uses this width to center the editable text and toolbar.
+      ...(props.fullWidth ? { maxWidth: 10000 } : {}),
+      ...(props.privateImages ? { markdown: { sanitize: true } } : {})
+    },
+    ...(props.privateImages ? { image: { isPreview: false } } : {}),
+    toolbar: [
+      'headings', 'bold', 'italic', 'strike', '|', 'list', 'ordered-list', 'check', 'quote',
+      'code', 'inline-code', '|', 'link',
+      ...(!props.privateImages || props.uploadImage ? ['upload'] : []),
+      'table', '|', 'undo', 'redo', 'edit-mode', 'fullscreen'
+    ],
     after: () => {
       if (disposed) return
       ready = true
@@ -54,15 +71,25 @@ onMounted(() => {
     },
     input: (value) => { if (!disposed) emit('update:modelValue', value) },
     upload: {
-      accept: 'image/*',
+      accept: props.privateImages ? 'image/png,image/jpeg,image/gif' : 'image/*',
       max: 10 * 1024 * 1024,
-      handler: (files) => {
+      handler: props.privateImages && !props.uploadImage ? undefined : (files) => {
+        if (props.privateImages && files.some((file) =>
+          !/^image\/(png|jpeg|gif)$/.test(file.type) || file.size > 10 * 1024 * 1024
+        )) return '正文图片仅支持 10 MB 以内的 PNG、JPEG 或 GIF'
         if (files.some((file) => !file.type.startsWith('image/'))) return '只能上传图片'
         return (async (): Promise<null> => {
           activeUploads++
           emit('uploading', true)
           try {
             for (const file of files) {
+              if (props.uploadImage) {
+                const imageUrl = await props.uploadImage(file)
+                if (disposed) return null
+                editor?.insertValue(`![${file.name.replace(/[\[\]\\\r\n]/g, '')}](${imageUrl})`)
+                emit('update:modelValue', editor?.getValue() || '')
+                continue
+              }
               const response = await httpRequest({
                 file: file as any,
                 onProgress: () => {},

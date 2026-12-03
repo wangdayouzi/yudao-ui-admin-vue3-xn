@@ -15,7 +15,7 @@
         <div class="flex flex-wrap items-center justify-between gap-x-12px gap-y-6px">
           <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-10px gap-y-4px">
             <h3 class="m-0 min-w-0 truncate text-20px font-600" :title="document.node.title">
-              {{ document.node.title }}
+                <KbSearchText :text="document.node.title" :keyword="documentSearchKeyword" />
             </h3>
             <div
               class="flex min-w-0 flex-wrap items-center gap-x-8px gap-y-4px text-12px text-[var(--el-text-color-secondary)]"
@@ -73,18 +73,24 @@
               <Icon icon="ep:user" class="mr-4px" />协作
             </el-button>
             <PersonalActions
-              v-if="document.publishedAt"
+              v-if="checkPermi(['kb:document:query'])"
+              :skip-recent="!document.publishedAt"
               :key="document.node.id"
               target="NODE"
               :id="document.node.id"
               follow
+              :known-favorite="favoriteIds?.has(document.node.id)"
+              @favorite-change="(id, selected) => emit('favoriteChange', id, selected)"
             />
             <DocumentShares
-              v-if="document.publishedAt && document.node.actions.includes('SHARE')"
+              v-if="!shareBlockedReason"
               :key="document.node.id"
               :id="document.node.id"
               :organizations="organizations"
             />
+            <el-tooltip v-else :content="shareBlockedReason">
+              <span><el-button size="small" disabled>分享链接</el-button></span>
+            </el-tooltip>
             <el-button
               v-if="
                 document.attachment &&
@@ -127,10 +133,11 @@
       </div>
 
       <div class="kb-document-content">
-        <KbRichBody
-          v-if="document.body"
+        <KbMarkdownBody
+          v-if="document.body && (standalone || detailOpen)"
           class="kb-rich-content"
           :body="document.body"
+          :search-keyword="documentSearchKeyword"
           :node-id="document.node.id"
           :version="document.versionNo"
         />
@@ -201,6 +208,12 @@
       </div>
     </template>
 
+    <div v-if="recoverableDraft" class="mx-auto mb-12px w-full max-w-1500px">
+      <el-alert title="此标签页有一份未提交的编辑内容" type="warning" :closable="false">
+        <el-button link type="primary" @click="restoreLocalDraft">恢复标题和正文</el-button>
+        <el-button link @click="discardLocalDraft">丢弃备份</el-button>
+      </el-alert>
+    </div>
     <el-form label-width="0" class="kb-document-editor-form mx-auto w-full max-w-1500px">
       <div
         class="mb-16px grid grid-cols-[minmax(0,2fr)_minmax(240px,1fr)] gap-16px max-[800px]:grid-cols-1"
@@ -234,22 +247,21 @@
       <div v-if="!editingId" class="mb-16px flex items-center gap-16px">
         <span class="text-13px text-[var(--el-text-color-secondary)]">内容类型</span>
         <el-radio-group v-model="form.type">
-          <el-radio value="RICH_TEXT">在线文档</el-radio>
+          <el-radio value="RICH_TEXT">Markdown 文档</el-radio>
           <el-radio value="FILE">上传文件</el-radio>
         </el-radio-group>
       </div>
 
       <template v-if="form.type === 'RICH_TEXT'">
         <div class="mb-6px text-13px text-[var(--el-text-color-secondary)]">正文内容</div>
-        <div class="w-full border border-solid border-[var(--el-border-color)]">
-          <Toolbar :editor="editor" :default-config="toolbarConfig" />
-          <Editor
-            v-model="form.body"
-            :default-config="editorConfig"
-            class="kb-document-editor-body"
-            @on-created="editor = $event"
-          />
-        </div>
+        <KbMarkdownEditor
+          v-if="editorOpen"
+          v-model="form.body"
+          :node-id="editingId"
+          :version="expectedVersion || undefined"
+          :upload-image="uploadImage"
+          @uploading="uploadingImages = $event"
+        />
       </template>
       <template v-else>
         <input ref="fileInput" type="file" hidden :accept="attachmentAccept" @change="pickFile" />
@@ -296,7 +308,7 @@
           dirty ? '有未保存的修改' : ''
         }}</span>
         <el-button @click="closeEditor">关闭</el-button>
-        <el-button :loading="saving" :disabled="!form.title.trim()" @click="save(false)">{{
+        <el-button :loading="saving" :disabled="uploadingImages || !form.title.trim()" @click="save(false)">{{
           editingPublished ? '保存新版本' : '保存草稿'
         }}</el-button>
         <el-button
@@ -304,7 +316,7 @@
           v-hasPermi="['kb:document:publish']"
           type="primary"
           :loading="saving"
-          :disabled="!form.title.trim()"
+          :disabled="uploadingImages || !form.title.trim()"
           @click="save(true)"
         >
           发布
@@ -313,7 +325,18 @@
     </template>
   </Dialog>
 
-  <Dialog v-model="versionsOpen" title="历史版本" width="min(96vw, 1400px)" @closed="clearVersion">
+  <Dialog
+    v-model="versionsOpen"
+    title="历史版本"
+    width="min(96vw, 1400px)"
+    align-center
+    :scroll="document?.type === 'FILE'"
+    max-height="min(735px, calc(100dvh - 132px))"
+    @closed="clearVersion"
+  >
+    <div v-if="versions.length > 1" class="mb-12px">
+      <el-button @click="comparisonOpen = true">对比版本</el-button>
+    </div>
     <div v-if="document" class="grid gap-16px md:grid-cols-[minmax(260px,1fr)_minmax(0,2fr)]">
       <el-table
         :data="versions"
@@ -353,7 +376,7 @@
           <div class="mb-12px text-12px text-[var(--el-text-color-secondary)]">
             v{{ version.versionNo }} · {{ kbTime(version.editedAt) }}
           </div>
-          <KbRichBody
+          <KbMarkdownBody
             v-if="version.body"
             :body="version.body"
             :node-id="document.node.id"
@@ -382,6 +405,7 @@
               :key="version.versionNo"
               :id="document.node.id"
               :version-no="version.versionNo"
+              style="--kb-preview-height: clamp(240px, calc(100dvh - 285px), 600px)"
             />
             <iframe
               v-else-if="versionPreview"
@@ -397,6 +421,18 @@
       </section>
     </div>
   </Dialog>
+
+  <KbVersionComparison
+    v-if="comparisonOpen && versionsOpen && document"
+    :node-id="document.node.id"
+    :versions="versions"
+    :current-version="document.versionNo"
+    :selected-version="selectedVersionNo"
+    :can-preview="document.node.actions.includes('PREVIEW')"
+    :can-download="document.node.actions.includes('DOWNLOAD')"
+    @close="comparisonOpen = false"
+    @file="showFile"
+  />
 
   <el-dialog
     v-model="previewOpen"
@@ -458,16 +494,13 @@
 <script setup lang="ts">
 import { createAttachmentPreview } from './kbAttachmentPreview'
 import { useMessage } from '@/hooks/web/useMessage'
-import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
 import { resolveComponent } from 'vue'
 import { useRouter } from 'vue-router'
 import request from '@/config/axios'
 import DocumentInteractions from './DocumentInteractions.vue'
 import type { KbOrganization } from '@/api/kb/space'
 import DocumentShares from './DocumentShares.vue'
-import '@wangeditor-next/editor/dist/css/style.css'
-import { Editor, Toolbar } from '@wangeditor-next/editor-for-vue'
-import type { IDomEditor, IEditorConfig, IToolbarConfig } from '@wangeditor-next/editor'
 import * as api from '@/api/kb/document'
 import * as metadataApi from '@/api/kb/metadata'
 import { listLabels } from '@/api/kb/workspace'
@@ -483,16 +516,21 @@ import type {
 import type { KbAction } from '@/api/kb/space'
 import type { KbNode } from '@/api/kb/node'
 import KbOfficeViewer from './KbOfficeViewer.vue'
-import KbRichBody from './KbRichBody.vue'
+import KbVersionComparison from './KbVersionComparison.vue'
+import KbMarkdownBody from './KbMarkdownBody.vue'
+import KbSearchText from './KbSearchText.vue'
 import { checkPermi } from '@/utils/permission'
+import { getTenantId, getVisitTenantId } from '@/utils/auth'
+import { useUserStore } from '@/store/modules/user'
 import PersonalActions from './PersonalActions.vue'
 import DocumentMetadata from './DocumentMetadata.vue'
 import DocumentAttributeFields from './DocumentAttributeFields.vue'
-import { imageDataUrl, loadRichImages, storeRichImages } from './kbRichImages'
+import KbMarkdownEditor from './KbMarkdownEditor.vue'
 import { kbTime } from './kbTime'
 import { downloadBlob, safeFileName } from './kbExport'
 
 const props = defineProps<{
+  favoriteIds?: ReadonlySet<number>
   spaceId: number
   nodes: KbNode[]
   organizations: KbOrganization[]
@@ -501,12 +539,21 @@ const props = defineProps<{
 type DocumentCommand = 'move' | 'rename' | 'recycle'
 const emit = defineEmits<{
   changed: []
+  favoriteChange: [id: number, selected: boolean]
   collaborate: [node: KbNode, canManageDraft: boolean]
   manage: [node: KbNode, command: DocumentCommand]
 }>()
 const message = useMessage()
 const document = ref<KbDocument>()
+const documentSearchKeyword = ref<string>()
 const publishingDraft = ref(false)
+const shareBlockedReason = computed(() => {
+  const item = document.value
+  if (!item?.publishedAt) return '发布文档后才能生成分享链接'
+  if (!checkPermi(['kb:document:share'])) return '当前角色缺少文档分享权限'
+  if (!item.node.actions.includes('SHARE')) return '当前文档未授予分享权限'
+  return ''
+})
 const canPublishDraft = computed(() => {
   const item = document.value
   return Boolean(
@@ -542,6 +589,10 @@ function formatSize(value?: number) {
 }
 const router = useRouter()
 const versionsOpen = ref(false)
+const comparisonOpen = ref(false)
+watch(versionsOpen, (open) => {
+  if (!open) comparisonOpen.value = false
+})
 const metadataPanel = ref<InstanceType<typeof DocumentMetadata>>()
 let documentRequest = 0
 const selectedVersionNo = ref<number>()
@@ -595,7 +646,7 @@ const previewOpen = ref(false)
 const expandedPreview = ref<AttachmentPreview>()
 const officePreview = ref<{ id: number; versionNo: number }>()
 const editorOpen = ref(false)
-const editor = shallowRef<IDomEditor>()
+const uploadingImages = ref(false)
 const editingId = ref<number>()
 const editingPublished = ref(false)
 const expectedVersion = ref(0)
@@ -605,8 +656,6 @@ const requestId = ref('')
 const saving = ref(false)
 const selectedFile = shallowRef<File>()
 const fileInput = ref<HTMLInputElement>()
-const imageSourceIds = new Map<string, string>()
-let editorGeneration = 0
 const form = reactive({
   title: '',
   type: 'RICH_TEXT' as DocumentType,
@@ -620,6 +669,16 @@ const attributeFieldsRef = ref<InstanceType<typeof DocumentAttributeFields>>()
 const labelOptions = ref<string[]>([])
 /** 打开时的属性与标签快照，用于判断是否真的需要写回，避免每次发布都发一次元数据请求。 */
 const metadataOriginal = ref({ labels: [] as string[], values: {} as Record<string, string> })
+interface LocalDraft {
+  title: string
+  body: string
+  baseVersion: number
+}
+
+const userStore = useUserStore()
+const localDraftKey = ref('')
+const recoverableDraft = ref<LocalDraft>()
+const textBaseline = ref('')
 const formKey = ref('')
 const dirty = computed(() => JSON.stringify(snapshot()) !== formKey.value)
 const editorTitle = computed(() => {
@@ -632,74 +691,11 @@ const editorHint = computed(() => {
     ? `基于 v${expectedVersion.value} 保存新版本`
     : `草稿 v${expectedVersion.value}`
 })
-const toolbarConfig: Partial<IToolbarConfig> = {
-  toolbarKeys: [
-    'headerSelect',
-    'bold',
-    'italic',
-    'underline',
-    'through',
-    'bulletedList',
-    'numberedList',
-    'blockquote',
-    'insertLink',
-    'insertTable',
-    'uploadImage',
-    'undo',
-    'redo'
-  ]
-}
-const editorConfig: Partial<IEditorConfig> = {
-  MENU_CONF: {
-    uploadImage: {
-      customUpload: async (
-        file: File,
-        insert: (url: string, alt: string, href: string) => void
-      ) => {
-        const uploaded = await uploadImage(file)
-        if (uploaded) insert(uploaded, file.name, '')
-      }
-    }
-  },
-  customPaste: (target, event) => {
-    const images = Array.from(event.clipboardData?.files ?? [])
-    if (images.length) {
-      event.preventDefault()
-      void insertPastedImages(target, images)
-      return false
-    }
-    return true
-  }
-}
-
 async function uploadImage(file: File) {
-  if (!/^image\/(png|jpeg|gif)$/.test(file.type) || file.size > 10 * 1024 * 1024) {
-    message.warning('正文图片仅支持 10 MB 以内的 PNG、JPEG 或 GIF')
-    return
-  }
-  const generation = editorGeneration
   const attachment = await api.stageAttachment(props.spaceId, parentId.value, file)
-  const inline = await imageDataUrl(file)
-  if (generation !== editorGeneration) return
-  imageSourceIds.set(inline, attachment.id)
-  return inline
+  return attachment.id
 }
 
-async function insertPastedImages(target: IDomEditor, images: File[]) {
-  for (const file of images) {
-    const inline = await uploadImage(file)
-    if (inline) {
-      const image = {
-        type: 'image',
-        src: inline,
-        alt: file.name,
-        href: '',
-        children: [{ text: '' }]
-      }
-      target.insertNode(image)
-    }
-  }
-}
 const numberOpen = ref(false)
 const numberRules = ref<KbNumberRule[]>([])
 const numberForm = reactive({ scope: 0, prefix: '', width: 4, nextNumber: 1 })
@@ -728,7 +724,7 @@ async function publishDraft() {
   }
 }
 
-async function openDocument(id: number) {
+async function openDocument(id: number, keyword?: string) {
   if (document.value?.node.id !== id) {
     versionsOpen.value = false
     clearVersion()
@@ -736,6 +732,7 @@ async function openDocument(id: number) {
   const requestId = ++documentRequest
   const selected = await api.getDocument(id)
   if (requestId !== documentRequest) return
+  documentSearchKeyword.value = keyword?.slice(0, 160)
   document.value = selected
   if (selected.publishedAt) {
     void request
@@ -759,25 +756,89 @@ async function loadEditorOptions() {
   labelOptions.value = labels
 }
 
-/** wangEditor 空内容会写成 `<p><br></p>`，这里把「只有标签没有文字」的正文归一成空串，避免误判为已修改。 */
-function normalizeBody(body: string) {
-  const text = body
-    .replace(/<[^>]*>/g, '')
-    .replace(/&nbsp;/g, ' ')
-    .trim()
-  return text ? body : ''
-}
-
 function snapshot() {
   return {
     title: form.title,
     type: form.type,
-    body: normalizeBody(form.body),
+    body: form.body,
     labels: form.labels,
     attachmentId: form.attachment?.id ?? null,
     values: attributeValues.value
   }
 }
+
+function startLocalDraft() {
+  localDraftKey.value = ''
+  recoverableDraft.value = undefined
+  textBaseline.value = JSON.stringify([form.title, form.body])
+  const userId = userStore.getUser.id
+  if (!userId || form.type !== 'RICH_TEXT') return
+  const target = editingId.value ? `document:${editingId.value}` : `new:${parentId.value ?? 0}`
+  const key = `kb:draft:${getTenantId()}:${getVisitTenantId()}:${userId}:${props.spaceId}:${target}`
+  localDraftKey.value = key
+  try {
+    const raw = sessionStorage.getItem(key)
+    if (!raw) return
+    const draft: LocalDraft = JSON.parse(raw)
+    if (
+      typeof draft.title === 'string' &&
+      typeof draft.body === 'string' &&
+      Number.isSafeInteger(draft.baseVersion)
+    ) {
+      recoverableDraft.value = draft
+    }
+  } catch {
+    // The editor remains usable when browser storage is unavailable.
+  }
+}
+
+function discardLocalDraft() {
+  recoverableDraft.value = undefined
+  if (!localDraftKey.value) return
+  try {
+    sessionStorage.removeItem(localDraftKey.value)
+  } catch {
+    // Browser storage is optional.
+  }
+}
+
+async function restoreLocalDraft() {
+  const draft = recoverableDraft.value
+  if (!draft) return
+  const stale = draft.baseVersion !== expectedVersion.value
+  if (stale || dirty.value) {
+    try {
+      await message.confirm(
+        stale
+          ? '服务器版本已更新。恢复会替换当前编辑器里的标题和正文，请核对后再保存。'
+          : '恢复会替换当前编辑器里的标题和正文，是否继续？'
+      )
+    } catch {
+      return
+    }
+  }
+  if (!editorOpen.value || recoverableDraft.value !== draft) return
+  recoverableDraft.value = undefined
+  form.title = draft.title
+  form.body = draft.body
+}
+
+watch(
+  () => [form.title, form.body] as const,
+  ([title, body]) => {
+    if (!editorOpen.value || !localDraftKey.value || recoverableDraft.value) return
+    if (JSON.stringify([title, body]) === textBaseline.value) {
+      discardLocalDraft()
+      return
+    }
+    try {
+      const draft: LocalDraft = { title, body, baseVersion: expectedVersion.value }
+      sessionStorage.setItem(localDraftKey.value, JSON.stringify(draft))
+    } catch {
+      // Saving to the server remains available.
+    }
+  }
+)
 
 function resetMetadataState() {
   attributeValues.value = {}
@@ -790,8 +851,7 @@ function openCreate(
   actions: KbAction[],
   type: KbDocument['type'] = 'RICH_TEXT'
 ) {
-  editorGeneration++
-  imageSourceIds.clear()
+  uploadingImages.value = false
   editingId.value = undefined
   editingPublished.value = false
   parentId.value = target
@@ -801,17 +861,16 @@ function openCreate(
   selectedFile.value = undefined
   Object.assign(form, { title: '', type, body: '', attachment: null })
   resetMetadataState()
-  formKey.value = ''
+  formKey.value = JSON.stringify(snapshot())
+  startLocalDraft()
   void loadEditorOptions()
   editorOpen.value = true
-  void nextTick(() => (formKey.value = JSON.stringify(snapshot())))
 }
 
 async function openEdit() {
   const item = document.value
   if (!item) return
-  editorGeneration++
-  imageSourceIds.clear()
+  uploadingImages.value = false
   editingId.value = item.node.id
   editingPublished.value = Boolean(item.publishedAt)
   parentId.value = item.node.parentId
@@ -824,9 +883,7 @@ async function openEdit() {
   Object.assign(form, {
     title: item.node.title,
     type: item.type,
-    body: item.body
-      ? await loadRichImages(item.body, item.node.id, item.versionNo, imageSourceIds)
-      : '',
+    body: item.body ?? '',
     labels: metadata ? [...metadata.labels] : [],
     attachment: item.attachment
   })
@@ -836,9 +893,9 @@ async function openEdit() {
     values: { ...attributeValues.value }
   }
   labelOptions.value = Array.from(new Set([...labelOptions.value, ...form.labels]))
-  editorOpen.value = true
-  await nextTick()
   formKey.value = JSON.stringify(snapshot())
+  startLocalDraft()
+  editorOpen.value = true
 }
 
 const attachmentAccept = '.pdf,.png,.jpg,.jpeg,.gif,.txt,.csv,.doc,.docx,.xls,.xlsx,.ppt,.pptx'
@@ -891,7 +948,7 @@ async function persistMetadata(id: number) {
 }
 
 async function save(publish: boolean) {
-  if (saving.value || !form.title.trim()) return
+  if (saving.value || uploadingImages.value || !form.title.trim()) return
   saving.value = true
   try {
     if (publish && canPublish.value) {
@@ -911,7 +968,7 @@ async function save(publish: boolean) {
     }
     const data = {
       title: form.title.trim(),
-      body: form.type === 'RICH_TEXT' ? storeRichImages(form.body, imageSourceIds) : null,
+      body: form.type === 'RICH_TEXT' ? form.body : null,
       attachmentId: form.type === 'FILE' ? (form.attachment?.id ?? null) : null,
       publish
     }
@@ -927,6 +984,7 @@ async function save(publish: boolean) {
       })
     }
     await persistMetadata(editingId.value)
+    discardLocalDraft()
     formKey.value = JSON.stringify(snapshot())
     editorOpen.value = false
     message.success(publish ? '已发布' : '已保存')
@@ -942,11 +1000,17 @@ function missingAttribute(): string | undefined {
   return attributeFieldsRef.value?.missingRequired?.()
 }
 
+function closeEditorMessage() {
+  return form.type === 'RICH_TEXT'
+    ? '有未提交的修改。关闭后可在当前标签页尝试恢复标题和正文，确认关闭吗？'
+    : '有未保存的修改，确认关闭吗？'
+}
+
 async function closeEditor() {
   if (saving.value) return
   if (dirty.value) {
     try {
-      await message.confirm('有未保存的修改，确认关闭吗？')
+      await message.confirm(closeEditorMessage())
     } catch {
       return
     }
@@ -961,7 +1025,7 @@ async function beforeCloseEditor(done: () => void) {
     return
   }
   try {
-    await message.confirm('有未保存的修改，确认关闭吗？')
+    await message.confirm(closeEditorMessage())
   } catch {
     return
   }
@@ -1080,9 +1144,7 @@ async function saveNumber() {
 
 watch(editorOpen, (open) => {
   if (!open) {
-    editorGeneration++
-    editor.value?.destroy()
-    editor.value = undefined
+    uploadingImages.value = false
   }
 })
 onBeforeUnmount(() => {
@@ -1147,12 +1209,6 @@ defineExpose({ openCreate, openDocument, openNumberRules, editDocument })
 
   display: block;
   height: var(--kb-preview-height);
-}
-
-.kb-document-editor-body {
-  height: calc(100vh - 430px);
-  min-height: 320px;
-  overflow-y: auto;
 }
 
 .kb-document-editor-form :deep(.el-form-item__content) {

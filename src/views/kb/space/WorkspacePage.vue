@@ -1,6 +1,6 @@
 <template>
   <ContentWrap>
-    <SpaceSearch v-if="kind === 'search'" :spaces="spaces" @open-document="(_, id) => open(id)" />
+    <SpaceSearch v-if="kind === 'search'" :spaces="spaces" @open-document="(_, id, keyword) => open(id, keyword)" />
     <template v-else>
       <el-form v-if="kind === 'review'" inline @submit.prevent="reload">
         <el-form-item label="知识库">
@@ -17,13 +17,28 @@
           <el-input v-model="reviewKeyword" clearable placeholder="名称或编号" />
         </el-form-item>
         <el-form-item label="待审状态">
-          <el-select v-model="reviewStage" class="!w-160px">
-            <el-option label="全部状态" value="ALL" />
+          <el-select
+            v-model="reviewStage"
+            multiple
+            collapse-tags
+            collapse-tags-tooltip
+            clearable
+            placeholder="全部状态"
+            class="!w-190px"
+          >
             <el-option v-for="(stage, value) in reviewStages" :key="value" :label="stage.label" :value="value" />
           </el-select>
         </el-form-item>
         <el-form-item label="最近结论">
-          <el-select v-model="reviewStatus" clearable placeholder="全部状态" class="!w-150px">
+          <el-select
+            v-model="reviewStatus"
+            multiple
+            collapse-tags
+            collapse-tags-tooltip
+            clearable
+            placeholder="全部状态"
+            class="!w-190px"
+          >
             <el-option label="未审阅" value="UNREVIEWED" />
             <el-option v-for="(label, value) in reviewLabels" :key="value" :label="label" :value="value" />
           </el-select>
@@ -173,7 +188,7 @@ function showRow(row: PersonalItem | ReviewSummary) {
 }
 const reviews = ref<ReviewSummary[]>([])
 const reviewKeyword = ref('')
-const reviewStatus = ref<ReviewResult | 'UNREVIEWED'>()
+const reviewStatus = ref<(ReviewResult | 'UNREVIEWED')[]>([])
 const reviewStages = {
   OVERDUE: { label: '逾期待审', type: 'danger' },
   UPCOMING: { label: '临期待审', type: 'warning' },
@@ -182,7 +197,7 @@ const reviewStages = {
   CLOSED: { label: '已替代或作废', type: 'info' }
 } as const
 type ReviewStage = keyof typeof reviewStages
-const reviewStage = ref<ReviewStage | 'ALL'>('ALL')
+const reviewStage = ref<ReviewStage[]>([])
 
 function stageOf(row: ReviewSummary): ReviewStage {
   if (row.status === 'REPLACED' || row.status === 'ABOLISHED') return 'CLOSED'
@@ -195,8 +210,8 @@ function stageOf(row: ReviewSummary): ReviewStage {
 const filteredReviews = computed(() => {
   const keyword = reviewKeyword.value.trim().toLowerCase()
   return reviews.value.filter((row) =>
-    (reviewStage.value === 'ALL' || stageOf(row) === reviewStage.value) &&
-    (!reviewStatus.value || (row.status || 'UNREVIEWED') === reviewStatus.value) &&
+    (!reviewStage.value.length || reviewStage.value.includes(stageOf(row))) &&
+    (!reviewStatus.value.length || reviewStatus.value.includes(row.status || 'UNREVIEWED')) &&
     (!keyword || row.title.toLowerCase().includes(keyword) || row.number?.toLowerCase().includes(keyword))
   )
 })
@@ -234,8 +249,8 @@ function openNext() {
   if (nextReview.value) return openReview(nextReview.value.nodeId)
 }
 
-function open(id: number) {
-  return router.push('/kb/node/' + id)
+function open(id: number, keyword?: string) {
+  return router.push({ path: '/kb/node/' + id, query: { match: keyword } })
 }
 function changeReviewSpace() {
   pageNo.value = 1

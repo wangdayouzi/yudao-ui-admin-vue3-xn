@@ -9,21 +9,32 @@ import request from '@/config/axios'
 export interface ArchiveExportOptions {
   nodeId?: number
   history?: boolean
+  format?: 'ARCHIVE' | 'FILES'
 }
 
-export function fetchArchiveZip(spaceId: number, options: ArchiveExportOptions = {}) {
+export async function fetchArchiveZip(spaceId: number, options: ArchiveExportOptions = {}) {
   const params: Record<string, unknown> = {
     spaceId,
-    history: options.history ?? false
+    history: options.history ?? false,
+    format: options.format ?? 'ARCHIVE'
   }
   // nodeId 为空时不要传，避免后端把根目录当成某个节点。
   if (options.nodeId != null) params.nodeId = options.nodeId
-  return request.download<Blob>({
+  const blob = await request.download<Blob>({
     url: '/kb/operation/archive',
     params,
     // 归档上限 95 MB，慢网络下默认 150s 不够，单独放宽到 10 分钟。
     timeout: 600_000
   })
+  const signature = new Uint8Array(await blob.slice(0, 2).arrayBuffer())
+  if (signature[0] !== 0x50 || signature[1] !== 0x4b) {
+    if (blob.type.includes('json')) {
+      const error = await blob.text().then((body) => JSON.parse(body)).catch(() => undefined)
+      if (error?.msg) throw new Error(error.msg)
+    }
+    throw new Error('服务器未返回有效的 ZIP 文件')
+  }
+  return blob
 }
 
 /** 去掉文件名里的非法字符并限制长度，尽量保留扩展名，避免浏览器改名或下载失败。 */

@@ -1,8 +1,8 @@
 <template>
   <ContentWrap>
     <div class="mb-4">
-      <el-radio-group v-model="view" aria-label="申请范围" @change="handleQuery">
-        <el-radio-button value="own">我的申请</el-radio-button>
+      <el-radio-group v-model="view" aria-label="申请范围" @change="changeView">
+        <el-radio-button v-if="canApply" value="own">我的申请</el-radio-button>
         <el-radio-button v-if="canIssue" value="all">全部申请</el-radio-button>
       </el-radio-group>
     </div>
@@ -20,7 +20,7 @@
       <el-form-item label="状态">
         <el-select v-model="queryParams.status" class="!w-32" @change="handleQuery">
           <el-option label="全部" value="ALL" />
-          <el-option label="草稿" value="DRAFT" />
+          <el-option v-if="view === 'own'" label="草稿" value="DRAFT" />
           <el-option label="待确认" value="PENDING" />
           <el-option label="已确认" value="ISSUED" />
           <el-option label="作废或替换" value="VOIDED" />
@@ -37,7 +37,7 @@
 
   <ContentWrap>
     <div class="mb-3 flex flex-wrap items-center gap-3">
-      <el-button type="primary" @click="open()">
+      <el-button v-if="canApply" type="primary" @click="open()">
         <Icon icon="ep:plus" class="mr-4px" />新建申请
       </el-button>
       <el-button v-if="canIssue" @click="exportVisible = true">
@@ -106,7 +106,7 @@
       </el-table-column>
       <el-table-column label="操作" :width="canIssue ? 310 : 255" fixed="right">
         <template #default="{ row }">
-          <template v-if="!row.voided_at">
+          <template v-if="!row.voided_at && !loading">
             <el-button
               v-if="canIssue && row.submitted_at && !row.form_no"
               link
@@ -124,7 +124,7 @@
             >
               查看号码
             </el-button>
-            <template v-if="view === 'own'">
+            <template v-if="view === 'all' ? canIssue : canApply">
               <el-button
                 link
                 type="primary"
@@ -139,6 +139,8 @@
                 @click="openApplicationPdf(row, true)"
                 >打印</el-button
               >
+            </template>
+            <template v-if="view === 'own' && canApply">
               <el-button
                 v-if="!row.submitted_at"
                 link
@@ -158,7 +160,7 @@
               >作废</el-button
             >
           </template>
-          <el-button v-else-if="view === 'own'" link type="primary" @click="open(row)"
+          <el-button v-else-if="!loading && view === 'own' && canApply" link type="primary" @click="open(row)"
             >用此记录重开</el-button
           >
         </template>
@@ -499,6 +501,7 @@ function participantDisplay(row: Application) {
   return names.length ? names.join('、') : row.accounts || '—'
 }
 const canIssue = computed(() => checkPermi(['form:secure-disk:issue']))
+const canApply = computed(() => checkPermi(['form:secure-disk:apply']))
 const view = ref<'own' | 'all'>(canIssue.value ? 'all' : 'own')
 const exportVisible = ref(false)
 const exportRange = ref<[string, string] | null>(null)
@@ -576,6 +579,12 @@ function handleQuery() {
   queryParams.pageNo = 1
   return load()
 }
+function changeView() {
+  if (view.value === 'all' && queryParams.status === 'DRAFT') {
+    queryParams.status = 'ALL'
+  }
+  return handleQuery()
+}
 function resetQuery() {
   queryParams.keyword = ''
   queryParams.status = 'ALL'
@@ -623,8 +632,8 @@ function matchingRulesWithIds(ids: number[]) {
     .filter((rule) => rule.id && ids.includes(rule.id))
     .map((rule) => rule.id!)
 }
-async function printPdf(id: number, preview?: Window | null) {
-  if (!(await openPrintPreview(id, preview))) {
+async function printPdf(id: number, issuedView: boolean, preview?: Window | null) {
+  if (!(await openPrintPreview(id, issuedView, preview))) {
     message.warning('浏览器已拦截弹窗，可先下载 PDF 再打印')
   }
 }
@@ -671,8 +680,11 @@ async function confirmSelected() {
     })
     row.form_no = result.formNo
     confirmVisible.value = false
-    await showNumber(result.formNo)
-    await load()
+    try {
+      await showNumber(result.formNo)
+    } finally {
+      await load()
+    }
   } finally {
     actionBusy.value = false
   }
@@ -692,6 +704,7 @@ async function submitDraft(row: Application) {
 
 async function openApplicationPdf(row: Application, print: boolean) {
   if (actionBusy.value) return
+  const issuedView = view.value === 'all'
   const preview = print ? window.open('', '_blank') : null
   if (print && !preview) {
     message.warning('浏览器已拦截弹窗，可先下载 PDF 再打印')
@@ -700,13 +713,13 @@ async function openApplicationPdf(row: Application, print: boolean) {
   actionBusy.value = true
   try {
     if (!row.has_pdf) {
-      await diskApi.generatePdf(row.id)
+      await diskApi.generatePdf(row.id, issuedView)
       row.has_pdf = true
     }
     if (print) {
-      await printPdf(row.id, preview)
+      await printPdf(row.id, issuedView, preview)
     } else {
-      await downloadPdf(row.id, row.form_no)
+      await downloadPdf(row.id, issuedView, row.form_no)
     }
   } catch (error) {
     preview?.close()

@@ -57,7 +57,7 @@ export interface ConfirmationPreview {
 
 export interface ApplicationQuery {
   keyword: string
-  status: 'ALL' | 'PENDING' | 'ISSUED' | 'VOIDED'
+  status: 'ALL' | 'DRAFT' | 'PENDING' | 'ISSUED' | 'VOIDED'
   pageNo: number
   pageSize: number
 }
@@ -75,7 +75,8 @@ export const diskApi = {
   confirm: (data: { id: number; year: number; expectedSequence: number; sequence: number }) =>
     request.post<{ id: number; formNo: string }>({ url: base + '/confirm', data }),
   submitDraft: (id: number) => request.post({ url: base + '/submit-draft', params: { id } }),
-  generatePdf: (id: number) => request.post({ url: base + '/generate-pdf', params: { id } }),
+  generatePdf: (id: number, issuedView: boolean) =>
+    request.post({ url: base + '/generate-pdf', params: { id, issuedView } }),
   void: (id: number, reason: string, issuer = false) =>
     request.post({ url: base + (issuer ? '/void-issued' : '/void-own'), data: { id, reason } }),
   exportIssues: (startDate: string, endDate: string) =>
@@ -94,5 +95,6 @@ export const diskApi = {
       url: base + (issue ? '/issued' : '/mine'),
       params
     }),
-  pdf: (id: number) => request.download({ url: base + '/pdf', params: { id } })
+  pdf: (id: number, issuedView: boolean) =>
+    request.download({ url: base + '/pdf', params: { id, issuedView } })
 }
