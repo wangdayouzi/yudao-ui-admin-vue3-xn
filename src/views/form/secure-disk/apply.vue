@@ -220,6 +220,9 @@
           </el-select>
         </el-form-item>
       </div>
+      <el-form-item v-if="isOther" label="其他仪器名称" prop="otherInstrument">
+        <el-input v-model.trim="otherInstrument" maxlength="121" placeholder="填写表单上要显示的仪器名称" />
+      </el-form-item>
       <el-form-item label="项目号" prop="project" :required="requiresProject">
         <template #label>
           <FieldHelp
@@ -233,11 +236,11 @@
           :placeholder="requiresProject ? '例如 SH26BAS0001' : '非项目目录可留空'"
         />
       </el-form-item>
-      <el-form-item label="申请目录" prop="ruleIds">
+      <el-form-item :label="isOther ? '目录范围' : '申请目录'" prop="ruleIds">
         <template #label>
           <FieldHelp
-            label="申请目录"
-            text="一张表最多选择两个权限相同的目录。缺少目录时请联系管理员维护。"
+            :label="isOther ? '目录范围' : '申请目录'"
+            :text="isOther ? '请选择管理员配置的目录范围，权限会按该规则带出。' : '一张表最多选择两个权限相同的目录。缺少目录时请联系管理员维护。'"
           />
         </template>
         <el-select
@@ -246,8 +249,8 @@
           filterable
           class="w-full"
           :disabled="!instrument"
-          :placeholder="instrument ? '选择目录，最多两项' : '先选择仪器或用途'"
-          :multiple-limit="2"
+          :placeholder="instrument ? (isOther ? '选择一条目录规则' : '选择目录，最多两项') : '先选择仪器或用途'"
+          :multiple-limit="isOther ? 1 : 2"
         >
           <el-option
             v-for="item in matchingRules"
@@ -256,6 +259,9 @@
             :label="resolvePath(item.path)"
           />
         </el-select>
+      </el-form-item>
+      <el-form-item v-if="isOther" label="实际目录" prop="otherPath">
+        <el-input v-model.trim="otherPath" maxlength="512" :placeholder="selected[0] ? resolvePath(selected[0].path) : '填写完整 UNC 路径'" />
       </el-form-item>
       <el-form-item label="预约人" prop="participantIds">
         <el-select
@@ -292,7 +298,7 @@
       <div class="mb-2 font-medium">表单预览</div>
       <ul class="m-0 list-none space-y-1 p-0 text-sm text-[var(--el-text-color-regular)]">
         <li v-for="item in selected" :key="item.id" class="break-all">{{
-          resolvePath(item.path)
+          isOther ? (otherPath || '待填写实际目录') : resolvePath(item.path)
         }}</li>
       </ul>
       <el-alert
@@ -433,9 +439,13 @@ const form = reactive({
   participantIds: [] as number[],
   category: '',
   instrument: '',
+  otherInstrument: '',
+  otherPath: '',
   ruleIds: [] as number[]
 })
-const { project, category, instrument, ruleIds, participantIds } = toRefs(form)
+const { project, category, instrument, ruleIds, participantIds, otherInstrument, otherPath } = toRefs(form)
+const isOther = computed(() => instrument.value.toLowerCase() === 'other')
+const otherPrefix = 'Other: '
 const formRef = ref<FormInstance>()
 const formRules: FormRules<typeof form> = {
   participantIds: [{ type: 'array', required: true, message: '请选择预约人', trigger: 'change' }],
@@ -455,6 +465,8 @@ const formRules: FormRules<typeof form> = {
   ],
   category: [{ required: true, message: '请选择共享分类', trigger: 'change' }],
   instrument: [{ required: true, message: '请选择仪器或用途', trigger: 'change' }],
+  otherInstrument: [{ required: true, message: '请填写其他仪器名称', trigger: 'blur' }],
+  otherPath: [{ required: true, message: '请填写实际目录', trigger: 'blur' }],
   ruleIds: [{ type: 'array', required: true, message: '请选择申请目录', trigger: 'change' }]
 }
 const identity = ref<Person>()
@@ -519,11 +531,11 @@ const actionBusy = ref(false)
 const exporting = ref(false)
 
 const categories = computed(() => [...new Set(rules.value.map((rule) => rule.category))])
-const instruments = computed(() => [
-  ...new Set(
+const instruments = computed(() =>
+  [...new Set(
     rules.value.filter((rule) => rule.category === category.value).map((rule) => rule.instrument)
-  )
-])
+  )].sort((a, b) => Number(a.toLowerCase() === 'other') - Number(b.toLowerCase() === 'other'))
+)
 const matchingRules = computed(() =>
   rules.value.filter(
     (rule) => rule.category === category.value && rule.instrument === instrument.value
@@ -554,6 +566,8 @@ const resolvePath = (path: string) =>
 watch(requiresProject, () => formRef.value?.clearValidate('project'))
 
 function changeInstrument() {
+  otherInstrument.value = ''
+  otherPath.value = ''
   ruleIds.value = matchingRules.value.length === 1 ? [matchingRules.value[0].id!] : []
 }
 function changeCategory() {
@@ -604,7 +618,13 @@ async function open(row?: Application) {
   changeId.value = row && !row.voided_at ? row.id : undefined
   project.value = row?.project === 'NA' ? '' : (row?.project ?? '')
   category.value = row?.category ?? ''
-  instrument.value = row?.instrument ?? ''
+  const savedInstrument = row?.instrument ?? ''
+  const customInstrument = savedInstrument.startsWith(otherPrefix)
+  instrument.value = customInstrument
+    ? (rules.value.find((rule) => rule.category === category.value && rule.instrument.toLowerCase() === 'other')?.instrument ?? 'Other')
+    : savedInstrument
+  otherInstrument.value = customInstrument ? savedInstrument.slice(otherPrefix.length) : ''
+  otherPath.value = customInstrument ? (row?.path ?? '') : ''
   const previousRuleIds: number[] = JSON.parse(row?.rule_ids ?? '[]')
   ruleIds.value = matchingRulesWithIds(previousRuleIds)
   editingSubmitted.value = !!(changeId.value && row?.submitted_at)
@@ -775,7 +795,9 @@ async function submit(submitNow: boolean) {
       project: project.value,
       changeId: changeId.value,
       submit: submitNow,
-      participantIds: participantIds.value
+      participantIds: participantIds.value,
+      otherInstrument: isOther.value ? otherInstrument.value : undefined,
+      otherPath: isOther.value ? otherPath.value : undefined
     })
     visible.value = false
     message.success(`${submitNow ? '申请已提交' : '草稿已保存'}，申请单 ID：${issued.id}`)

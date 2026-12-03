@@ -9,8 +9,10 @@ markdown.renderer.rules.image = (tokens, index, options, environment, renderer) 
   if (!imageIdPattern.test(token.attrGet('src') ?? '')) {
     return markdown.utils.escapeHtml(token.content)
   }
-  return renderImage?.(tokens, index, options, environment, renderer) ??
+  return (
+    renderImage?.(tokens, index, options, environment, renderer) ??
     renderer.renderToken(tokens, index, options)
+  )
 }
 export const renderMarkdown = (source: string) => markdown.render(source)
 
@@ -28,6 +30,18 @@ export async function renderMarkdownWithImages(
   version?: number,
   stagedImages?: ReadonlyMap<string, string>
 ) {
+  return renderMarkdownWithImageLoader(
+    body,
+    async (imageId) =>
+      stagedImages?.get(imageId) ??
+      (id && version ? imageDataUrl(await getImage(id, version, imageId)) : undefined)
+  )
+}
+
+export async function renderMarkdownWithImageLoader(
+  body: string,
+  loadImage: (id: string) => Promise<string | undefined>
+) {
   const template = document.createElement('template')
   template.innerHTML = renderMarkdown(body)
   await Promise.all(
@@ -39,9 +53,7 @@ export async function renderMarkdownWithImages(
         return
       }
       try {
-        const inline = stagedImages?.get(imageId) ?? (id && version
-          ? await imageDataUrl(await getImage(id, version, imageId))
-          : undefined)
+        const inline = await loadImage(imageId)
         if (inline) image.setAttribute('src', inline)
         else image.removeAttribute('src')
       } catch {
@@ -51,4 +63,3 @@ export async function renderMarkdownWithImages(
   )
   return template.innerHTML
 }
-

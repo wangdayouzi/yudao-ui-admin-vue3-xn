@@ -16,6 +16,9 @@
       </el-table-column>
       <el-table-column label="操作" width="220">
         <template #default="{ row }">
+          <el-button v-if="row.nodeType === 'DOCUMENT'" link @click="openPreview(row, row.id)"
+            >预览</el-button
+          >
           <el-button v-if="row.itemCount > 1" link @click="showEntries(row)">批次内容</el-button>
           <el-button v-if="row.canRestore" type="primary" link @click="chooseRestore(row)"
             >恢复</el-button
@@ -40,7 +43,45 @@
       <el-table-column label="类型" width="100">
         <template #default="{ row }">{{ row.nodeType === 'FOLDER' ? '文件夹' : '文档' }}</template>
       </el-table-column>
+      <el-table-column label="操作" width="80">
+        <template #default="{ row }">
+          <el-button
+            v-if="row.nodeType === 'DOCUMENT' && entriesBatch"
+            link
+            @click="openPreview(entriesBatch, row.id)"
+          >
+            预览
+          </el-button>
+        </template>
+      </el-table-column>
     </el-table>
+  </Dialog>
+
+  <Dialog
+    v-model="previewOpen"
+    :title="previewTitle || '回收站预览'"
+    width="min(96vw, 1300px)"
+    scroll
+    max-height="72dvh"
+  >
+    <div v-loading="previewLoading" class="min-h-120px">
+      <el-alert v-if="previewError" :title="previewError" type="warning" :closable="false" />
+      <div v-else-if="previewBody" v-dompurify-html="previewBody" class="kb-rich-text"></div>
+      <iframe
+        v-else-if="previewFrame"
+        :src="previewFrame.url"
+        :sandbox="previewFrame.pdf ? undefined : ''"
+        title="回收站附件预览"
+        class="h-[66dvh] w-full border-0"
+      ></iframe>
+      <KbOfficeViewer
+        v-else-if="officeConfig"
+        :key="previewRun"
+        :load-config="officeConfig"
+        style="--kb-preview-height: 66dvh"
+      />
+      <el-empty v-else-if="!previewLoading" description="暂无可预览内容" />
+    </div>
   </Dialog>
 
   <Dialog v-model="restoreOpen" title="恢复内容" width="500px">
@@ -106,11 +147,14 @@
 
 <script setup lang="ts">
 import { useMessage } from '@/hooks/web/useMessage'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import request from '@/config/axios'
 import { restoreRecycled, type KbNode } from '@/api/kb/node'
 import type { KbAction, KbSpace } from '@/api/kb/space'
 import { kbTime } from './kbTime'
+import { imageDataUrl, renderMarkdownWithImageLoader } from './kbMarkdown'
+import { createAttachmentPreview } from './kbAttachmentPreview'
+import KbOfficeViewer from './KbOfficeViewer.vue'
 
 const props = defineProps<{
   space: KbSpace
@@ -152,12 +196,14 @@ interface BatchEntry {
   nodeType: KbNode['type']
 }
 const entriesOpen = ref(false)
+const entriesBatch = ref<Recycled>()
 const entriesLoading = ref(false)
 const entries = ref<BatchEntry[]>([])
 
 async function showEntries(item: Recycled) {
   if (entriesLoading.value) return
   entries.value = []
+  entriesBatch.value = item
   entriesOpen.value = true
   entriesLoading.value = true
   try {
@@ -167,6 +213,74 @@ async function showEntries(item: Recycled) {
     })
   } finally {
     entriesLoading.value = false
+  }
+}
+
+interface RecyclePreview {
+  title: string
+  body?: string
+  filename?: string
+  contentType?: string
+  versionNo: number
+}
+const previewOpen = ref(false)
+const previewLoading = ref(false)
+const previewTitle = ref('')
+const previewBody = ref('')
+const previewError = ref('')
+const previewFrame = ref<Awaited<ReturnType<typeof createAttachmentPreview>>>()
+const officeConfig = ref<() => Promise<{ docServerUrl: string; config: Record<string, unknown> }>>()
+const previewRun = ref(0)
+
+function resetPreview() {
+  previewRun.value++
+  if (previewFrame.value) URL.revokeObjectURL(previewFrame.value.url)
+  previewFrame.value = undefined
+  officeConfig.value = undefined
+  previewTitle.value = ''
+  previewBody.value = ''
+  previewError.value = ''
+}
+
+watch(previewOpen, (open) => {
+  if (!open) resetPreview()
+})
+onBeforeUnmount(resetPreview)
+
+async function openPreview(batch: Recycled, nodeId: number) {
+  resetPreview()
+  const run = previewRun.value
+  previewOpen.value = true
+  previewLoading.value = true
+  const target = { spaceId: props.space.id, batchId: batch.id, revision: batch.revision, nodeId }
+  const base = '/kb/document/recycle-'
+  try {
+    const item = await request.get<RecyclePreview>({ url: base + 'preview', params: target })
+    if (run !== previewRun.value) return
+    previewTitle.value = item.title
+    const params = { ...target, versionNo: item.versionNo }
+    if (!item.filename) {
+      const body = await renderMarkdownWithImageLoader(item.body ?? '', async (imageId) =>
+        imageDataUrl(
+          await request.download<Blob>({ url: base + 'image', params: { ...params, imageId } })
+        )
+      )
+      if (run === previewRun.value) previewBody.value = body
+    } else if (/\.(docx?|xlsx?|pptx?)$/i.test(item.filename)) {
+      officeConfig.value = () => request.get({ url: base + 'office-preview', params })
+    } else if (/^(application\/pdf$|image\/|text\/)/i.test(item.contentType ?? '')) {
+      const blob = await request.download<Blob>({ url: base + 'attachment', params })
+      const frame = await createAttachmentPreview(blob)
+      if (run === previewRun.value) previewFrame.value = frame
+      else URL.revokeObjectURL(frame.url)
+    } else {
+      previewError.value = '此文件格式暂不支持在线预览。'
+    }
+  } catch {
+    if (run === previewRun.value)
+      previewError.value = '暂时无法预览，请确认条目仍在回收站且您拥有预览权限。'
+  } finally {
+    if (run === previewRun.value) previewLoading.value = false
   }
 }
 

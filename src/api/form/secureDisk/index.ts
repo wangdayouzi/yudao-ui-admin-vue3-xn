@@ -41,6 +41,11 @@ export interface Numbering {
   version: number
   source: string
 }
+export interface InstrumentOption {
+  instrument: string
+  label: string
+  sortOrder: number
+}
 export interface SecureDiskSite {
   site: 'SHANGHAI' | 'NINGBO'
   siteName: string
@@ -66,7 +71,11 @@ export const diskApi = {
   site: () => request.get<SecureDiskSite>({ url: base + '/site' }),
   rules: () => request.get<DiskRule[]>({ url: base + '/rules' }),
   settings: () =>
-    request.get<{ rules: DiskRule[]; numbering: Numbering[] }>({ url: base + '/settings' }),
+    request.get<{ rules: DiskRule[]; numbering: Numbering[]; instruments: InstrumentOption[] }>({
+      url: base + '/settings'
+    }),
+  saveInstrumentOption: (data: InstrumentOption) =>
+    request.post({ url: base + '/instrument-option', data }),
   remove: (id: number) => request.delete({ url: base + '/rule', params: { id } }),
   save: (data: DiskRule) => request.post({ url: base + '/rule', data }),
   identity: () => request.get<Person>({ url: base + '/identity' }),
@@ -89,6 +98,8 @@ export const diskApi = {
     changeId?: number
     submit: boolean
     participantIds: number[]
+    otherInstrument?: string
+    otherPath?: string
   }) => request.post<{ id: number; formNo: string | null }>({ url: base + '/submit', data }),
   page: (params: ApplicationQuery, issue: boolean) =>
     request.get<{ list: Application[]; total: number }>({

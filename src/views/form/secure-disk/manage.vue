@@ -1,8 +1,7 @@
 <template>
   <ContentWrap>
     <div class="mb-4">
-      <h2 class="m-0 text-lg font-semibold">{{ site?.siteName || '' }}安全盘配置</h2>
-      <p class="mb-0 mt-1 text-sm text-gray-500"
+      <p class="m-0 text-sm text-gray-500"
         >按目录配置固定权限。实验员选择目录后，表单按规则自动勾选。</p
       >
     </div>
@@ -64,9 +63,35 @@
           layout="total, prev, pager, next"
         />
       </el-tab-pane>
+      <el-tab-pane v-if="site?.site === 'SHANGHAI'" label="表单仪器" name="instruments">
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <p class="m-0">新增时填写仪器对应的目录和权限。规则启用后，可在这里调整表单显示名称和顺序。</p>
+          <el-button type="primary" :disabled="busy" @click="edit()">新增仪器</el-button>
+        </div>
+        <el-table :data="instrumentOptions" row-key="instrument">
+          <el-table-column prop="instrument" label="规则中的仪器或用途" min-width="180" />
+          <el-table-column label="表单显示名称" min-width="200">
+            <template #default="{ row }">
+              <el-input v-model.trim="row.label" aria-label="表单显示名称" maxlength="128" />
+            </template>
+          </el-table-column>
+          <el-table-column label="顺序" width="150">
+            <template #default="{ row }">
+              <el-input-number v-model="row.sortOrder" aria-label="顺序" :min="0" :max="2147483647" :precision="0" />
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="90">
+            <template #default="{ row }">
+              <el-button link type="primary" :disabled="busy || !row.label || row.sortOrder == null" @click="saveInstrument(row)">
+                保存
+              </el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </el-tab-pane>
       <el-tab-pane label="表单模板" name="template">
         <p v-if="site?.site === 'SHANGHAI'"
-          >系统内置上海 FORM-SOP-IT-001A V2 原模板。替换时上传带原占位符的同版 DOCX。</p
+          >系统内置上海 FORM-SOP-IT-001A V2 动态模板。自定义 DOCX 使用 <code v-pre>{{ instrument_options }}</code> 插入仪器列表。</p
         >
         <template v-else-if="site?.site === 'NINGBO'">
           <p>{{
@@ -109,7 +134,11 @@
       /></el-form-item>
       <el-form-item label="目录规则"
         ><el-input v-model.trim="rule.path" maxlength="512" placeholder="项目号占位符用 {project}"
-      /></el-form-item>
+      />
+        <div v-if="rule.instrument.toLowerCase() === 'other'" class="text-sm text-gray-500">
+          请填写允许申请的 UNC 目录范围。申请人填写的实际目录须为此目录或下级目录，权限沿用本规则。
+        </div>
+      </el-form-item>
       <el-form-item label="示例项目号"><el-input v-model.trim="preview" /></el-form-item>
       <el-form-item label="路径预览"
         ><span class="break-all">{{
@@ -165,7 +194,7 @@ import {
   readPermissionCodes,
   writePermissionCodes
 } from './permissions'
-import { diskApi, type DiskRule, type Numbering, type SecureDiskSite } from '@/api/form/secureDisk'
+import { diskApi, type DiskRule, type InstrumentOption, type Numbering, type SecureDiskSite } from '@/api/form/secureDisk'
 
 defineOptions({ name: 'SecureDiskManage' })
 const message = useMessage()
@@ -173,6 +202,7 @@ const tab = ref('rules')
 const rules = ref<DiskRule[]>([])
 const site = ref<SecureDiskSite>()
 const numbering = ref<Numbering[]>([])
+const instrumentOptions = ref<InstrumentOption[]>([])
 const busy = ref(false)
 const visible = ref(false)
 const preview = ref('SH25BAS0664')
@@ -228,8 +258,19 @@ async function load() {
     site.value = siteInfo
     rules.value = result.rules
     numbering.value = result.numbering
+    instrumentOptions.value = result.instruments
   } finally {
     loading.value = false
+  }
+}
+async function saveInstrument(option: InstrumentOption) {
+  if (busy.value) return
+  busy.value = true
+  try {
+    await diskApi.saveInstrumentOption(option)
+    message.success('仪器显示设置已保存')
+  } finally {
+    busy.value = false
   }
 }
 async function toggle(item: DiskRule) {
