@@ -388,6 +388,7 @@ import type { TableInstance } from 'element-plus'
 import dayjs from 'dayjs'
 import { getSharedReagentPeople } from '@/api/reagent'
 import { createPersonSearch, normalizePersonKeyword } from '@/utils/personSearch'
+import { getDefaultReagentSite } from '@/utils/reagentSite'
 
 defineOptions({ name: 'ReagentMatrixInbound' })
 
@@ -407,7 +408,7 @@ const results = {
 }
 const managedSites = ref<Site[]>([])
 const filter = reactive({
-  site: '',
+  site: getDefaultReagentSite() ?? '',
   basNo: '',
   applicantName: '',
   view: 'all',
@@ -532,7 +533,7 @@ const search = () => {
 }
 const reset = () => {
   Object.assign(filter, {
-    site: '',
+    site: getDefaultReagentSite() ?? '',
     basNo: '',
     applicantName: '',
     view: 'all',

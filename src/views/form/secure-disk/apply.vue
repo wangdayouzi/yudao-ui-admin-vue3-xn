@@ -236,11 +236,15 @@
           :placeholder="requiresProject ? '例如 SH26BAS0001' : '非项目目录可留空'"
         />
       </el-form-item>
-      <el-form-item :label="isOther ? '目录范围' : '申请目录'" prop="ruleIds">
+      <el-form-item
+        v-if="instrument && (matchingRules.length !== 1 || !ruleIds.length)"
+        :label="needsPathInput ? '目录规则' : '申请目录'"
+        prop="ruleIds"
+      >
         <template #label>
           <FieldHelp
-            :label="isOther ? '目录范围' : '申请目录'"
-            :text="isOther ? '请选择管理员配置的目录范围，权限会按该规则带出。' : '一张表最多选择两个权限相同的目录。缺少目录时请联系管理员维护。'"
+            :label="needsPathInput ? '目录规则' : '申请目录'"
+            text="可修改路径的规则单独申请。固定目录最多选择两个权限相同的目录。"
           />
         </template>
         <el-select
@@ -249,44 +253,34 @@
           filterable
           class="w-full"
           :disabled="!instrument"
-          :placeholder="instrument ? (isOther ? '选择一条目录规则' : '选择目录，最多两项') : '先选择仪器或用途'"
-          :multiple-limit="isOther ? 1 : 2"
+          :placeholder="instrument ? '请选择目录' : '先选择仪器或用途'"
+          :multiple-limit="needsPathInput ? 1 : 2"
         >
           <el-option
             v-for="item in matchingRules"
             :key="item.id"
             :value="item.id!"
             :label="resolvePath(item.path)"
+            :disabled="!ruleIds.includes(item.id!) && selected.length > 0 &&
+              (needsPathInput || item.pathEditable)"
           />
         </el-select>
       </el-form-item>
-      <el-form-item v-if="isOther" label="实际目录" prop="otherPath">
-        <el-input v-model.trim="otherPath" maxlength="512" :placeholder="selected[0] ? resolvePath(selected[0].path) : '填写完整 UNC 路径'" />
+      <el-form-item v-if="needsPathInput" label="实际目录" prop="otherPath">
+        <el-input
+          v-model.trim="otherPath"
+          maxlength="512"
+          placeholder="填写完整 UNC 路径，例如 \\服务器\共享名\目录"
+        />
       </el-form-item>
-      <el-form-item label="预约人" prop="participantIds">
-        <el-select
-          v-model="participantIds"
-          multiple
-          filterable
-          collapse-tags
-          collapse-tags-tooltip
-          :max-collapse-tags="3"
-          :multiple-limit="20"
-          class="w-full"
-          placeholder="输入姓名或拼音搜索"
-          :filter-method="filterPeople"
-          :loading="peopleLoading"
-          @visible-change="onPeopleVisible"
-        >
-          <el-option
-            v-for="person in filteredPeople"
-            :key="person.id"
-            :label="person.nickname"
-            :value="person.id"
-          />
-        </el-select>
+      <el-form-item label="预约人域账号" prop="participantAccounts">
+        <el-input
+          v-model.trim="participantAccounts"
+          maxlength="200"
+          placeholder="填写实际域账号，多人用逗号分隔"
+        />
         <div class="text-xs text-[var(--el-text-color-secondary)]"
-          >打印表单使用所选预约人的系统用户名。</div
+          >PDF 的 Applicants’ user name 使用这里填写的账号。</div
         >
       </el-form-item>
     </el-form>
@@ -298,7 +292,7 @@
       <div class="mb-2 font-medium">表单预览</div>
       <ul class="m-0 list-none space-y-1 p-0 text-sm text-[var(--el-text-color-regular)]">
         <li v-for="item in selected" :key="item.id" class="break-all">{{
-          isOther ? (otherPath || '待填写实际目录') : resolvePath(item.path)
+          needsPathInput ? (otherPath || '待填写实际目录') : resolvePath(item.path)
         }}</li>
       </ul>
       <el-alert
@@ -404,8 +398,6 @@ import { formatDate } from '@/utils/formatTime'
 import { permissionLabel, permissionName } from './permissions'
 import FieldHelp from './FieldHelp.vue'
 import { generateUUID } from '@/utils'
-import { getSimpleUserList } from '@/api/system/user'
-import { createPersonSearch, normalizePersonKeyword } from '@/utils/personSearch'
 import { checkPermi } from '@/utils/permission'
 import { downloadPdf, openPrintPreview } from './pdf'
 import { ElMessageBox } from 'element-plus'
@@ -415,7 +407,6 @@ import {
   type ConfirmationPreview,
   type SecureDiskSite,
   type DiskRule,
-  type Person,
   type ApplicationQuery
 } from '@/api/form/secureDisk'
 
@@ -436,19 +427,19 @@ const submitting = ref(false)
 const requestId = ref('')
 const form = reactive({
   project: '',
-  participantIds: [] as number[],
+  participantAccounts: '',
   category: '',
   instrument: '',
   otherInstrument: '',
   otherPath: '',
   ruleIds: [] as number[]
 })
-const { project, category, instrument, ruleIds, participantIds, otherInstrument, otherPath } = toRefs(form)
+const { project, category, instrument, ruleIds, participantAccounts, otherInstrument, otherPath } = toRefs(form)
 const isOther = computed(() => instrument.value.toLowerCase() === 'other')
 const otherPrefix = 'Other: '
 const formRef = ref<FormInstance>()
 const formRules: FormRules<typeof form> = {
-  participantIds: [{ type: 'array', required: true, message: '请选择预约人', trigger: 'change' }],
+  participantAccounts: [{ required: true, message: '请填写预约人域账号', trigger: 'blur' }],
   project: [
     {
       trigger: 'blur',
@@ -469,44 +460,9 @@ const formRules: FormRules<typeof form> = {
   otherPath: [{ required: true, message: '请填写实际目录', trigger: 'blur' }],
   ruleIds: [{ type: 'array', required: true, message: '请选择申请目录', trigger: 'change' }]
 }
-const identity = ref<Person>()
 const site = ref<SecureDiskSite>()
 const changeId = ref<number>()
 const editingSubmitted = ref(false)
-const peopleLoading = ref(false)
-const peopleKeyword = ref('')
-type PersonOption = { id: number; nickname: string }
-const people = ref<PersonOption[]>([])
-const selectedPeople = ref<PersonOption[]>([])
-const peopleOptions = computed(() => [
-  ...new Map(
-    [...selectedPeople.value, ...people.value].map((person) => [person.id, person])
-  ).values()
-])
-const peopleEntries = computed(() =>
-  peopleOptions.value.map((person) => ({ person, matches: createPersonSearch(person.nickname) }))
-)
-const filteredPeople = computed(() =>
-  peopleEntries.value
-    .filter(({ matches }) => matches(peopleKeyword.value))
-    .map(({ person }) => person)
-)
-const filterPeople = (keyword: string) => {
-  peopleKeyword.value = normalizePersonKeyword(keyword)
-}
-async function onPeopleVisible(visible: boolean) {
-  if (!visible) {
-    filterPeople('')
-    return
-  }
-  if (peopleLoading.value) return
-  peopleLoading.value = true
-  try {
-    people.value = await getSimpleUserList()
-  } finally {
-    peopleLoading.value = false
-  }
-}
 
 function participantDisplay(row: Application) {
   const names: string[] = JSON.parse(row.participant_names || '[]')
@@ -563,6 +519,7 @@ const resolvePath = (path: string) =>
     '{project}',
     project.value && !/^NA$/i.test(project.value) ? project.value : '＜项目号＞'
   )
+const needsPathInput = computed(() => selected.value.some((rule) => rule.pathEditable))
 watch(requiresProject, () => formRef.value?.clearValidate('project'))
 
 function changeInstrument() {
@@ -605,11 +562,7 @@ function resetQuery() {
   return handleQuery()
 }
 async function open(row?: Application) {
-  ;[rules.value, identity.value, site.value] = await Promise.all([
-    diskApi.rules(),
-    diskApi.identity(),
-    diskApi.site()
-  ])
+  ;[rules.value, site.value] = await Promise.all([diskApi.rules(), diskApi.site()])
   if (!rules.value.length) {
     message.warning('暂无可申请的目录，请联系管理员')
     return
@@ -624,25 +577,11 @@ async function open(row?: Application) {
     ? (rules.value.find((rule) => rule.category === category.value && rule.instrument.toLowerCase() === 'other')?.instrument ?? 'Other')
     : savedInstrument
   otherInstrument.value = customInstrument ? savedInstrument.slice(otherPrefix.length) : ''
-  otherPath.value = customInstrument ? (row?.path ?? '') : ''
   const previousRuleIds: number[] = JSON.parse(row?.rule_ids ?? '[]')
   ruleIds.value = matchingRulesWithIds(previousRuleIds)
+  otherPath.value = row && needsPathInput.value ? row.path : ''
   editingSubmitted.value = !!(changeId.value && row?.submitted_at)
-  peopleKeyword.value = ''
-  const previousIds: number[] = JSON.parse(row?.people_ids || '[]')
-  const previousNames: string[] = JSON.parse(row?.participant_names || '[]')
-  const current = identity.value
-  participantIds.value = previousIds.length
-    ? previousIds
-    : current?.can_select_self && current.id
-      ? [current.id]
-      : []
-  selectedPeople.value = participantIds.value.map((id, index) => ({
-    id,
-    nickname:
-      previousNames[index] ||
-      (id === current?.id ? current.nickname || current.username : String(id))
-  }))
+  participantAccounts.value = row?.accounts ?? ''
   visible.value = true
   await nextTick()
   formRef.value?.clearValidate()
@@ -795,9 +734,9 @@ async function submit(submitNow: boolean) {
       project: project.value,
       changeId: changeId.value,
       submit: submitNow,
-      participantIds: participantIds.value,
+      participantAccounts: participantAccounts.value,
       otherInstrument: isOther.value ? otherInstrument.value : undefined,
-      otherPath: isOther.value ? otherPath.value : undefined
+      otherPath: needsPathInput.value ? otherPath.value : undefined
     })
     visible.value = false
     message.success(`${submitNow ? '申请已提交' : '草稿已保存'}，申请单 ID：${issued.id}`)

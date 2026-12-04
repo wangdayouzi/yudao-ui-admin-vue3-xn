@@ -135,8 +135,8 @@
       <el-form-item label="目录规则"
         ><el-input v-model.trim="rule.path" maxlength="512" placeholder="项目号占位符用 {project}"
       />
-        <div v-if="rule.instrument.toLowerCase() === 'other'" class="text-sm text-gray-500">
-          请填写允许申请的 UNC 目录范围。申请人填写的实际目录须为此目录或下级目录，权限沿用本规则。
+        <div v-if="rule.pathEditable" class="text-sm text-gray-500">
+          申请人可以填写完整 UNC 路径，权限沿用本规则。
         </div>
       </el-form-item>
       <el-form-item label="示例项目号"><el-input v-model.trim="preview" /></el-form-item>
@@ -177,6 +177,7 @@
           </div>
         </el-checkbox-group>
       </el-form-item>
+      <el-form-item label="允许修改路径"><el-switch v-model="rule.pathEditable" /></el-form-item>
       <el-form-item label="启用"><el-switch v-model="rule.enabled" /></el-form-item>
     </el-form>
     <template #footer>
@@ -218,7 +219,8 @@ const rule = ref<DiskRule>({
   instrument: '',
   path: '',
   permissions: [],
-  enabled: true
+  enabled: true,
+  pathEditable: false
 })
 
 const loading = ref(false)
@@ -307,7 +309,7 @@ watch(tab, (value) => {
 async function edit(value?: DiskRule) {
   rule.value = value
     ? { ...value, permissions: [...value.permissions] }
-    : { category: '', instrument: '', path: '', permissions: [], enabled: true }
+    : { category: '', instrument: '', path: '', permissions: [], enabled: true, pathEditable: false }
   visible.value = true
   await nextTick()
   ruleFormRef.value?.clearValidate()
@@ -322,9 +324,13 @@ async function save() {
     return
   if (
     rule.value.enabled &&
-    (!rule.value.path.startsWith('\\\\') || rule.value.path.includes('......'))
+    !rule.value.path.startsWith('\\\\')
   ) {
     message.warning('请填写完整的 UNC 目录后启用规则')
+    return
+  }
+  if (rule.value.enabled && rule.value.path.includes('......') && !rule.value.pathEditable) {
+    message.warning('含 ...... 的目录规则须开启「允许修改路径」')
     return
   }
   busy.value = true

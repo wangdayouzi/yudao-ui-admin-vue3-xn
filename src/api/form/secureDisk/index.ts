@@ -7,6 +7,7 @@ export interface DiskRule {
   path: string
   permissions: string[]
   enabled: boolean
+  pathEditable: boolean
 }
 export interface Application {
   id: number
@@ -97,7 +98,7 @@ export const diskApi = {
     project: string
     changeId?: number
     submit: boolean
-    participantIds: number[]
+    participantAccounts: string
     otherInstrument?: string
     otherPath?: string
   }) => request.post<{ id: number; formNo: string | null }>({ url: base + '/submit', data }),

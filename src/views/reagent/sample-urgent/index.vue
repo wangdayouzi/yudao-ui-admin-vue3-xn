@@ -652,6 +652,7 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
 import { createPersonSearch, normalizePersonKeyword } from '@/utils/personSearch'
+import { getDefaultReagentSite } from '@/utils/reagentSite'
 import UrgentPlanDialog from './UrgentPlanDialog.vue'
 import { ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules, TableInstance } from 'element-plus'
@@ -775,7 +776,7 @@ const defaults = () => ({
   pageSize: 20,
   keyword: '',
   contacts: '',
-  inboundSite: 'ALL',
+  inboundSite: getDefaultReagentSite() ?? 'ALL',
   status: undefined as number | undefined,
   view: 'ALL',
   deadline: [] as string[] | null,
@@ -839,7 +840,7 @@ const reset = () => {
 }
 const plansVisible = ref(false)
 const viewPlanRecords = (id: number) => {
-  Object.assign(query, defaults(), { recurringPlanId: id })
+  Object.assign(query, defaults(), { recurringPlanId: id, inboundSite: 'ALL' })
   tableRef.value?.clearSort()
   search()
 }
