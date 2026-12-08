@@ -266,7 +266,7 @@ async function openPreview(batch: Recycled, nodeId: number) {
         )
       )
       if (run === previewRun.value) previewBody.value = body
-    } else if (/\.(docx?|xlsx?|pptx?)$/i.test(item.filename)) {
+    } else if (/\.(pdf|docx?|xlsx?|pptx?)$/i.test(item.filename)) {
       officeConfig.value = () => request.get({ url: base + 'office-preview', params })
     } else if (/^(application\/pdf$|image\/|text\/)/i.test(item.contentType ?? '')) {
       const blob = await request.download<Blob>({ url: base + 'attachment', params })

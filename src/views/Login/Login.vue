@@ -26,7 +26,6 @@
       <div class="visual-copy">
         <div class="visual-kicker" aria-hidden="true"><span></span>WORKSPACE</div>
         <h1>{{ t('login.welcome') }}</h1>
-        <p>{{ t('login.message') }}</p>
       </div>
 
       <div class="workspace-scene" aria-hidden="true">
@@ -260,14 +259,6 @@ $prefix-cls: #{$namespace}-login;
     font-weight: 720;
     line-height: 1.08;
     letter-spacing: -0.035em;
-  }
-
-  p {
-    max-width: 520px;
-    margin: 0;
-    font-size: clamp(15px, 1.35vw, 18px);
-    line-height: 1.75;
-    color: rgb(226 234 255 / 70%);
   }
 }
 

@@ -103,11 +103,11 @@ let generation = 0
 let mounted = false
 
 const inline = computed(() =>
-  /^(application\/pdf|image\/(png|jpeg|gif|webp)|text\/(plain|csv))(;|$)/i.test(
+  /^(image\/(png|jpeg|gif|webp)|text\/(plain|csv))(;|$)/i.test(
     shared.value?.contentType ?? ''
   )
 )
-const office = computed(() => /\.(docx?|xlsx?|pptx?)$/i.test(shared.value?.filename ?? ''))
+const office = computed(() => /\.(pdf|docx?|xlsx?|pptx?)$/i.test(shared.value?.filename ?? ''))
 const statusTitle = computed(
   () =>
     ({

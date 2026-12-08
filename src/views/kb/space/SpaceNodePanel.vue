@@ -38,39 +38,42 @@
       </div>
       <div class="flex h-40px items-center justify-between px-8px">
         <span class="font-600">目录</span>
-        <el-dropdown
-          v-if="rootActions.includes('UPLOAD') && canCreate"
-          class="ml-auto shrink-0"
-          trigger="click"
-          @command="createAtRoot"
-        >
-          <el-button link aria-label="在知识库根目录新建" title="在知识库根目录新建">
-            <Icon icon="ep:plus" />
-          </el-button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item v-if="canCreateFolder" command="folder"
-                >新建文件夹</el-dropdown-item
-              >
-              <el-dropdown-item v-if="canCreateDocument" command="document"
-                >新建文档</el-dropdown-item
-              >
-              <el-dropdown-item v-if="canCreateDocument" command="upload"
-                >上传文件</el-dropdown-item
-              >
-              <el-dropdown-item v-if="canCreateDocument" command="import"
-                >批量导入</el-dropdown-item
-              >
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
+        <div class="ml-auto flex shrink-0 items-center gap-8px">
+          <el-dropdown
+            v-if="rootActions.includes('UPLOAD') && canCreate"
+            trigger="click"
+            @command="createAtRoot"
+          >
+            <el-button link aria-label="在知识库根目录新建" title="在知识库根目录新建">
+              <Icon icon="ep:plus" />
+            </el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item v-if="canCreateFolder" command="folder"
+                  >新建文件夹</el-dropdown-item
+                >
+                <el-dropdown-item v-if="canCreateDocument" command="document"
+                  >新建文档</el-dropdown-item
+                >
+                <el-dropdown-item v-if="canCreateDocument" command="upload"
+                  >上传文件</el-dropdown-item
+                >
+                <el-dropdown-item v-if="canCreateDocument" command="import"
+                  >批量导入</el-dropdown-item
+                >
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </div>
       </div>
       <el-input
         v-model="treeFilter"
         class="mb-8px"
         size="small"
         clearable
-        placeholder="筛选目录或文档"
+        aria-label="筛选目录或文档名称"
+        placeholder="筛选目录或文档名称"
+        maxlength="160"
       />
       <el-tree
         ref="treeRef"
@@ -136,7 +139,10 @@
       <el-button v-if="sidebarCollapsed" link class="mb-8px" @click="sidebarCollapsed = false">
         <Icon icon="ep:expand" />显示目录
       </el-button>
-      <div class="mb-8px flex flex-wrap items-center gap-8px">
+      <div
+        v-if="isHome || (!openDocId && selectedFolder)"
+        class="mb-8px flex flex-wrap items-center gap-8px"
+      >
         <div v-if="isHome" class="flex min-w-0 flex-1 items-center gap-8px">
           <el-button link aria-label="返回全部知识库" @click="router.push('/kb/space')">
             <Icon icon="ep:arrow-left" />
@@ -150,24 +156,7 @@
           <el-breadcrumb-item v-for="folder in activeFolderPath" :key="folder.id">
             <el-button link @click="selectNode(folder)">{{ folder.title }}</el-button>
           </el-breadcrumb-item>
-          <el-breadcrumb-item v-if="activeDocument">{{ activeDocument.title }}</el-breadcrumb-item>
         </el-breadcrumb>
-        <el-input
-          v-if="checkPermi(['kb:document:query'])"
-          v-model="spaceKeyword"
-          class="kb-space-search-input !w-200px shrink-0"
-          size="small"
-          clearable
-          placeholder="在此知识库搜索"
-          maxlength="160"
-          @keyup.enter="searchInSpace"
-        >
-          <template #append>
-            <el-button aria-label="搜索" @click="searchInSpace">
-              <Icon icon="ep:search" />
-            </el-button>
-          </template>
-        </el-input>
         <PersonalActions
           v-if="isHome && space.actions.includes('VIEW')"
           v-hasPermi="['kb:document:query']"
@@ -191,12 +180,6 @@
           </template>
         </el-dropdown>
       </div>
-      <p
-        v-if="isHome && space.description"
-        class="mb-8px mt-0 max-w-720px rounded bg-[var(--el-fill-color-lighter)] px-12px py-8px text-[var(--el-text-color-secondary)]"
-      >
-        {{ space.description }}
-      </p>
       <div v-if="!openDocId && selectedFolder" class="mb-12px flex items-center gap-8px">
         <h2 class="m-0 min-w-0 flex-1 truncate text-20px" :title="selectedFolder.title">{{
           selectedFolder.title
@@ -217,9 +200,68 @@
           更多<Icon icon="ep:arrow-down" class="ml-4px" />
         </el-button>
       </div>
+      <form
+        v-if="isHome && canSearchSpace"
+        class="mb-10px flex flex-wrap items-center gap-8px"
+        @submit.prevent="searchInSpace"
+      >
+        <el-input
+          ref="spaceSearchInput"
+          v-model="spaceKeyword"
+          class="!w-360px max-w-full"
+          placeholder="搜索标题、文件名、正文或编号"
+          aria-label="库内搜索关键词"
+          maxlength="160"
+          clearable
+          @clear="closeSpaceSearch"
+        />
+        <el-select
+          v-model="searchFolderId"
+          class="!w-240px max-w-full"
+          aria-label="搜索范围"
+          filterable
+          @change="spaceSearchOpen && searchInSpace()"
+        >
+          <el-option :value="0" label="整个知识库" />
+          <el-option
+            v-for="folder in searchFolderOptions"
+            :key="folder.id"
+            :value="folder.id"
+            :label="folder.label"
+          />
+        </el-select>
+        <el-button native-type="submit" type="primary">搜索</el-button>
+        <el-button v-if="spaceSearchOpen" @click="closeSpaceSearch">退出搜索</el-button>
+      </form>
+      <p
+        v-if="isHome && space.description"
+        class="mb-8px mt-0 max-w-720px rounded bg-[var(--el-fill-color-lighter)] px-12px py-8px text-[var(--el-text-color-secondary)]"
+      >
+        {{ space.description }}
+      </p>
+      <SpaceSearch
+        v-if="spaceSearchOpen"
+        v-show="isHome"
+        :key="searchSubmission"
+        :spaces="[space]"
+        :space-id="space.id"
+        :folder-id="submittedFolderId"
+        :initial-keyword="submittedSpaceKeyword"
+        :empty-text="submittedFolderId ? '当前目录及子目录没有可访问的匹配文档' : '本知识库没有可访问的匹配文档'"
+        :document-location="searchResultLocation"
+        external-keyword
+        fixed-space
+        @open-document="openSpaceSearchResult"
+      >
+        <template v-if="submittedFolderId" #empty>
+          <el-empty description="当前目录及子目录没有可访问的匹配文档">
+            <el-button @click="searchAcrossSpace">搜索整个知识库</el-button>
+          </el-empty>
+        </template>
+      </SpaceSearch>
       <div
         v-if="
-          !openDocId && selectedFolder && (selectedFolder.actions.includes('UPLOAD') || canExport)
+          !spaceSearchOpen && !openDocId && selectedFolder && (selectedFolder.actions.includes('UPLOAD') || canExport)
         "
         class="mb-10px flex flex-wrap gap-8px"
       >
@@ -251,11 +293,11 @@
           >导出此目录（ZIP）</el-button
         >
       </div>
-      <el-tabs v-if="isHome" v-model="homeTab">
+      <el-tabs v-if="isHome && !spaceSearchOpen" v-model="homeTab">
         <el-tab-pane label="全部文档" name="all" />
         <el-tab-pane v-if="checkPermi(['kb:document:query'])" label="我的关注" name="favorite" />
       </el-tabs>
-      <div v-if="isHome" v-loading="homeTab === 'favorite' && favoritesLoading">
+      <div v-if="isHome && !spaceSearchOpen" v-loading="homeTab === 'favorite' && favoritesLoading">
         <el-table
           v-if="homeNodes.length"
           :data="homeNodes"
@@ -293,7 +335,7 @@
           :description="homeTab === 'favorite' ? '暂无关注内容' : '暂无目录或文档'"
         />
       </div>
-      <template v-else-if="!openDocId && (!route.params.folderId || selectedFolder)">
+      <template v-else-if="!spaceSearchOpen && !openDocId && (!route.params.folderId || selectedFolder)">
         <el-table v-if="visibleChildren.length" :data="visibleChildren">
           <el-table-column label="名称" min-width="175">
             <template #default="{ row }"
@@ -368,8 +410,11 @@
           </div>
         </div>
       </template>
-      <el-empty v-else-if="!openDocId && !loading" description="文件夹不存在或不可访问" />
+      <el-empty v-else-if="!spaceSearchOpen && !openDocId && !loading" description="文件夹不存在或不可访问" />
       <template v-if="openDocId">
+        <el-button v-if="spaceSearchOpen" class="mb-8px" @click="openDocId = undefined">
+          返回搜索结果
+        </el-button>
         <SpaceDocumentPanel
           ref="documentInline"
           standalone
@@ -378,6 +423,7 @@
           :organizations="organizations"
           @collaborate="openAcl"
           @manage="runRowAction"
+          @locate="locateDocument"
           @changed="refresh"
           :favorite-ids="favoritesReady ? favoriteIds : undefined"
           @favorite-change="updateFavoriteNode"
@@ -432,16 +478,6 @@
     :can-import-folder="canCreateDocument && canCreateFolder"
     @changed="refresh"
   />
-  <Dialog v-model="spaceSearchOpen" title="库内搜索" width="min(96vw, 1200px)">
-    <SpaceSearch
-      v-if="spaceSearchOpen"
-      :spaces="[space]"
-      :space-id="space.id"
-      :initial-keyword="submittedSpaceKeyword"
-      fixed-space
-      @open-document="openSpaceSearchResult"
-    />
-  </Dialog>
   <Dialog v-model="exportOpen" :title="exportTarget ? '导出目录（ZIP）' : '导出整库（ZIP）'" width="520px">
     <p class="mb-10px text-13px text-[var(--el-text-color-secondary)]">
       将「{{ exportTarget?.title ?? space.name }}」打包为 ZIP 下载。
@@ -616,31 +652,64 @@ function filterNode(value: string, data: any) {
     .includes(value.toLowerCase())
 }
 watch(treeFilter, (value) => treeRef.value?.filter(value))
+const spaceSearchInput = ref<{ focus: () => void }>()
 const spaceKeyword = ref('')
 const submittedSpaceKeyword = ref('')
+const submittedFolderId = ref<number>()
+const searchFolderId = ref(0)
+const searchSubmission = ref(0)
 const spaceSearchOpen = ref(false)
+const canSearchSpace = computed(() => props.workspace && checkPermi(['kb:document:query']))
 
 function searchInSpace() {
+  if (!isHome.value || !canSearchSpace.value) return
   submittedSpaceKeyword.value = spaceKeyword.value.trim()
+  if (!submittedSpaceKeyword.value) return
+  submittedFolderId.value = searchFolderId.value || undefined
+  searchSubmission.value++
   spaceSearchOpen.value = true
 }
 
-function openSpaceSearchResult(_spaceId: number, id: number, keyword?: string) {
-  spaceSearchOpen.value = false
-  if (route.params.nodeId) {
-    void documentPanel.value?.openDocument(id, keyword)
-    return
-  }
-  openDocument(id, keyword)
+function searchAcrossSpace() {
+  spaceKeyword.value = submittedSpaceKeyword.value
+  searchFolderId.value = 0
+  searchInSpace()
 }
 
-watch(
-  () => props.space.id,
-  () => {
-    spaceKeyword.value = ''
-    spaceSearchOpen.value = false
-  }
-)
+function closeSpaceSearch() {
+  spaceKeyword.value = ''
+  spaceSearchOpen.value = false
+}
+
+function openSpaceSearchResult(_spaceId: number, id: number, keyword?: string) {
+  openDocId.value = id
+  void nextTick(() => documentInline.value?.openDocument(id, keyword))
+}
+
+function searchResultLocation(id: number) {
+  const node = items.value.find((item) => item.id === id)
+  if (!node) return '—'
+  return ancestorPath(node.parentId ?? undefined).map((item) => item.title).join(' / ') || '库根目录'
+}
+
+async function searchInFolder(node: KbNode) {
+  closeSpaceSearch()
+  openDocId.value = undefined
+  homeTab.value = 'all'
+  await router.push({
+    path: '/kb/space/' + props.space.id,
+    query: { searchFolder: String(node.id) }
+  })
+  searchFolderId.value = node.id
+  await nextTick()
+  spaceSearchInput.value?.focus()
+}
+
+watch(() => props.space.id, () => {
+  treeFilter.value = ''
+  closeSpaceSearch()
+  searchFolderId.value = 0
+})
 const canCreateFolder = computed(() => checkPermi(['kb:node:update']))
 const canCreateDocument = computed(() => checkPermi(['kb:document:update']))
 const canCreate = computed(() => canCreateFolder.value || canCreateDocument.value)
@@ -657,6 +726,11 @@ const rootActions = ref<KbAction[]>([])
 const items = ref<KbNode[]>([])
 const router = useRouter()
 const route = useRoute()
+const searchFolderOptions = computed(() =>
+  items.value
+    .filter((node) => node.type === 'FOLDER')
+    .map((node) => ({ id: node.id, label: ancestorPath(node.id).map((item) => item.title).join(' / ') }))
+)
 const documentPanel = ref<InstanceType<typeof SpaceDocumentPanel>>()
 const batchImport = ref<InstanceType<typeof SpaceBatchImport>>()
 const operations = ref<InstanceType<typeof SpaceOperations>>()
@@ -819,14 +893,18 @@ function favoriteLocation(node: KbNode) {
   return ancestorPath(node.parentId ?? undefined).map((item) => item.title).join(' / ') || '库根目录'
 }
 const expandedKeys = computed(() => ancestorPath(currentNodeId.value).map((node) => node.id))
-const activeDocument = computed(() =>
-  openDocId.value ? itemById.value.get(openDocId.value) : undefined
-)
-const activeFolderPath = computed(() =>
-  ancestorPath(activeDocument.value?.parentId ?? selectedFolder.value?.id).filter(
-    (node) => node.type === 'FOLDER'
-  )
-)
+const activeFolderPath = computed(() => ancestorPath(selectedFolder.value?.id))
+
+async function locateDocument(id: number) {
+  sidebarCollapsed.value = false
+  treeFilter.value = ''
+  await nextTick()
+  const tree = treeRef.value
+  if (!tree) return
+  tree.setCurrentKey(id, true)
+  await nextTick()
+  tree.$el.querySelector(`[data-key="${id}"]`)?.scrollIntoView({ block: 'nearest' })
+}
 const visibleChildren = computed(() =>
   items.value.filter((node) => (node.parentId ?? null) === (selectedFolder.value?.id ?? null))
 )
@@ -880,6 +958,7 @@ const destinationOptions = computed(() => {
 
 type Command =
   | 'open'
+  | 'search'
   | 'folder'
   | 'document'
   | 'upload'
@@ -893,6 +972,7 @@ type Command =
 /** 表格操作列直接铺图标按钮：每个命令对应一个 Element Plus 图标，中文名走 tooltip。 */
 const actionIcons: Record<Command, string> = {
   open: 'ep:view',
+  search: 'ep:search',
   folder: 'ep:folder-add',
   document: 'ep:document-add',
   upload: 'ep:upload',
@@ -920,6 +1000,8 @@ function nodeActions(node?: KbNode) {
   if (node.type === 'DOCUMENT' && permitted('VIEW', 'kb:document:query')) {
     actions.push({ command: 'open', label: '打开' })
   }
+  if (node.type === 'FOLDER' && canSearchSpace.value)
+    actions.push({ command: 'search', label: '在此目录下搜索' })
   if (node.type === 'FOLDER' && permitted('UPLOAD', 'kb:node:update'))
     actions.push({ command: 'folder', label: '新建子文件夹' })
   if (node.type === 'FOLDER' && permitted('UPLOAD', 'kb:document:update')) {
@@ -993,6 +1075,8 @@ function runAction(command: Command) {
   switch (command) {
     case 'open':
       return openDocument(node.id)
+    case 'search':
+      return searchInFolder(node)
     case 'folder':
       return openTitle(node)
     case 'document':
@@ -1207,9 +1291,16 @@ function openDocument(id: number, keyword?: string) {
 }
 
 watch(() => props.space.id, refresh, { immediate: true })
-watch(() => route.params.folderId, () => {
-  openDocId.value = undefined
-})
+watch(
+  [() => route.params.folderId, () => route.query.searchFolder],
+  ([, folder]) => {
+    closeSpaceSearch()
+    const id = Number(folder)
+    searchFolderId.value = Number.isSafeInteger(id) && id > 0 ? id : 0
+    openDocId.value = undefined
+  },
+  { immediate: true }
+)
 watch(
   [() => route.params.nodeId, () => route.query.match],
   ([value, keyword]) => {
@@ -1352,14 +1443,6 @@ defineExpose({ openDefaultAcl, openDocument })
 </script>
 
 <style scoped>
-.kb-space-search-input {
-  --el-input-height: 22px;
-}
-
-.kb-space-search-input :deep(.el-input-group__append) {
-  padding-inline: 10px;
-}
-
 .kb-breadcrumb {
   display: flex;
   flex-wrap: wrap;

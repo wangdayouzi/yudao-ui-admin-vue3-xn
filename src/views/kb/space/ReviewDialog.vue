@@ -106,7 +106,7 @@ const document = ref<KbDocument>()
 const officePreview = computed(() => {
   const item = document.value
   return item?.node.actions.includes('PREVIEW') &&
-    /\.(docx?|xlsx?|pptx?)$/i.test(item.attachment?.filename ?? '')
+    /\.(pdf|docx?|xlsx?|pptx?)$/i.test(item.attachment?.filename ?? '')
 })
 type AttachmentPreview = Awaited<ReturnType<typeof createAttachmentPreview>>
 const attachmentPreview = ref<AttachmentPreview>()
@@ -116,7 +116,7 @@ watch([visible, document], async ([isOpen, item], _, onCleanup) => {
   attachmentPreview.value = undefined
   previewUnavailable.value = false
   if (!isOpen || !item?.attachment || officePreview.value) return
-  if (!item.node.actions.includes('PREVIEW') || !/\.(pdf|png|jpe?g|gif|webp|txt)$/i.test(item.attachment.filename)) {
+  if (!item.node.actions.includes('PREVIEW') || !/\.(png|jpe?g|gif|webp|txt)$/i.test(item.attachment.filename)) {
     previewUnavailable.value = true
     return
   }

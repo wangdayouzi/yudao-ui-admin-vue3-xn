@@ -93,8 +93,8 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ close: []; file: [item: KbVersion, preview: boolean] }>()
 const labels = ['基准版本', '比较版本']
-const officeFile = /\.(docx?|xlsx?|pptx?)$/i
-const inlineFile = /\.(pdf|png|jpe?g|gif|webp|txt)$/i
+const officeFile = /\.(pdf|docx?|xlsx?|pptx?)$/i
+const inlineFile = /\.(png|jpe?g|gif|webp|txt)$/i
 const previous = props.versions
   .map((item) => item.versionNo)
   .filter((number) => number < props.currentVersion)

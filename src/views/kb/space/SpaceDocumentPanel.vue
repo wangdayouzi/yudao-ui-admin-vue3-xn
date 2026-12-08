@@ -10,6 +10,7 @@
   >
     <template v-if="document">
       <div
+        ref="documentHeader"
         class="mb-8px border-0 border-b border-solid border-[var(--el-border-color-lighter)] pb-8px"
       >
         <div class="flex flex-wrap items-center justify-between gap-x-12px gap-y-6px">
@@ -108,7 +109,7 @@
               >下载文件</el-button
             >
             <el-dropdown
-              v-if="standalone && documentMenu.length"
+              v-if="standalone"
               trigger="click"
               @command="handleDocumentCommand"
             >
@@ -131,7 +132,14 @@
         </div>
       </div>
 
-      <div class="kb-document-content">
+      <div
+        ref="documentContent"
+        class="kb-document-content"
+        :class="{ 'kb-document-content--standalone': standalone }"
+        :style="
+          inlinePreviewHeight ? { '--kb-available-preview-height': inlinePreviewHeight } : undefined
+        "
+      >
         <template v-if="document.type === 'RICH_TEXT' && (standalone || detailOpen)">
           <pre
             v-if="showMarkdownSource"
@@ -528,6 +536,7 @@
 <script setup lang="ts">
 import { createAttachmentPreview } from './kbAttachmentPreview'
 import { useMessage } from '@/hooks/web/useMessage'
+import { useEventListener, useResizeObserver } from '@vueuse/core'
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
 import { resolveComponent } from 'vue'
 import { useRouter } from 'vue-router'
@@ -572,15 +581,40 @@ const props = defineProps<{
   standalone?: boolean
 }>()
 type DocumentCommand = 'move' | 'rename' | 'recycle'
-type DocumentMenuCommand = DocumentCommand | 'export-markdown'
+type DocumentMenuCommand = DocumentCommand | 'export-markdown' | 'locate'
 const emit = defineEmits<{
   changed: []
   favoriteChange: [id: number, selected: boolean]
   collaborate: [node: KbNode, canManageDraft: boolean]
   manage: [node: KbNode, command: DocumentCommand]
+  locate: [id: number]
 }>()
 const message = useMessage()
 const document = ref<KbDocument>()
+const documentHeader = ref<HTMLElement>()
+const documentContent = ref<HTMLElement>()
+const inlinePreviewHeight = ref<string>()
+const previewScrollArea = computed(() =>
+  props.standalone ? documentContent.value?.closest<HTMLElement>('.el-scrollbar__wrap') : undefined
+)
+
+function updateInlinePreviewHeight() {
+  const content = documentContent.value
+  if (!props.standalone || !content?.getClientRects().length) return
+  const scrollArea = previewScrollArea.value
+  const bottom = Math.min(
+    window.innerHeight,
+    scrollArea?.getBoundingClientRect().bottom ?? window.innerHeight
+  )
+  const contentTop = content.getBoundingClientRect().top + (scrollArea?.scrollTop ?? window.scrollY)
+  inlinePreviewHeight.value = `${Math.floor(bottom - contentTop - 16)}px`
+}
+
+// Recalculate when the title wraps, the app viewport changes, or this document opens.
+useResizeObserver([documentHeader, previewScrollArea], updateInlinePreviewHeight)
+useEventListener('resize', updateInlinePreviewHeight)
+watch(documentContent, updateInlinePreviewHeight, { flush: 'post' })
+
 const showMarkdownSource = ref(false)
 const documentSearchKeyword = ref<string>()
 const publishingDraft = ref(false)
@@ -607,7 +641,9 @@ const canExportMarkdown = computed(() => {
 })
 const documentMenu = computed(() => {
   const actions = document.value?.node.actions ?? []
-  const menu: { command: DocumentMenuCommand; label: string }[] = []
+  const menu: { command: DocumentMenuCommand; label: string }[] = [
+    { command: 'locate', label: '所在目录' }
+  ]
   if (actions.includes('EDIT') && checkPermi(['kb:document:update']))
     menu.push({ command: 'rename', label: '重命名' })
   if (actions.includes('MOVE') && checkPermi(['kb:node:update']))
@@ -620,7 +656,10 @@ const documentMenu = computed(() => {
 
 function handleDocumentCommand(command: DocumentMenuCommand) {
   if (command === 'export-markdown') return exportMarkdown()
-  if (document.value) emit('manage', document.value.node, command)
+  const node = document.value?.node
+  if (!node) return
+  if (command === 'locate') return emit('locate', node.id)
+  emit('manage', node, command)
 }
 
 function exportMarkdown(selected?: KbVersion) {
@@ -655,8 +694,8 @@ const selectedVersionNo = ref<number>()
 const versionLoading = ref(false)
 type AttachmentPreview = Awaited<ReturnType<typeof createAttachmentPreview>>
 const versionPreview = ref<AttachmentPreview>()
-const officeFile = /\.(docx?|xlsx?|pptx?)$/i
-const inlineFile = /\.(pdf|png|jpe?g|gif|webp|txt)$/i
+const officeFile = /\.(pdf|docx?|xlsx?|pptx?)$/i
+const inlineFile = /\.(png|jpe?g|gif|webp|txt)$/i
 const currentOffice = computed(() => {
   const item = document.value
   return Boolean(
@@ -1275,6 +1314,14 @@ defineExpose({ openCreate, openDocument, openNumberRules, editDocument })
 }
 .kb-document-content {
   --kb-inline-preview-height: max(280px, calc(100dvh - 210px));
+}
+
+.kb-document-content--standalone {
+  --kb-inline-preview-height: max(280px, 75dvh);
+
+  @media (min-width: 768px) {
+    --kb-inline-preview-height: max(280px, var(--kb-available-preview-height, calc(100dvh - 180px)));
+  }
 }
 
 .kb-rich-content {

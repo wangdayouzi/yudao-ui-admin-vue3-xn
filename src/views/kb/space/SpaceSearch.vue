@@ -2,7 +2,7 @@
   <section class="space-y-3">
     <el-form :inline="true" @submit.prevent="runFirst">
       <div class="kb-search-filters">
-        <el-form-item
+        <el-form-item v-if="!externalKeyword"
           ><el-input
             v-model="query.keyword"
             placeholder="标题、文件名、正文或编号"
@@ -25,6 +25,25 @@
               :value="space.id"
             /> </el-select
         ></el-form-item>
+        <el-form-item v-if="canSelectFolder">
+          <el-select
+            v-model="query.folderId"
+            class="!w-190px"
+            aria-label="搜索目录"
+            :placeholder="query.spaceId ? '整个知识库' : '请先选择知识库'"
+            :disabled="!query.spaceId"
+            :loading="folderLoading"
+            clearable
+            filterable
+          >
+            <el-option
+              v-for="folder in folderOptions"
+              :key="folder.id"
+              :label="folder.label"
+              :value="folder.id"
+            />
+          </el-select>
+        </el-form-item>
         <el-form-item v-if="!lockLabelScope">
           <el-select
             v-model="query.label"
@@ -81,7 +100,9 @@
             /> </el-select
         ></el-form-item>
         <el-form-item>
-          <el-button type="primary" native-type="submit" :loading="loading">搜索</el-button>
+          <el-button type="primary" native-type="submit" :loading="loading">
+            {{ externalKeyword ? '应用筛选' : '搜索' }}
+          </el-button>
           <el-button @click="reset">重置</el-button>
           <el-button v-if="canCreate" type="primary" plain @click="startCreate">
             <Icon icon="ep:plus" class="mr-1" />新增
@@ -154,12 +175,18 @@
         </el-form-item>
       </div>
     </el-form>
-    <el-table v-loading="loading" :data="results" empty-text="没有可访问的匹配内容">
+    <el-table v-loading="loading" :data="results" :empty-text="emptyText || '没有可访问的匹配内容'">
+      <template v-if="$slots.empty" #empty>
+        <slot v-if="!loading" name="empty" />
+      </template>
       <el-table-column label="标题与正文摘要" min-width="290"
         ><template #default="{ row }">
           <el-button link type="primary" @click="openResult(row)">
             <KbSearchText :text="row.title" :keyword="resultKeyword" :words="row.highlightWords" />
           </el-button>
+          <span v-if="documentLocation && row.number" class="ml-8px text-12px text-[var(--el-text-color-secondary)]">
+            {{ row.number }}
+          </span>
           <div
             v-if="row.summary"
             class="line-clamp-2 break-words text-12px leading-18px text-[var(--el-text-color-secondary)]"
@@ -169,8 +196,11 @@
           </div>
         </template></el-table-column
       >
-      <el-table-column prop="number" label="编号" width="140" />
-      <el-table-column label="知识库" min-width="140"
+      <el-table-column v-if="!documentLocation" prop="number" label="编号" width="140" />
+      <el-table-column v-if="documentLocation" label="所属目录" min-width="140">
+        <template #default="{ row }">{{ documentLocation(row.id) }}</template>
+      </el-table-column>
+      <el-table-column v-else label="知识库" min-width="140"
         ><template #default="{ row }">{{
           spaceNames[row.spaceId] ?? '#' + row.spaceId
         }}</template></el-table-column
@@ -295,6 +325,10 @@ import { checkPermi } from '@/utils/permission'
 const props = defineProps<{
   spaces: KbSpace[]; label?: string; spaceId?: number; lockLabelScope?: boolean;
   fixedSpace?: boolean; initialKeyword?: string
+  externalKeyword?: boolean
+  folderId?: number
+  emptyText?: string
+  documentLocation?: (id: number) => string
 }>()
 const emit = defineEmits<{ openDocument: [spaceId: number, nodeId: number, keyword?: string] }>()
 
@@ -302,6 +336,46 @@ const message = useMessage()
 const loading = ref(false)
 const route = useRoute()
 const query = reactive<KbSearchQuery>({ pageNo: 1, pageSize: 10 })
+const canSelectFolder = computed(
+  () => !props.lockLabelScope && !props.fixedSpace && checkPermi(['kb:space:query'])
+)
+const folderOptions = ref<Array<{ id: number; label: string }>>([])
+const folderLoading = ref(false)
+
+watch(
+  () => (canSelectFolder.value ? query.spaceId : undefined),
+  async (spaceId, _, onCleanup) => {
+    query.folderId = undefined
+    folderOptions.value = []
+    folderLoading.value = Boolean(spaceId)
+    if (!spaceId) return
+
+    let current = true
+    onCleanup(() => { current = false })
+    try {
+      const { nodes } = await getTree(spaceId)
+      if (!current) return
+      const byId = new Map(nodes.map((node) => [node.id, node]))
+      folderOptions.value = nodes.filter((node) => node.type === 'FOLDER').map((node) => {
+        const titles = [node.title]
+        const visited = new Set([node.id])
+        let parent = node.parentId == null ? undefined : byId.get(node.parentId)
+        while (parent && !visited.has(parent.id)) {
+          titles.unshift(parent.title)
+          visited.add(parent.id)
+          parent = parent.parentId == null ? undefined : byId.get(parent.parentId)
+        }
+        return { id: node.id, label: titles.join(' / ') }
+      })
+    } catch {
+      // 目录请求失败时，知识库仍可按整库搜索。
+    } finally {
+      if (current) folderLoading.value = false
+    }
+  },
+  { immediate: true }
+)
+
 const labelLoading = ref(false)
 const labelOptions = ref<string[]>([])
 let labelRequest = 0
@@ -472,6 +546,7 @@ async function run() {
     const page = await search({
       ...query,
       keyword,
+      folderId: props.fixedSpace ? props.folderId : (query.spaceId ? query.folderId : undefined),
       updatedFrom: updated.value?.[0]?.toISOString(),
       updatedTo: updated.value?.[1]?.toISOString(),
       attributeFilters: Object.keys(filters).length ? JSON.stringify(filters) : undefined
@@ -536,7 +611,7 @@ function reviewText(row: KbSearchResult) {
 
 watch(
   () => [props.label ?? (props.fixedSpace ? undefined : route.query.label),
-    props.spaceId ?? route.query.spaceId, props.initialKeyword ?? route.query.keyword, props.spaces.length],
+    props.spaceId ?? route.query.spaceId, props.initialKeyword ?? route.query.keyword, props.spaces.length, props.folderId],
   ([label, id, keyword]) => {
     query.label = typeof label === 'string' ? label : undefined
     query.keyword = typeof keyword === 'string' ? keyword : undefined
@@ -555,7 +630,8 @@ function reset() {
   clearAttributeFilters()
   updated.value = undefined
   Object.assign(query, {
-    keyword: undefined,
+    keyword: props.externalKeyword ? props.initialKeyword : undefined,
+    folderId: undefined,
     documentCode: undefined,
     creatorUserId: undefined,
     spaceId: props.lockLabelScope || props.fixedSpace ? props.spaceId : undefined,

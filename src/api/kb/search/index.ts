@@ -18,6 +18,7 @@ export interface KbSearchResult {
 }
 export interface KbSearchQuery {
   spaceId?: number
+  folderId?: number
   keyword?: string
   documentCode?: string
   creatorUserId?: number
