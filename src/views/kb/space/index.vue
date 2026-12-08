@@ -1,23 +1,38 @@
 <template>
   <ContentWrap v-if="!route.params.spaceId">
-    <el-form inline class="-mb-15px" @submit.prevent="searchSpaces">
-      <el-form-item label="知识库名称">
-        <el-input v-model="keyword" class="!w-240px" clearable placeholder="请输入知识库名称" />
-      </el-form-item>
-      <el-form-item>
-        <el-button native-type="submit"><Icon icon="ep:search" />搜索</el-button>
-        <el-button @click="resetSearch"><Icon icon="ep:refresh" />重置</el-button>
+    <el-form
+      inline
+      class="flex flex-wrap items-center justify-between gap-12px"
+      @submit.prevent="searchSpaces"
+    >
+      <div class="flex flex-wrap items-center gap-8px">
+        <el-form-item label="知识库名称" class="!m-0">
+          <el-input
+            v-model="keyword"
+            class="!w-180px sm:!w-240px"
+            clearable
+            placeholder="请输入知识库名称"
+          />
+        </el-form-item>
+        <el-button native-type="submit" class="!ml-0">
+          <Icon icon="ep:search" class="mr-4px" />搜索
+        </el-button>
+        <el-button text class="!ml-0" @click="resetSearch">
+          <Icon icon="ep:refresh" class="mr-4px" />重置
+        </el-button>
+      </div>
+      <div class="flex flex-wrap items-center gap-8px">
+        <el-button v-if="canMaintainDeletedSpaces" text @click="openDeletedSpaces">
+          <Icon icon="ep:delete" class="mr-4px" />已删除的知识库
+        </el-button>
         <el-tooltip :disabled="!creationBlockedReason" :content="creationBlockedReason">
           <span>
             <el-button type="primary" :disabled="Boolean(creationBlockedReason)" @click="openCreate">
-              新建知识库
+              <Icon icon="ep:plus" class="mr-4px" />新建知识库
             </el-button>
           </span>
         </el-tooltip>
-        <el-button v-if="canMaintainDeletedSpaces" @click="openDeletedSpaces">
-          已删除的知识库
-        </el-button>
-      </el-form-item>
+      </div>
     </el-form>
   </ContentWrap>
   <ContentWrap v-if="!route.params.spaceId">
@@ -41,21 +56,16 @@
           </div>
         </template>
       </el-table-column>
-      <el-table-column label="可见范围" width="130" align="center">
-        <template #default="{ row }">
-          <el-tag size="small" effect="plain">{{
-            visibilityLabels[row.visibility as KbVisibility]
-          }}</el-tag>
-        </template>
-      </el-table-column>
       <el-table-column label="维护组织" width="120" align="center">
         <template #default="{ row }">{{ organizationName(row.orgId) }}</template>
       </el-table-column>
       <el-table-column label="文档/文件" width="110" align="center">
-        <template #default="{ row }">{{ row.documents }} / {{ row.files }}</template>
+        <template #default="{ row }">
+          {{ formatDocumentCounts(statistics.get(row.id)) }}
+        </template>
       </el-table-column>
-      <el-table-column label="成员" width="80" align="center">
-        <template #default="{ row }">{{ row.members }}</template>
+      <el-table-column label="管理员" width="80" align="center">
+        <template #default="{ row }">{{ statistics.get(row.id)?.administrators ?? '—' }}</template>
       </el-table-column>
       <el-table-column label="创建时间" width="170" align="center">
         <template #default="{ row }">{{ kbTime(row.createdAt) }}</template>
@@ -169,16 +179,6 @@
               :label="label"
               :value="value" /></el-select
         ></el-form-item>
-        <el-form-item label="可见范围">
-          <el-select v-model="form.visibility" class="!w-full">
-            <el-option
-              v-for="(label, value) in visibilityLabels"
-              :key="value"
-              :label="label"
-              :value="value"
-            />
-          </el-select>
-        </el-form-item>
       </template>
       <el-form-item v-if="mode === 'create' || mode === 'admins'" label="管理员" required>
         <div v-if="selectedAdmins.length" class="mb-4px flex w-full flex-wrap gap-6px">
@@ -212,20 +212,6 @@
             scope="CREATE"
             :resource-id="form.orgId"
         /></div>
-      </el-form-item>
-      <el-form-item
-        v-if="mode === 'edit' && form.visibility !== dialogSpace?.visibility"
-        label="公开链接"
-      >
-        <el-checkbox v-model="revokePublicLinks"
-          >同时撤销本库的有效公开链接</el-checkbox
-        >
-        <span v-if="publicLinkCount === null" class="ml-8px text-[var(--el-color-warning)]">
-          公开链接数量暂时无法确认
-        </span>
-        <span v-else-if="publicLinkCount > 0" class="ml-8px">
-          当前 {{ publicLinkCount }} 条
-        </span>
       </el-form-item>
     </el-form>
     <template #footer>
@@ -273,7 +259,7 @@ import { ElMessageBox } from 'element-plus'
 import * as api from '@/api/kb/space'
 import { listTemplateOrganizations, pagePersonal } from '@/api/kb/workspace'
 import { useRoute, useRouter } from 'vue-router'
-import type { DeletedKbSpace, KbCover, KbGrant, KbOrganization, KbSpace, KbVisibility } from '@/api/kb/space'
+import type { DeletedKbSpace, KbCover, KbGrant, KbOrganization, KbSpace } from '@/api/kb/space'
 import { checkPermi } from '@/utils/permission'
 import SpaceGrantEditor from './SpaceGrantEditor.vue'
 import SpaceNodePanel from './SpaceNodePanel.vue'
@@ -297,8 +283,6 @@ function resetSearch() {
 const groupSpaceIds = ref<number[]>()
 const templates = ref<{ id: number; name: string }[]>([])
 const templateId = ref<number>()
-const publicLinkCount = ref<number | null>(null)
-const revokePublicLinks = ref(true)
 const loading = ref(false)
 const saving = ref(false)
 const spaces = ref<KbSpace[]>([])
@@ -348,7 +332,6 @@ const form = reactive({
   orgId: 0,
   name: '',
   description: '',
-  visibility: 'ORGANIZATION' as KbVisibility,
   cover: 'BLUE' as KbCover
 })
 const coverLabels = { BLUE: '蓝色', GREEN: '绿色', AMBER: '琥珀', SLATE: '灰色' }
@@ -372,19 +355,13 @@ function removeAdmin(id: number) {
 
 const requestId = ref('')
 const grants = ref<KbGrant[]>([])
-// 「仅本组织」需要至少一条发现授权，否则建库后除管理员外无人可见；建库时默认预填本组织。
 function orgGrant(): KbGrant {
   return {
     subjectType: 'ORG',
     subjectId: form.orgId,
-    includeDescendants: false,
+    includeDescendants: true,
     actions: [...api.KB_ACTIONS]
   }
-}
-const visibilityLabels: Record<KbVisibility, string> = {
-  ORGANIZATION: '仅本组织',
-  GRANTED: '指定主体共享',
-  INTERNAL: '全公司可见'
 }
 const visibleSpaces = computed(() =>
   spaces.value.filter(
@@ -421,6 +398,26 @@ async function refresh() {
 
 const page = ref(1)
 const pageSpaces = computed(() => visibleSpaces.value.slice((page.value - 1) * 20, page.value * 20))
+const statistics = ref(new Map<number, api.KbSpaceStatistics>())
+
+function formatDocumentCounts(row?: api.KbSpaceStatistics) {
+  return row?.files == null ? '—' : `${row.documents - row.files} / ${row.files}`
+}
+
+watch(
+  [pageSpaces, () => route.params.spaceId],
+  async ([rows, spaceId], _, onCleanup) => {
+    statistics.value.clear()
+    if (spaceId || !rows.length) return
+    let current = true
+    onCleanup(() => (current = false))
+    const result: api.KbSpaceStatistics[] = await api
+      .listSpaceStatistics(rows.map((row) => row.id))
+      .catch(() => [])
+    if (current) statistics.value = new Map(result.map((row) => [row.id, row] as const))
+  },
+  { immediate: true }
+)
 watch([appliedKeyword, groupSpaceIds], () => (page.value = 1))
 watch(
   visibleSpaces,
@@ -552,7 +549,6 @@ async function openCreate() {
     orgId: creationOrganizations.value[0]?.id ?? 0,
     name: '',
     description: '',
-    visibility: 'ORGANIZATION',
     cover: 'BLUE'
   })
   requestId.value = crypto.randomUUID()
@@ -562,21 +558,14 @@ async function openCreate() {
   formOpen.value = true
 }
 
-async function loadPublicLinkCount(id: number) {
-  revokePublicLinks.value = true
-  publicLinkCount.value = await request.get<number>({
-    url: '/kb/space/public-share-count',
-    params: { id }
-  }).catch(() => null)
-}
-
 async function openEdit(space?: KbSpace) {
   const target = space ?? activeSpace.value
   if (!target?.canManage) return
-  dialogSpace.value = target
+  const latest = await api.getSpace(target.id)
+  if (!latest.canManage) return
+  dialogSpace.value = latest
   mode.value = 'edit'
-  Object.assign(form, target)
-  await loadPublicLinkCount(target.id)
+  Object.assign(form, latest)
   formOpen.value = true
 }
 
@@ -610,7 +599,6 @@ async function submit() {
   const details = {
     name: form.name.trim(),
     description: form.description,
-    visibility: form.visibility,
     cover: form.cover
   }
   const admins = selectedAdmins.value.map((admin) => Number(admin.id))
@@ -632,11 +620,16 @@ async function submit() {
     message.warning('请选择授权主体和操作权限')
     return
   }
+  if (mode.value === 'create' && !grants.value.some((grant) => grant.actions.includes('DISCOVER'))) {
+    message.warning('请至少为一个授权主体勾选「发现」')
+    return
+  }
   saving.value = true
   try {
     if (mode.value === 'create') {
       const input = {
         ...details,
+        visibility: 'GRANTED' as const,
         orgId: form.orgId,
         requestId: requestId.value,
         admins,
@@ -653,13 +646,10 @@ async function submit() {
       }
     } else if (target?.canManage) {
       if (mode.value === 'edit') {
-        if (details.visibility !== target.visibility) {
-          await message.confirm('更改可见范围将改变可发现此库的人员。确定保存？')
-        }
         await api.updateSpace(target.id, {
           ...details,
           revision: target.revision,
-          revokePublicLinks: details.visibility !== target.visibility && revokePublicLinks.value
+          visibility: target.visibility
         })
       } else {
         await api.saveAdministrators(target.id, target.revision, admins)

@@ -1,6 +1,8 @@
 import { Layout } from '@/utils/routerHelper'
+import type { RouteParams } from 'vue-router'
 
 const { t } = useI18n()
+const kbSpaceTabKey = ({ spaceId }: RouteParams) => `/kb/space/${spaceId}`
 /**
  * redirect: noredirect        当设置 noredirect 的时候该路由在面包屑导航中不可被点击
  * name:'router-name'          设定路由的名字，一定要填写不然使用<keep-alive>时会出现各种问题
@@ -1264,6 +1266,7 @@ remainingRouter.push({
       component: () => import('@/views/kb/space/index.vue'),
       meta: {
         title: '知识库详情',
+        tabKey: kbSpaceTabKey,
         hidden: true,
         canTo: true,
         activeMenu: '/kb/space',
@@ -1275,7 +1278,8 @@ remainingRouter.push({
       name: 'KbFolderDetail',
       component: () => import('@/views/kb/space/index.vue'),
       meta: {
-        title: '文件夹详情',
+        title: '知识库详情',
+        tabKey: kbSpaceTabKey,
         hidden: true,
         canTo: true,
         activeMenu: '/kb/space',

@@ -12,6 +12,9 @@
         <el-descriptions-item v-if="publishedAt" label="发布时间">{{
           kbTime(publishedAt)
         }}</el-descriptions-item>
+        <el-descriptions-item v-if="versionNo" label="当前版本">v{{ versionNo }}</el-descriptions-item>
+        <el-descriptions-item v-if="creator" label="创建人">{{ creator }}</el-descriptions-item>
+        <el-descriptions-item v-if="createdAt" label="创建时间">{{ kbTime(createdAt) }}</el-descriptions-item>
         <el-descriptions-item v-for="field in fields" :key="field.code" :label="field.name">
           {{ display(field) }}
         </el-descriptions-item>
@@ -85,6 +88,9 @@ const props = defineProps<{
   canEdit: boolean
   number: string | null
   publishedAt: string | null
+  versionNo?: number
+  creator?: string
+  createdAt?: string | null
   spaceId?: number
 }>()
 const emit = defineEmits<{ changed: [] }>()
@@ -116,6 +122,9 @@ const hasInfo = computed(() =>
   Boolean(
     props.number ||
     props.publishedAt ||
+    props.versionNo ||
+    props.creator ||
+    props.createdAt ||
     review.value ||
     fields.value.length ||
     metadata.value?.labels.length

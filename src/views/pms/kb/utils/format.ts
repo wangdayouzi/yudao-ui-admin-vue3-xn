@@ -5,6 +5,7 @@ import { PmsKnowledgeDocumentStatus, PmsKnowledgeObjectType } from './constants'
 
 /** 格式化编号规则的选项标签 */
 export function formatKnowledgeNumberRuleLabel(rule: NumberRuleVO) {
+  if (rule.formatTemplate) return `${rule.name}（${rule.formatTemplate}，${rule.digits} 位流水）`
   const parts = [rule.prefix, rule.yearlyReset ? '年份' : '', `${rule.digits} 位流水`]
   return `${rule.name}（${parts.filter(Boolean).join(' + ')}）`
 }

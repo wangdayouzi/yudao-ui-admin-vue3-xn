@@ -9,7 +9,7 @@
             class="!w-220px"
             clearable
         /></el-form-item>
-        <el-form-item v-if="!lockLabelScope"
+        <el-form-item v-if="!lockLabelScope && !fixedSpace"
           ><el-select
             v-model="query.spaceId"
             class="!w-130px"
@@ -87,6 +87,15 @@
             <Icon icon="ep:plus" class="mr-1" />新增
           </el-button>
         </el-form-item>
+      </div>
+      <div class="kb-search-filters mt-8px" aria-label="自定义属性筛选">
+        <span class="text-13px text-[var(--el-text-color-secondary)]">自定义属性</span>
+        <span v-if="!query.spaceId" class="text-13px text-[var(--el-text-color-secondary)]">
+          选择知识库后可按该库的属性筛选
+        </span>
+        <span v-else-if="!fields.length && !attributeLoadFailed" class="text-13px text-[var(--el-text-color-secondary)]">
+          {{ attributeLoading ? '正在加载…' : '该知识库暂无可筛选属性' }}
+        </span>
         <el-button v-if="attributeLoadFailed" link type="primary" @click="attributeReload++"
           >重试加载属性</el-button
         >
@@ -146,11 +155,18 @@
       </div>
     </el-form>
     <el-table v-loading="loading" :data="results" empty-text="没有可访问的匹配内容">
-      <el-table-column label="标题" min-width="160"
+      <el-table-column label="标题与正文摘要" min-width="290"
         ><template #default="{ row }">
           <el-button link type="primary" @click="openResult(row)">
-            <KbSearchText :text="row.title" :keyword="resultKeyword" />
+            <KbSearchText :text="row.title" :keyword="resultKeyword" :words="row.highlightWords" />
           </el-button>
+          <div
+            v-if="row.summary"
+            class="line-clamp-2 break-words text-12px leading-18px text-[var(--el-text-color-secondary)]"
+            :title="row.summary"
+          >
+            <KbSearchText :text="row.summary" :keyword="resultKeyword" :words="row.highlightWords" />
+          </div>
         </template></el-table-column
       >
       <el-table-column prop="number" label="编号" width="140" />
@@ -170,9 +186,9 @@
       <el-table-column label="标签" min-width="120">
         <template #default="{ row }">
           <div v-if="row.labels?.length" class="flex flex-wrap gap-4px">
-            <el-tag v-for="tag in row.labels" :key="tag" size="small" effect="plain">{{
-              tag
-            }}</el-tag>
+            <el-tag v-for="tag in row.labels" :key="tag" size="small" effect="plain">
+              <KbSearchText :text="tag" :keyword="resultKeyword" :words="row.highlightWords" />
+            </el-tag>
           </div>
           <span v-else class="text-12px text-[var(--el-text-color-secondary)]">—</span>
         </template>
@@ -190,12 +206,12 @@
               :title="entry.name + '：' + entry.text"
             >
               <span class="text-[var(--el-text-color-secondary)]">{{ entry.name }}:</span>
-              {{ entry.text }}
+              <KbSearchText :text="entry.text" :keyword="resultKeyword" :words="row.highlightWords" />
             </span>
             <el-tooltip v-if="hiddenAttributeCount(row)" placement="top">
               <template #content>
                 <div v-for="entry in attributeEntries(row)" :key="entry.name">
-                  {{ entry.name }}：{{ entry.text }}
+                  {{ entry.name }}：<KbSearchText :text="entry.text" :keyword="resultKeyword" :words="row.highlightWords" />
                 </div>
               </template>
               <el-tag size="small" effect="plain">+{{ hiddenAttributeCount(row) }}</el-tag>
@@ -204,17 +220,12 @@
           <span v-else class="text-12px text-[var(--el-text-color-secondary)]">—</span>
         </template>
       </el-table-column>
-      <el-table-column prop="creatorUserId" label="创建人 ID" width="100" />
+      <el-table-column label="创建人" min-width="105">
+        <template #default="{ row }">{{ row.creatorName || '—' }}</template>
+      </el-table-column>
       <el-table-column label="更新时间" width="180"
         ><template #default="{ row }">{{ kbTime(row.updatedAt, '') }}</template></el-table-column
       >
-      <el-table-column label="摘要" min-width="240">
-        <template #default="{ row }">
-          <button v-if="row.summary" type="button" class="kb-search-summary" @click="openResult(row)">
-            <KbSearchText :text="row.summary" :keyword="resultKeyword" />
-          </button>
-        </template>
-      </el-table-column>
     </el-table>
     <el-pagination
       v-model:current-page="query.pageNo"
@@ -273,7 +284,6 @@ import {
   type ReviewResult
 } from '@/api/kb/metadata'
 import UserSelect from '@/views/system/user/components/UserSelect.vue'
-import { getSimpleUserList } from '@/api/system/user'
 import type { KbSpace } from '@/api/kb/space'
 import { kbTime } from './kbTime'
 import { multiText } from './kbAttributes'
@@ -282,7 +292,10 @@ import SpaceDocumentPanel from './SpaceDocumentPanel.vue'
 import { getTree, type KbTree } from '@/api/kb/node'
 import { checkPermi } from '@/utils/permission'
 
-const props = defineProps<{ spaces: KbSpace[]; label?: string; spaceId?: number; lockLabelScope?: boolean }>()
+const props = defineProps<{
+  spaces: KbSpace[]; label?: string; spaceId?: number; lockLabelScope?: boolean;
+  fixedSpace?: boolean; initialKeyword?: string
+}>()
 const emit = defineEmits<{ openDocument: [spaceId: number, nodeId: number, keyword?: string] }>()
 
 const message = useMessage()
@@ -316,7 +329,7 @@ const creatableSpaces = computed(() =>
   props.spaces.filter((space) => space.actions.includes('UPLOAD'))
 )
 const canCreate = computed(
-  () => checkPermi(['kb:document:update']) && creatableSpaces.value.length > 0
+  () => !props.fixedSpace && checkPermi(['kb:document:update']) && creatableSpaces.value.length > 0
 )
 const createSpaceVisible = ref(false)
 const createSpaceId = ref<number>()
@@ -356,6 +369,7 @@ function openResult(row: KbSearchResult) {
 const total = ref(0)
 const fields = ref<AttributeDefinition[]>([])
 const attributeLoadFailed = ref(false)
+const attributeLoading = ref(false)
 const attributeReload = ref(0)
 /** 跨库搜索时按 spaceId 缓存属性定义，用于把属性 code 还原成名称、识别多选类型。 */
 const definitionsBySpace = ref<Record<number, AttributeDefinition[]>>({})
@@ -411,6 +425,7 @@ watch(
     fields.value = []
     clearAttributeFilters()
     attributeLoadFailed.value = false
+    attributeLoading.value = Boolean(spaceId)
     if (!spaceId) return
     try {
       const definitions = await listDefinitions(spaceId)
@@ -419,6 +434,8 @@ watch(
       fields.value = definitions.filter((field) => field.enabled !== false)
     } catch {
       if (current) attributeLoadFailed.value = true
+    } finally {
+      if (current) attributeLoading.value = false
     }
   },
   { flush: 'sync' }
@@ -517,35 +534,9 @@ function reviewText(row: KbSearchResult) {
   return reviewLabels[row.reviewStatus as ReviewResult] ?? row.reviewStatus
 }
 
-let creatorNames: Map<number, string> | undefined
-let creatorNamesLoading: Promise<Map<number, string>> | undefined
-
-/** 搜索响应只有创建人 ID；导出前按需拉一次用户精简列表换成姓名，失败则退回 ID。 */
-function loadCreatorNames(): Promise<Map<number, string>> {
-  if (creatorNames) return Promise.resolve(creatorNames)
-  if (creatorNamesLoading) return creatorNamesLoading
-  const request = getSimpleUserList()
-    .then((users) => {
-      const map = new Map(users.map((user) => [user.id, user.nickname || String(user.id)]))
-      creatorNames = map
-      return map
-    })
-    .catch(() => {
-      const map = new Map<number, string>()
-      creatorNames = map
-      return map
-    })
-    .finally(() => {
-      creatorNamesLoading = undefined
-    })
-  creatorNamesLoading = request
-  return request
-}
-
-/** 导出当前页为 UTF-8 BOM 的 CSV，列与后端搜索页展示口径一致。 */
-
 watch(
-  () => [props.label ?? route.query.label, props.spaceId ?? route.query.spaceId, route.query.keyword, props.spaces.length],
+  () => [props.label ?? (props.fixedSpace ? undefined : route.query.label),
+    props.spaceId ?? route.query.spaceId, props.initialKeyword ?? route.query.keyword, props.spaces.length],
   ([label, id, keyword]) => {
     query.label = typeof label === 'string' ? label : undefined
     query.keyword = typeof keyword === 'string' ? keyword : undefined
@@ -567,7 +558,7 @@ function reset() {
     keyword: undefined,
     documentCode: undefined,
     creatorUserId: undefined,
-    spaceId: props.lockLabelScope ? props.spaceId : undefined,
+    spaceId: props.lockLabelScope || props.fixedSpace ? props.spaceId : undefined,
     label: props.lockLabelScope ? props.label : undefined,
     attributeCode: undefined,
     attributeValue: undefined,
@@ -578,20 +569,6 @@ function reset() {
 </script>
 
 <style scoped>
-.kb-search-summary {
-  padding: 0;
-  color: inherit;
-  text-align: left;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-  background: none;
-  border: 0;
-}
-
-.kb-search-summary:hover {
-  text-decoration: underline;
-}
-
 .kb-search-filters {
   display: flex;
   flex-wrap: wrap;

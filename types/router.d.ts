@@ -1,4 +1,4 @@
-import type { RouteRecordRaw } from 'vue-router'
+import type { RouteParams, RouteRecordRaw } from 'vue-router'
 import { defineComponent } from 'vue'
 
 /**
@@ -45,6 +45,7 @@ declare module 'vue-router' {
     icon?: string
     noCache?: boolean
     viewKey?: string
+    tabKey?: (params: RouteParams) => string
     breadcrumb?: boolean
     affix?: boolean
     activeMenu?: string

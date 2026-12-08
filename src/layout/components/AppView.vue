@@ -40,7 +40,10 @@ provide('reload', reload)
     <router-view v-if="routerAlive">
       <template #default="{ Component, route }">
         <keep-alive :include="getCaches">
-          <component :is="Component" :key="route.meta.viewKey || route.fullPath" />
+          <component
+            :is="Component"
+            :key="route.meta.tabKey?.(route.params) || route.meta.viewKey || route.fullPath"
+          />
         </keep-alive>
       </template>
     </router-view>

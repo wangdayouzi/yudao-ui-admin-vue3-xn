@@ -41,6 +41,15 @@ export const useTagsViewStore = defineStore('tagsView', {
       if (view.meta?.noTagsView) return
       const visitedView = Object.assign({}, view, { title: view.meta?.title || 'no-name' })
 
+      const tabKey = view.meta.tabKey?.(view.params)
+      if (tabKey) {
+        const index = this.visitedViews.findIndex((v) => v.meta.tabKey?.(v.params) === tabKey)
+        if (index !== -1) {
+          this.visitedViews.splice(index, 1, visitedView)
+          return
+        }
+      }
+
       if (visitedView.meta) {
         const titleSuffixList: string[] = []
         this.visitedViews.forEach((v) => {

@@ -37,16 +37,21 @@ export interface KbSpace {
   actions: KbAction[]
   canManage: boolean
   cover: KbCover
-  documents: number
-  files: number
-  members: number
-  creatorId: number | null
   createdAt: string | null
+}
+
+export interface KbSpaceStatistics {
+  id: number
+  documents: number
+  folders: number
+  files: number
+  administrators: number
 }
 
 export interface KbGrant {
   subjectType: KbSubjectType
   subjectId: number
+  subjectName?: string | null
   includeDescendants: boolean
   actions: KbAction[]
   expiresAt?: string | null
@@ -55,6 +60,11 @@ export interface KbGrant {
 type KbSpaceDetails = Pick<KbSpace, 'name' | 'description' | 'visibility' | 'cover'>
 
 export const listSpaces = () => request.get<KbSpace[]>({ url: '/kb/space/list' })
+export const listSpaceStatistics = (ids: number[]) =>
+  request.get<KbSpaceStatistics[]>({
+    url: '/kb/space/statistics',
+    params: { ids: ids.join(',') }
+  })
 export const getSpace = (id: number) =>
   request.get<KbSpace>({ url: '/kb/space/get', params: { id } })
 export const listCreationOrganizations = () =>

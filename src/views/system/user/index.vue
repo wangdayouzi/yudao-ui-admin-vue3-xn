@@ -191,11 +191,14 @@
                 </el-button>
                 <el-dropdown
                   @command="(command) => handleCommand(command, scope.row)"
-                  v-hasPermi="[
-                    'system:user:delete',
-                    'system:user:update-password',
-                    'system:permission:assign-user-role'
-                  ]"
+                  v-if="
+                    canTransferTenant() ||
+                    checkPermi([
+                      'system:user:delete',
+                      'system:user:update-password',
+                      'system:permission:assign-user-role'
+                    ])
+                  "
                 >
                   <el-button type="primary" link><Icon icon="ep:d-arrow-right" /> 更多</el-button>
                   <template #dropdown>
@@ -217,6 +220,9 @@
                         v-if="checkPermi(['system:permission:assign-user-role'])"
                       >
                         <Icon icon="ep:circle-check" />分配角色
+                      </el-dropdown-item>
+                      <el-dropdown-item v-if="canTransferTenant()" command="transferTenant">
+                        <Icon icon="ep:switch" />迁移租户
                       </el-dropdown-item>
                     </el-dropdown-menu>
                   </template>
@@ -241,18 +247,21 @@
   <UserImportForm ref="importFormRef" @success="getList" />
   <!-- 分配角色 -->
   <UserAssignRoleForm ref="assignRoleFormRef" @success="getList" />
+  <UserTenantTransferForm ref="tenantTransferFormRef" @success="getList" />
   <!-- 批量修改角色 -->
   <UserAssignRoleBatchForm ref="assignRoleBatchFormRef" @success="handleAssignRoleBatchSuccess" />
 </template>
 <script lang="ts" setup>
 import { ElMessageBox } from 'element-plus'
 import { DICT_TYPE, getIntDictOptions } from '@/utils/dict'
-import { checkPermi } from '@/utils/permission'
+import { checkPermi, checkRole } from '@/utils/permission'
+import { getTenantId, getVisitTenantId } from '@/utils/auth'
 import { dateFormatter } from '@/utils/formatTime'
 import download from '@/utils/download'
 import { CommonStatusEnum } from '@/utils/constants'
 import * as UserApi from '@/api/system/user'
 import UserForm from './UserForm.vue'
+import UserTenantTransferForm from './UserTenantTransferForm.vue'
 import UserImportForm from './UserImportForm.vue'
 import UserAssignRoleForm from './UserAssignRoleForm.vue'
 import UserAssignRoleBatchForm from './UserAssignRoleBatchForm.vue'
@@ -357,6 +366,12 @@ const handleExport = async () => {
 }
 
 /** 操作分发 */
+const tenantTransferFormRef = ref<InstanceType<typeof UserTenantTransferForm>>()
+const canTransferTenant = () =>
+  Number(getTenantId()) === 1 &&
+  [123, 124].includes(Number(getVisitTenantId())) &&
+  checkRole(['super_admin'])
+
 const handleCommand = (command: string, row: UserApi.UserVO) => {
   switch (command) {
     case 'handleDelete':
@@ -364,6 +379,9 @@ const handleCommand = (command: string, row: UserApi.UserVO) => {
       break
     case 'handleResetPwd':
       handleResetPwd(row)
+      break
+    case 'transferTenant':
+      tenantTransferFormRef.value?.open(row, Number(getVisitTenantId()))
       break
     case 'handleRole':
       handleRole(row)

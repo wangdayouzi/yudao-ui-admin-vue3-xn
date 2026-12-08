@@ -4,7 +4,7 @@
       <div>
         <div class="text-18px font-600">流水号规则</div>
         <div class="mt-4px text-12px text-[var(--el-text-color-secondary)]">
-          在这里定义通用编号格式；到知识库的“文档编号规则”中选择应用范围。新文档保存时自动取号。
+          在这里定义编号格式和重置周期，知识库可选用同一条规则共用流水。
         </div>
       </div>
       <el-button type="primary" v-hasPermi="['infra:number-rule:update']" @click="open()">新增规则</el-button>
@@ -26,25 +26,44 @@
       </el-table-column>
     </el-table>
   </ContentWrap>
-  <Dialog v-model="visible" :title="form.id ? '编辑规则' : '新增规则'" width="560px">
+  <Dialog v-model="visible" :title="form.id ? '编辑规则' : '新增规则'" width="min(92vw, 680px)">
     <el-form :model="form" label-width="105px">
       <el-form-item label="规则编码" required>
-        <el-input v-model="form.code" :disabled="!!form.id && !!form.lastNo" placeholder="如 EXTERNAL_DOC" />
+        <el-input v-model="form.code" :disabled="locked" placeholder="如 EXTERNAL_DOC" />
       </el-form-item>
       <el-form-item label="规则名称" required><el-input v-model="form.name" /></el-form-item>
-      <el-form-item label="固定前缀"><el-input v-model="form.prefix" :disabled="!!form.id && !!form.lastNo" placeholder="如 Q200-" /></el-form-item>
+      <el-form-item label="编号格式" :error="formatError" required>
+        <el-input v-model="template" :disabled="locked" maxlength="2048" placeholder="如 SOP-{YYYYMM}-{SEQ}-QA" />
+        <div v-if="!locked" class="mt-8px flex flex-wrap gap-6px">
+          <el-button v-for="token in tokens" :key="token" size="small" class="!ml-0" @click="template += token">
+            {{ token }}
+          </el-button>
+        </div>
+        <div class="text-12px text-[var(--el-text-color-secondary)]">
+          直接输入前缀、后缀和分隔符，{SEQ} 必须出现一次。花括号用双写表示。
+        </div>
+      </el-form-item>
       <el-form-item label="流水号位数" required>
-        <el-input-number v-model="form.digits" :min="1" :max="16" :disabled="!!form.id && !!form.lastNo" />
+        <el-input-number v-model="form.digits" :min="1" :max="16" :disabled="locked" />
       </el-form-item>
       <el-form-item label="起始值" required>
-        <el-input-number v-model="form.startNo" :min="1" :disabled="!!form.id && !!form.lastNo" />
+        <el-input-number v-model="form.startNo" :min="1" :max="Number.MAX_SAFE_INTEGER" :disabled="locked" />
       </el-form-item>
-      <el-form-item label="每年重置">
-        <el-switch v-model="form.yearlyReset" :disabled="!!form.id && !!form.lastNo" />
-        <span class="ml-8px text-12px text-[var(--el-text-color-secondary)]">启用时自动在前缀后加入年份</span>
+      <el-form-item label="重置周期">
+        <el-select v-model="cycle" :disabled="locked" class="!w-220px">
+          <el-option label="连续递增" value="NONE" />
+          <el-option label="按年重置" value="YEAR" />
+          <el-option label="按月重置" value="MONTH" />
+        </el-select>
       </el-form-item>
       <el-form-item label="状态"><el-switch :model-value="form.status === 0" @update:model-value="form.status = $event ? 0 : 1" /></el-form-item>
-      <el-form-item label="格式预览">{{ preview(form) }}</el-form-item>
+      <el-form-item label="编号预览">
+        <div class="min-w-0 break-all">
+          <div>下一号 {{ preview(draftRule) }}</div>
+          <div>再下一号 {{ preview(draftRule, 1) }}</div>
+          <div v-if="cycle !== 'NONE'">下周期首号 {{ preview(draftRule, 0, nextPeriod) }}</div>
+        </div>
+      </el-form-item>
     </el-form>
     <template #footer>
       <el-button @click="visible = false">取消</el-button>
@@ -54,7 +73,7 @@
 </template>
 
 <script setup lang="ts">
-import { getNumberRules, saveNumberRule, type NumberRuleVO } from '@/api/infra/number-rule'
+import { getNumberRules, saveNumberRule, type NumberResetCycle, type NumberRuleVO } from '@/api/infra/number-rule'
 
 defineOptions({ name: 'InfraNumberRule' })
 const message = useMessage()
@@ -64,12 +83,65 @@ const visible = ref(false)
 const rules = ref<NumberRuleVO[]>([])
 const empty = (): NumberRuleVO => ({ code: '', name: '', prefix: '', digits: 4, startNo: 1, yearlyReset: false, status: 0 })
 const form = ref<NumberRuleVO>(empty())
+const template = ref('')
+const cycle = ref<NumberResetCycle>('NONE')
+const tokens = ['{SEQ}', '{YYYY}', '{YY}', '{MM}', '{DD}', '{YYYYMM}', '{YYYYMMDD}']
+const locked = computed(() => Boolean(form.value.id && Number(form.value.lastNo) > 0))
+const formatError = computed(() => {
+  if (locked.value) return ''
+  const matches = Array.from(template.value.matchAll(/\{\{|}}|\{([A-Z]+)}|[{}]/g))
+  if (matches.some(([raw, token]) => token ? !tokens.includes(raw) : raw.length === 1)) {
+    return '存在未知占位符或未配对的花括号'
+  }
+  const segments = matches.map((match) => match[1])
+  if (segments.filter((token) => token === 'SEQ').length !== 1) return '请保留一个 {SEQ}'
+  const hasYear = segments.some((token) => token === 'YYYY' || token === 'YYYYMM' || token === 'YYYYMMDD')
+  const hasMonth = segments.some((token) => token === 'MM' || token === 'YYYYMM' || token === 'YYYYMMDD')
+  if (cycle.value === 'YEAR' && !hasYear) return '按年重置须包含四位年份'
+  if (cycle.value === 'MONTH' && (!hasYear || !hasMonth)) return '按月重置须包含四位年份和月份'
+  return ''
+})
+const draftRule = computed<NumberRuleVO>(() => locked.value ? form.value : {
+  ...form.value, formatTemplate: template.value, resetCycle: cycle.value
+})
+const nextPeriod = computed(() => {
+  const now = new Date()
+  return cycle.value === 'YEAR'
+    ? new Date(now.getFullYear() + 1, 0, 1)
+    : new Date(now.getFullYear(), now.getMonth() + 1, 1)
+})
 
-function preview(rule: NumberRuleVO) {
-  return `${rule.prefix || ''}${rule.yearlyReset ? new Date().getFullYear() : ''}${String(rule.startNo || 1).padStart(rule.digits || 1, '0')}`
+function ruleTemplate(rule: NumberRuleVO) {
+  const prefix = (rule.prefix || '').replace(/[{}]/g, (brace) => brace + brace)
+  return rule.formatTemplate || `${prefix}${rule.yearlyReset ? '{YYYY}' : ''}{SEQ}`
+}
+
+function preview(rule: NumberRuleVO, offset = 0, date = new Date()) {
+  const year = date.getFullYear()
+  const month = date.getMonth() + 1
+  const reset = rule.resetCycle || (rule.yearlyReset ? 'YEAR' : 'NONE')
+  const newPeriod = (reset === 'YEAR' && year !== rule.lastYear) ||
+    (reset === 'MONTH' && year * 100 + month !== rule.lastPeriod)
+  const start = Number(rule.startNo)
+  const next = (newPeriod ? start : Math.max(start, Number(rule.lastNo || 0) + 1)) + offset
+  if (!Number.isSafeInteger(next) || next < 1) return '—'
+  if (String(next).length > rule.digits) return '流水已超出位数'
+  const dates = {
+    YYYY: String(year), YY: String(year).slice(-2), MM: String(month).padStart(2, '0'),
+    DD: String(date.getDate()).padStart(2, '0')
+  }
+  const segments: Record<string, string> = {
+    ...dates, YYYYMM: dates.YYYY + dates.MM, YYYYMMDD: dates.YYYY + dates.MM + dates.DD,
+    SEQ: String(next).padStart(rule.digits, '0')
+  }
+  return ruleTemplate(rule).replace(/\{\{|}}|\{([A-Z]+)}/g, (match, token: string | undefined) => {
+    return token ? segments[token] ?? match : match[0]
+  })
 }
 function open(rule?: NumberRuleVO) {
   form.value = rule ? { ...rule } : empty()
+  template.value = ruleTemplate(form.value)
+  cycle.value = form.value.resetCycle || (form.value.yearlyReset ? 'YEAR' : 'NONE')
   visible.value = true
 }
 async function load() {
@@ -78,9 +150,10 @@ async function load() {
 }
 async function save() {
   if (!form.value.code || !form.value.name) return message.warning('请填写规则编码和名称')
+  if (formatError.value) return message.warning(formatError.value)
   saving.value = true
   try {
-    await saveNumberRule(form.value)
+    await saveNumberRule(draftRule.value)
     visible.value = false
     message.success('保存成功')
     await load()

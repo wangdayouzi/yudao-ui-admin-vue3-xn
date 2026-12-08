@@ -1,15 +1,43 @@
 <template>
-  <input ref="folderInput" type="file" hidden multiple webkitdirectory @change="pickFolder" />
-  <Dialog v-model="visible" title="批量导入" width="820px" :close-on-click-modal="false">
+  <Dialog
+    v-model="visible"
+    title="批量导入"
+    width="820px"
+    :close-on-click-modal="false"
+  >
     <el-form label-width="110px" :disabled="running">
       <el-form-item label="本地来源">
-        <div class="flex w-full flex-wrap items-center gap-8px">
-          <el-button @click="folderInput?.click()">选择文件夹</el-button>
-          <el-button @click="fileInput?.click()">选择文件</el-button>
+        <div
+          class="flex w-full flex-wrap items-center gap-8px"
+        >
+          <el-button type="primary" @click="fileInput?.click()">
+            添加文件
+          </el-button>
+          <el-button v-if="canImportFolder" @click="folderInput?.click()">添加文件夹</el-button>
+          <el-button v-if="files.length" text :disabled="pendingSelections > 0" @click="clearFiles">清空</el-button>
           <span class="text-12px text-[var(--el-text-color-secondary)]">
-            {{ files.length ? `已选 ${files.length} 个文件` : '支持整个文件夹连同子目录一起导入' }}
+            {{ files.length ? `已选 ${files.length} 个文件` : '尚未选择文件' }}
           </span>
+          <div
+            v-if="!running"
+            class="mt-4px w-full flex flex-col items-center justify-center gap-4px rounded-md border border-dashed border-[var(--el-color-primary)] bg-[var(--el-color-primary-light-9)] px-12px py-16px text-[var(--el-color-primary)]"
+            @dragover.prevent
+            @drop.prevent="dropFiles"
+          >
+            <Icon icon="ep:upload-filled" :size="24" />
+            <span class="font-500">拖拽文件到这里</span>
+            <span class="text-12px text-[var(--el-text-color-secondary)]">可以从不同文件夹分次添加</span>
+          </div>
           <input ref="fileInput" type="file" hidden multiple @change="pickFiles" />
+          <input
+            v-if="canImportFolder"
+            ref="folderInput"
+            type="file"
+            hidden
+            multiple
+            webkitdirectory
+            @change="pickFiles"
+          />
         </div>
       </el-form-item>
       <el-form-item label="导入到">
@@ -25,7 +53,7 @@
       </el-form-item>
       <el-form-item label="导入选项">
         <div class="flex w-full flex-col gap-6px">
-          <el-checkbox v-model="keepStructure" :disabled="!hasRelativePath">
+          <el-checkbox v-if="hasRelativePath" v-model="keepStructure">
             保留本地文件夹结构（自动创建同名子文件夹）
           </el-checkbox>
           <el-checkbox v-model="skipExisting">跳过目标目录中同名文档</el-checkbox>
@@ -55,6 +83,12 @@
         <span class="w-90px shrink-0 text-right text-12px" :class="statusClass(file)">{{
           file.status
         }}</span>
+        <el-button
+          v-if="!running && (!done || file.state === 'pending')"
+          link
+          type="danger"
+          @click="removeFile(file.key)"
+        >移除</el-button>
       </div>
     </div>
 
@@ -106,6 +140,7 @@ const props = defineProps<{
   spaceId: number
   nodes: KbNode[]
   rootActions: KbAction[]
+  canImportFolder: boolean
 }>()
 const emit = defineEmits<{ changed: [] }>()
 const message = useMessage()
@@ -121,6 +156,7 @@ const done = ref(false)
 const cancelRequested = ref(false)
 const folderInput = ref<HTMLInputElement>()
 const fileInput = ref<HTMLInputElement>()
+const pendingSelections = ref(0)
 
 const hasRelativePath = computed(() =>
   files.value.some((item) => item.dir && item.dir !== '.')
@@ -141,7 +177,8 @@ const progressText = computed(() => {
   return `${processed.value} / ${files.value.length}`
 })
 const canImport = computed(
-  () => !!files.value.length && !running.value && targetParent.value !== undefined
+  () => (!done.value ? files.value.length > 0 : files.value.some((item) => item.state === 'pending'))
+    && !running.value && !pendingSelections.value && targetParent.value !== undefined
 )
 
 type FolderOption = { value: number; label: string; children: FolderOption[] }
@@ -209,56 +246,66 @@ function sizeStatus(size: number) {
 
 let selectionGeneration = 0
 
-async function pickImportFiles(event: Event, preserveFolders: boolean) {
-  const input = event.target as HTMLInputElement
-  const picked = Array.from(input.files ?? [])
-  input.value = ''
-  if (!picked.length) return
-  const selection = ++selectionGeneration
-  const manifests = picked.filter((file) => file.name === 'manifest.json')
-  const archiveManifests = await Promise.all(
-    manifests.map(async (file) => /"format"\s*:\s*"kb-platform-v[12]"/.test(await file.slice(0, 4096).text()))
-  )
-  if (selection !== selectionGeneration) return
-  if (archiveManifests.some(Boolean)) {
-    message.warning('检测到知识库归档清单，请用原 ZIP 从「导入归档 ZIP」恢复')
-    return
+async function appendFiles(picked: File[]) {
+  if (!picked.length || running.value) return
+  const selection = selectionGeneration
+  pendingSelections.value++
+  try {
+    const archiveManifests = await Promise.all(picked.filter((file) => file.name === 'manifest.json')
+      .map(async (file) => /"format"\s*:\s*"kb-platform-v[12]"/.test(await file.slice(0, 4096).text())))
+    if (selection !== selectionGeneration || !visible.value) return
+    if (archiveManifests.some(Boolean)) {
+      message.warning('检测到知识库归档清单，请用原 ZIP 从「导入归档 ZIP」恢复')
+      return
+    }
+    if (done.value && !files.value.some((item) => item.state === 'pending')) clearFiles()
+    files.value = files.value.concat(picked.map(toImportFile))
+  } catch {
+    if (selection === selectionGeneration && visible.value) message.warning('无法读取所选文件，请重新添加')
+  } finally {
+    if (selection === selectionGeneration) pendingSelections.value--
   }
-  files.value = picked.map(toImportFile)
-  done.value = false
-  keepStructure.value = preserveFolders
-  visible.value = true
-}
-
-function pickFolder(event: Event) {
-  return pickImportFiles(event, true)
 }
 
 function pickFiles(event: Event) {
-  return pickImportFiles(event, false)
+  const input = event.target as HTMLInputElement
+  const picked = Array.from(input.files ?? [])
+  input.value = ''
+  return appendFiles(picked)
 }
 
-function resetImport(parentId?: number | null) {
-  selectionGeneration++
+function dropFiles(event: DragEvent) {
+  if (running.value || !event.dataTransfer) return
+  const items = Array.from(event.dataTransfer.items).filter((item) => item.kind === 'file')
+  const entries = items.map((item) => ({ item, entry: item.webkitGetAsEntry?.() }))
+  if (entries.some(({ entry }) => entry?.isDirectory)) {
+    message.warning('添加整份目录请使用「添加文件夹」')
+  }
+  return appendFiles(items.length
+    ? entries.filter(({ entry }) => !entry?.isDirectory).flatMap(({ item }) => item.getAsFile() ?? [])
+    : Array.from(event.dataTransfer.files))
+}
+
+function clearFiles() {
   files.value = []
   done.value = false
+}
+
+function removeFile(key: string) {
+  files.value = files.value.filter((item) => item.key !== key)
+}
+
+function open(parentId?: number | null) {
+  if (running.value) return
+  selectionGeneration++
+  pendingSelections.value = 0
+  clearFiles()
   running.value = false
   cancelRequested.value = false
   keepStructure.value = true
   skipExisting.value = true
   targetParent.value = parentId ?? 0
-}
-
-function open(parentId?: number | null) {
-  if (running.value) return
-  resetImport(parentId)
   visible.value = true
-}
-
-function openFolder(parentId?: number | null) {
-  if (running.value) return
-  resetImport(parentId)
-  folderInput.value?.click()
 }
 
 function close() {
@@ -385,5 +432,5 @@ async function ensureFolder(dir: string, cache: Map<string, FolderDestination>):
   return destination
 }
 
-defineExpose({ open, openFolder })
+defineExpose({ open })
 </script>

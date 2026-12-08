@@ -17,15 +17,6 @@
             <h3 class="m-0 min-w-0 truncate text-20px font-600" :title="document.node.title">
                 <KbSearchText :text="document.node.title" :keyword="documentSearchKeyword" />
             </h3>
-            <div
-              class="flex min-w-0 flex-wrap items-center gap-x-8px gap-y-4px text-12px text-[var(--el-text-color-secondary)]"
-            >
-              <span>v{{ document.versionNo }}</span>
-              <span class="truncate" :title="document.creatorName || undefined">
-                创建人 {{ document.creatorName || (document.creatorId ? '用户 ' + document.creatorId : '—') }}
-              </span>
-              <span class="whitespace-nowrap">创建时间 {{ kbTime(document.createdAt) }}</span>
-            </div>
           </div>
           <div class="flex flex-wrap items-center gap-8px [&_.el-button]:!ml-0">
             <el-button
@@ -36,6 +27,14 @@
               @click="publishDraft"
             >
               发布
+            </el-button>
+            <el-button
+              v-if="document.type === 'RICH_TEXT'"
+              size="small"
+              :type="showMarkdownSource ? 'primary' : undefined"
+              @click="showMarkdownSource = !showMarkdownSource"
+            >
+              {{ showMarkdownSource ? '返回阅读' : '查看原文' }}
             </el-button>
             <el-button size="small" @click="openVersions">
               <Icon icon="ep:clock" class="mr-4px" />历史版本
@@ -89,7 +88,7 @@
               :organizations="organizations"
             />
             <el-tooltip v-else :content="shareBlockedReason">
-              <span><el-button size="small" disabled>分享链接</el-button></span>
+              <span><el-button size="small" disabled>分享</el-button></span>
             </el-tooltip>
             <el-button
               v-if="
@@ -111,7 +110,7 @@
             <el-dropdown
               v-if="standalone && documentMenu.length"
               trigger="click"
-              @command="(command) => document && emit('manage', document.node, command)"
+              @command="handleDocumentCommand"
             >
               <el-button size="small" aria-label="更多文档操作"
                 ><Icon icon="ep:more-filled"
@@ -133,14 +132,23 @@
       </div>
 
       <div class="kb-document-content">
-        <KbMarkdownBody
-          v-if="document.body && (standalone || detailOpen)"
-          class="kb-rich-content"
-          :body="document.body"
-          :search-keyword="documentSearchKeyword"
-          :node-id="document.node.id"
-          :version="document.versionNo"
-        />
+        <template v-if="document.type === 'RICH_TEXT' && (standalone || detailOpen)">
+          <pre
+            v-if="showMarkdownSource"
+            class="kb-rich-content m-0 whitespace-pre-wrap break-words rounded-4px bg-[var(--el-fill-color-light)] p-12px font-mono"
+            aria-label="Markdown 源码"
+            v-text="document.body ?? ''"
+          ></pre>
+          <KbMarkdownBody
+            v-else-if="document.body"
+            class="kb-rich-content"
+            :body="document.body"
+            :search-keyword="documentSearchKeyword"
+            :can-copy-code="document.node.actions.includes('DOWNLOAD')"
+            :node-id="document.node.id"
+            :version="document.versionNo"
+          />
+        </template>
         <KbOfficeViewer
           v-if="currentOffice && !previewOpen"
           :key="document.node.id + ':' + document.versionNo"
@@ -181,6 +189,9 @@
             :can-edit="document.node.actions.includes('EDIT')"
             :number="document.number"
             :published-at="document.publishedAt"
+            :version-no="document.versionNo"
+            :creator="document.creatorName || (document.creatorId ? '用户 ' + document.creatorId : '—')"
+            :created-at="document.createdAt"
             @changed="emit('changed')"
           />
         </DocumentInteractions>
@@ -334,9 +345,6 @@
     max-height="min(735px, calc(100dvh - 132px))"
     @closed="clearVersion"
   >
-    <div v-if="versions.length > 1" class="mb-12px">
-      <el-button @click="comparisonOpen = true">对比版本</el-button>
-    </div>
     <div v-if="document" class="grid gap-16px md:grid-cols-[minmax(260px,1fr)_minmax(0,2fr)]">
       <el-table
         :data="versions"
@@ -360,25 +368,40 @@
       </el-table>
       <section v-loading="versionLoading" class="min-h-240px min-w-0">
         <template v-if="version">
-          <div class="mb-8px flex flex-wrap items-center gap-8px">
-            <h3 class="m-0 flex-1">{{ version.title }}</h3>
-            <el-button
-              v-if="
-                document.node.actions.includes('EDIT') && version.versionNo !== document.versionNo
-              "
-              v-hasPermi="['kb:document:update']"
-              size="small"
-              @click="restore(version.versionNo)"
-            >
-              恢复此版本
-            </el-button>
-          </div>
-          <div class="mb-12px text-12px text-[var(--el-text-color-secondary)]">
-            v{{ version.versionNo }} · {{ kbTime(version.editedAt) }}
+          <div
+            class="mb-12px flex flex-wrap items-start justify-between gap-8px border-0 border-b border-solid border-[var(--el-border-color-lighter)] pb-12px"
+          >
+            <div class="min-w-0 flex-1">
+              <h3 class="m-0 break-words">{{ version.title }}</h3>
+              <div class="mt-4px text-12px text-[var(--el-text-color-secondary)]">
+                v{{ version.versionNo }}
+                <span v-if="version.versionNo === document.versionNo">（当前）</span>
+                · {{ kbTime(version.editedAt) }}
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-8px [&_.el-button]:!ml-0">
+              <el-button v-if="versions.length > 1" size="small" @click="comparisonOpen = true">
+                对比版本
+              </el-button>
+              <el-button v-if="canExportMarkdown" size="small" @click="exportMarkdown(version)">
+                导出此版本 Markdown
+              </el-button>
+              <el-button
+                v-if="
+                  document.node.actions.includes('EDIT') && version.versionNo !== document.versionNo
+                "
+                v-hasPermi="['kb:document:update']"
+                size="small"
+                @click="restore(version.versionNo)"
+              >
+                恢复此版本
+              </el-button>
+            </div>
           </div>
           <KbMarkdownBody
             v-if="version.body"
             :body="version.body"
+            :can-copy-code="document.node.actions.includes('DOWNLOAD')"
             :node-id="document.node.id"
             :version="version.versionNo"
           />
@@ -417,7 +440,12 @@
           </template>
           <el-empty v-if="!version.body && !version.attachment" description="此版本暂无内容" />
         </template>
-        <el-empty v-else-if="!versionLoading" description="选择一个版本查看" />
+        <template v-else-if="!versionLoading">
+          <el-button v-if="versions.length > 1" size="small" @click="comparisonOpen = true">
+            对比版本
+          </el-button>
+          <el-empty :description="versions.length ? '选择一个版本查看' : '暂无历史版本'" />
+        </template>
       </section>
     </div>
   </Dialog>
@@ -458,36 +486,42 @@
   </el-dialog>
 
   <Dialog v-model="numberOpen" title="编号规则" width="680px">
-    <el-table :data="numberRules">
+    <el-table :data="numberRules" empty-text="暂无共享流水号规则">
       <el-table-column label="位置">
         <template #default="{ row }">{{ numberScope(row.folderId) }}</template>
       </el-table-column>
-      <el-table-column prop="prefix" label="前缀" />
-      <el-table-column prop="nextNumber" label="下一个编号" />
+      <el-table-column label="流水号规则">
+        <template #default="{ row }">{{ numberRuleLabel(row.ruleId) }}</template>
+      </el-table-column>
     </el-table>
-    <el-form class="mt-16px" label-width="100px">
+    <el-form :disabled="savingNumberRule" class="mt-16px" label-width="100px">
+      <p class="mb-12px text-12px text-[var(--el-text-color-secondary)]">
+        规则在「基础设施 → 流水号规则」维护。首次发布时继承最近的目录规则或库默认规则，未配置时编号留空。
+      </p>
       <el-form-item label="规则位置">
-        <el-select v-model="numberForm.scope" class="!w-full" @change="selectNumberScope">
+        <el-select v-model="numberForm.scope" filterable class="!w-full" @change="selectNumberScope">
           <el-option label="库默认" :value="0" />
           <el-option
-            v-for="item in rootFolders"
+            v-for="item in numberFolders"
             :key="item.id"
-            :label="item.title"
+            :label="numberScope(item.id)"
             :value="item.id"
           />
         </el-select>
       </el-form-item>
-      <el-form-item label="编号前缀"
-        ><el-input v-model="numberForm.prefix" maxlength="40"
-      /></el-form-item>
-      <el-form-item label="补零位数"
-        ><el-input-number v-model="numberForm.width" :min="1" :max="12"
-      /></el-form-item>
-      <el-form-item label="下一个序号"
-        ><el-input-number v-model="numberForm.nextNumber" :min="1"
-      /></el-form-item>
+      <el-form-item label="流水号规则">
+        <el-select v-model="numberForm.ruleId" clearable filterable class="!w-full"
+          :placeholder="numberForm.scope ? '继承上级规则' : '不设置库默认规则'">
+          <el-option v-if="unavailableNumberRuleId" :value="unavailableNumberRuleId"
+            :label="numberRuleLabel(unavailableNumberRuleId)" disabled />
+          <el-option v-for="rule in availableNumberRules" :key="rule.id" :value="rule.id"
+            :label="formatNumberRule(rule)" />
+        </el-select>
+      </el-form-item>
     </el-form>
-    <template #footer><el-button type="primary" @click="saveNumber">保存</el-button></template>
+    <template #footer>
+      <el-button type="primary" :loading="savingNumberRule" @click="saveNumber">保存</el-button>
+    </template>
   </Dialog>
 </template>
 
@@ -509,7 +543,8 @@ import type {
   DocumentType,
   KbAttachment,
   KbDocument,
-  KbNumberRule,
+  KbSharedNumberRule,
+  KbSharedNumberRuleOption,
   KbVersion,
   KbVersionHeader
 } from '@/api/kb/document'
@@ -537,6 +572,7 @@ const props = defineProps<{
   standalone?: boolean
 }>()
 type DocumentCommand = 'move' | 'rename' | 'recycle'
+type DocumentMenuCommand = DocumentCommand | 'export-markdown'
 const emit = defineEmits<{
   changed: []
   favoriteChange: [id: number, selected: boolean]
@@ -545,6 +581,7 @@ const emit = defineEmits<{
 }>()
 const message = useMessage()
 const document = ref<KbDocument>()
+const showMarkdownSource = ref(false)
 const documentSearchKeyword = ref<string>()
 const publishingDraft = ref(false)
 const shareBlockedReason = computed(() => {
@@ -564,17 +601,36 @@ const canPublishDraft = computed(() => {
     checkPermi(['kb:document:update'])
   )
 })
+const canExportMarkdown = computed(() => {
+  const item = document.value
+  return item?.type === 'RICH_TEXT' && item.node.actions.includes('DOWNLOAD')
+})
 const documentMenu = computed(() => {
   const actions = document.value?.node.actions ?? []
-  const menu: { command: DocumentCommand; label: string }[] = []
+  const menu: { command: DocumentMenuCommand; label: string }[] = []
   if (actions.includes('EDIT') && checkPermi(['kb:document:update']))
     menu.push({ command: 'rename', label: '重命名' })
   if (actions.includes('MOVE') && checkPermi(['kb:node:update']))
     menu.push({ command: 'move', label: '移动' })
+  if (canExportMarkdown.value) menu.push({ command: 'export-markdown', label: '导出 Markdown' })
   if (actions.includes('DELETE') && checkPermi(['kb:node:update']))
     menu.push({ command: 'recycle', label: '移入回收站' })
   return menu
 })
+
+function handleDocumentCommand(command: DocumentMenuCommand) {
+  if (command === 'export-markdown') return exportMarkdown()
+  if (document.value) emit('manage', document.value.node, command)
+}
+
+function exportMarkdown(selected?: KbVersion) {
+  const item = document.value
+  if (!item || !canExportMarkdown.value) return
+  const title = selected ? `v${selected.versionNo} - ${selected.title}` : item.node.title
+  const filename = safeFileName(title + '.md', '知识库文档.md')
+  const body = selected ? selected.body : item.body
+  downloadBlob(new Blob([body ?? ''], { type: 'text/markdown;charset=utf-8' }), filename)
+}
 
 const version = ref<KbVersion>()
 const versions = ref<KbVersionHeader[]>([])
@@ -697,11 +753,15 @@ async function uploadImage(file: File) {
 }
 
 const numberOpen = ref(false)
-const numberRules = ref<KbNumberRule[]>([])
-const numberForm = reactive({ scope: 0, prefix: '', width: 4, nextNumber: 1 })
-const rootFolders = computed(() =>
-  props.nodes.filter((node) => node.type === 'FOLDER' && node.parentId === null)
-)
+const numberRules = ref<KbSharedNumberRule[]>([])
+const availableNumberRules = ref<KbSharedNumberRuleOption[]>([])
+const savingNumberRule = ref(false)
+const numberForm = reactive<{ scope: number; ruleId?: number }>({ scope: 0 })
+const numberFolders = computed(() => props.nodes.filter((node) => node.type === 'FOLDER'))
+const unavailableNumberRuleId = computed(() => {
+  const id = numberForm.ruleId
+  return id && !availableNumberRules.value.some((rule) => rule.id === id) ? id : undefined
+})
 
 async function publishDraft() {
   const item = document.value
@@ -732,6 +792,7 @@ async function openDocument(id: number, keyword?: string) {
   const requestId = ++documentRequest
   const selected = await api.getDocument(id)
   if (requestId !== documentRequest) return
+  if (document.value?.node.id !== id || !detailOpen.value || keyword) showMarkdownSource.value = false
   documentSearchKeyword.value = keyword?.slice(0, 160)
   document.value = selected
   if (selected.publishedAt) {
@@ -1114,32 +1175,56 @@ function releasePreview() {
 }
 
 function numberScope(id: number | null) {
-  return id == null
-    ? '库默认'
-    : (rootFolders.value.find((folder) => folder.id === id)?.title ?? String(id))
+  if (id == null) return '库默认'
+  const path: string[] = []
+  let folder = numberFolders.value.find((item) => item.id === id)
+  while (folder) {
+    path.unshift(folder.title)
+    const parentId = folder.parentId
+    folder = numberFolders.value.find((item) => item.id === parentId)
+  }
+  return path.join(' / ') || String(id)
+}
+
+function numberRuleLabel(id: number) {
+  const rule = availableNumberRules.value.find((item) => item.id === id)
+  return rule ? formatNumberRule(rule) : `规则 ${id}（不可用）`
+}
+
+function formatNumberRule(rule: KbSharedNumberRuleOption) {
+  return `${rule.name}（${rule.code} · 租户 ${rule.tenantId}）`
 }
 
 function selectNumberScope() {
   const current = numberRules.value.find((rule) => (rule.folderId ?? 0) === numberForm.scope)
-  Object.assign(numberForm, current ?? { prefix: '', width: 4, nextNumber: 1 })
+  numberForm.ruleId = current?.ruleId ?? undefined
 }
 
 async function openNumberRules() {
-  numberRules.value = await api.listNumberRules(props.spaceId)
+  const [bindings, options] = await Promise.all([
+    api.listSharedNumberRules(props.spaceId),
+    api.listSharedNumberRuleOptions(props.spaceId)
+  ])
+  numberRules.value = bindings
+  availableNumberRules.value = options
   numberForm.scope = 0
   selectNumberScope()
   numberOpen.value = true
 }
 
 async function saveNumber() {
-  await api.saveNumberRule(props.spaceId, {
-    folderId: numberForm.scope || null,
-    prefix: numberForm.prefix.trim(),
-    width: numberForm.width,
-    nextNumber: numberForm.nextNumber
-  })
-  await openNumberRules()
-  message.success('已保存')
+  if (savingNumberRule.value) return
+  savingNumberRule.value = true
+  const folderId = numberForm.scope || null
+  const ruleId = numberForm.ruleId || null
+  try {
+    await api.saveSharedNumberRule(props.spaceId, { folderId, ruleId })
+    numberRules.value = numberRules.value.filter((rule) => rule.folderId !== folderId)
+    if (ruleId) numberRules.value.push({ folderId, ruleId })
+    message.success('已保存')
+  } finally {
+    savingNumberRule.value = false
+  }
 }
 
 watch(editorOpen, (open) => {

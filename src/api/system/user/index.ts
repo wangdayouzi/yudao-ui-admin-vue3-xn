@@ -103,3 +103,29 @@ export const updateUserStatus = (id: number, status: number) => {
   }
   return request.put({ url: '/system/user/update-status', data: data })
 }
+
+export interface UserTenantTransferOptions {
+  targetTenantId: number
+  targetTenantName: string
+  departments: { id: number; parentId: number; name: string }[]
+  roles: { id: number; name: string }[]
+  posts: { id: number; name: string }[]
+}
+
+export const getTenantTransferOptions = (sourceTenantId: number) => {
+  return request.get<UserTenantTransferOptions>({
+    url: '/system/user/tenant-transfer-options',
+    params: { sourceTenantId }
+  })
+}
+
+export const transferUserTenant = (data: {
+  userId: number
+  sourceTenantId: number
+  targetTenantId: number
+  deptId: number
+  roleIds: number[]
+  postIds: number[]
+}) => {
+  return request.put<boolean>({ url: '/system/user/tenant-transfer', data })
+}

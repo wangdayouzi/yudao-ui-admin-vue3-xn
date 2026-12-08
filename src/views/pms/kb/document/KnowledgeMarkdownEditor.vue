@@ -14,6 +14,7 @@ const props = defineProps<{
   uploadImage?: (file: File) => Promise<string>
   privateImages?: boolean
   fullWidth?: boolean
+  externalPreview?: boolean
 }>()
 const emit = defineEmits<{
   'update:modelValue': [value: string]
@@ -53,14 +54,16 @@ onMounted(() => {
     preview: {
       // Vditor also uses this width to center the editable text and toolbar.
       ...(props.fullWidth ? { maxWidth: 10000 } : {}),
-      ...(props.privateImages ? { markdown: { sanitize: true } } : {})
+      ...(props.privateImages ? { markdown: { sanitize: true } } : {}),
+      ...(props.externalPreview ? { mode: 'editor' as const } : {})
     },
     ...(props.privateImages ? { image: { isPreview: false } } : {}),
     toolbar: [
       'headings', 'bold', 'italic', 'strike', '|', 'list', 'ordered-list', 'check', 'quote',
       'code', 'inline-code', '|', 'link',
       ...(!props.privateImages || props.uploadImage ? ['upload'] : []),
-      'table', '|', 'undo', 'redo', 'edit-mode', 'fullscreen'
+      'table', '|', 'undo', 'redo', 'edit-mode',
+      ...(!props.externalPreview ? ['fullscreen'] : [])
     ],
     after: () => {
       if (disposed) return

@@ -6,12 +6,14 @@ export interface KbSearchResult {
   title: string
   number: string | null
   summary: string
+  highlightWords?: string[]
   labels: string[]
   /** 属性 code → 值；多选值仍是 JSON 数组字符串，空值为 null。 */
   attributes?: Record<string, string | null>
   reviewStatus?: string
   type: 'RICH_TEXT' | 'FILE'
   creatorUserId: number
+  creatorName?: string | null
   updatedAt: string
 }
 export interface KbSearchQuery {

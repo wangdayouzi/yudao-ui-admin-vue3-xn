@@ -7,15 +7,19 @@
     class="kb-permission-drawer"
   >
     <el-tabs v-model="tab">
-      <el-tab-pane label="库级准入与权限上限" name="space">
+      <el-tab-pane label="库级授权" name="space">
         <p class="mb-12px text-13px text-[var(--el-text-color-secondary)]">
-          决定谁能发现这个库，以及成员在库内最多能做哪些操作。可见范围：<el-tag
-            size="small"
-            effect="plain"
-            >{{ visibilityLabels[space.visibility] }}</el-tag
-          >
-          <span class="ml-6px">如需改成其他可见范围，请到「编辑资料」。</span>
+          给组织、部门或人员授予「发现」，他们才能在列表里看到这个库。库级授权也决定他们在库里最多能做哪些操作。
         </p>
+        <el-alert
+          v-if="space.visibility !== 'GRANTED'"
+          class="mb-12px"
+          type="info"
+          :closable="false"
+          :title="space.visibility === 'ORGANIZATION'
+            ? '此库沿用原有的本组织访问限制。'
+            : '此库沿用原有的全公司基础查看权限。'"
+        />
         <SpaceGrantEditor
           v-model="spaceGrants"
           :organizations="organizations"
@@ -70,7 +74,7 @@ import { useMessage } from '@/hooks/web/useMessage'
 import SpaceGrantEditor from './SpaceGrantEditor.vue'
 import * as api from '@/api/kb/space'
 import { getDefaultAcl, saveDefaultAcl } from '@/api/kb/node'
-import type { KbGrant, KbOrganization, KbSpace, KbVisibility } from '@/api/kb/space'
+import type { KbGrant, KbOrganization, KbSpace } from '@/api/kb/space'
 
 const props = defineProps<{
   space: KbSpace
@@ -87,12 +91,6 @@ const hasPublicSnapshot = ref(false)
 const publicLinkCount = ref<number | null>(null)
 const revokePublicLinks = ref(false)
 let initialDefaultAcl = ''
-
-const visibilityLabels: Record<KbVisibility, string> = {
-  ORGANIZATION: '仅本组织',
-  GRANTED: '指定主体共享',
-  INTERNAL: '全公司可见'
-}
 
 async function loadSpace() {
   const [grants, count] = await Promise.all([

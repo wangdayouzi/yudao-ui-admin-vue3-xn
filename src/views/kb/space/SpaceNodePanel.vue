@@ -155,7 +155,7 @@
         <el-input
           v-if="checkPermi(['kb:document:query'])"
           v-model="spaceKeyword"
-          class="!w-200px shrink-0"
+          class="kb-space-search-input !w-200px shrink-0"
           size="small"
           clearable
           placeholder="在此知识库搜索"
@@ -237,12 +237,6 @@
             @click="documentPanel?.openCreate(selectedFolder.id, selectedFolder.actions, 'FILE')"
             >上传文件</el-button
           >
-          <el-button
-            v-if="canCreateDocument && canCreateFolder"
-            @click="batchImport?.openFolder(selectedFolder.id)"
-          >
-            导入本地文件夹
-          </el-button>
           <el-button
             v-hasPermi="['kb:document:update']"
             @click="batchImport?.open(selectedFolder.id)"
@@ -435,46 +429,18 @@
     :space-id="space.id"
     :nodes="items"
     :root-actions="rootActions"
+    :can-import-folder="canCreateDocument && canCreateFolder"
     @changed="refresh"
   />
-  <Dialog v-model="spaceSearchOpen" title="库内搜索" width="min(92vw, 680px)">
-    <div v-loading="spaceSearchLoading" class="min-h-90px">
-      <p class="mt-0 break-words text-13px text-[var(--el-text-color-secondary)]">
-        搜索词 {{ submittedSpaceKeyword }}
-      </p>
-      <div v-if="spaceSearchFailed" class="py-12px">
-        <span>搜索失败</span>
-        <el-button link type="primary" @click="loadSpaceSearch(spaceSearchPage)">重试</el-button>
-      </div>
-      <el-empty
-        v-else-if="!spaceSearchLoading && !spaceSearchRows.length"
-        description="当前知识库没有可访问的匹配内容"
-        :image-size="56"
-      />
-      <ul v-else class="m-0 list-none p-0">
-        <li
-          v-for="item in spaceSearchRows"
-          :key="item.id"
-          class="border-0 border-b border-solid border-[var(--el-border-color-lighter)] py-8px"
-        >
-          <el-button link type="primary" @click="openSpaceSearchResult(item.id)">
-            <KbSearchText :text="item.title" :keyword="submittedSpaceKeyword" />
-          </el-button>
-          <p v-if="item.summary" class="mb-0 mt-4px break-words text-13px">
-            <KbSearchText :text="item.summary" :keyword="submittedSpaceKeyword" />
-          </p>
-        </li>
-      </ul>
-      <el-pagination
-        v-if="spaceSearchTotal > SPACE_SEARCH_PAGE_SIZE"
-        :current-page="spaceSearchPage"
-        :page-size="SPACE_SEARCH_PAGE_SIZE"
-        :total="spaceSearchTotal"
-        class="mt-12px"
-        layout="prev, pager, next"
-        @current-change="loadSpaceSearch"
-      />
-    </div>
+  <Dialog v-model="spaceSearchOpen" title="库内搜索" width="min(96vw, 1200px)">
+    <SpaceSearch
+      v-if="spaceSearchOpen"
+      :spaces="[space]"
+      :space-id="space.id"
+      :initial-keyword="submittedSpaceKeyword"
+      fixed-space
+      @open-document="openSpaceSearchResult"
+    />
   </Dialog>
   <Dialog v-model="exportOpen" :title="exportTarget ? '导出目录（ZIP）' : '导出整库（ZIP）'" width="520px">
     <p class="mb-10px text-13px text-[var(--el-text-color-secondary)]">
@@ -595,7 +561,7 @@ import { useKbNodeAcl } from './useKbNodeAcl'
 import * as api from '@/api/kb/node'
 import { isFavorite, markPersonal, pagePersonal } from '@/api/kb/workspace'
 import { renameDocument } from '@/api/kb/document'
-import { reindex, search, type KbSearchResult } from '@/api/kb/search'
+import { reindex } from '@/api/kb/search'
 import type { KbNode, KbTree } from '@/api/kb/node'
 import type { KbAction, KbOrganization, KbSpace } from '@/api/kb/space'
 import SpaceGrantEditor from './SpaceGrantEditor.vue'
@@ -604,7 +570,7 @@ import { useRoute, useRouter } from 'vue-router'
 import type { DropdownInstance } from 'element-plus'
 import { ArrowRight } from '@element-plus/icons-vue'
 import { checkPermi } from '@/utils/permission'
-import KbSearchText from './KbSearchText.vue'
+import SpaceSearch from './SpaceSearch.vue'
 import SpaceDocumentPanel from './SpaceDocumentPanel.vue'
 import SpaceBatchImport from './SpaceBatchImport.vue'
 import SpaceMetadataSettings from './SpaceMetadataSettings.vue'
@@ -650,62 +616,27 @@ function filterNode(value: string, data: any) {
     .includes(value.toLowerCase())
 }
 watch(treeFilter, (value) => treeRef.value?.filter(value))
-const SPACE_SEARCH_PAGE_SIZE = 10
 const spaceKeyword = ref('')
 const submittedSpaceKeyword = ref('')
 const spaceSearchOpen = ref(false)
-const spaceSearchLoading = ref(false)
-const spaceSearchFailed = ref(false)
-const spaceSearchRows = ref<KbSearchResult[]>([])
-const spaceSearchPage = ref(1)
-const spaceSearchTotal = ref(0)
-let spaceSearchRequest = 0
 
 function searchInSpace() {
-  const keyword = spaceKeyword.value.trim()
-  if (!keyword) return
-  submittedSpaceKeyword.value = keyword
+  submittedSpaceKeyword.value = spaceKeyword.value.trim()
   spaceSearchOpen.value = true
-  spaceSearchTotal.value = 0
-  void loadSpaceSearch(1)
 }
 
-async function loadSpaceSearch(pageNo: number) {
-  const request = ++spaceSearchRequest
-  spaceSearchPage.value = pageNo
-  spaceSearchRows.value = []
-  spaceSearchLoading.value = true
-  spaceSearchFailed.value = false
-  try {
-    const result = await search({
-      spaceId: props.space.id,
-      keyword: submittedSpaceKeyword.value,
-      pageNo,
-      pageSize: SPACE_SEARCH_PAGE_SIZE
-    })
-    if (request !== spaceSearchRequest) return
-    spaceSearchRows.value = result.list
-    spaceSearchTotal.value = result.total
-  } catch {
-    if (request === spaceSearchRequest) spaceSearchFailed.value = true
-  } finally {
-    if (request === spaceSearchRequest) spaceSearchLoading.value = false
-  }
-}
-
-function openSpaceSearchResult(id: number) {
+function openSpaceSearchResult(_spaceId: number, id: number, keyword?: string) {
   spaceSearchOpen.value = false
   if (route.params.nodeId) {
-    void documentPanel.value?.openDocument(id, submittedSpaceKeyword.value)
+    void documentPanel.value?.openDocument(id, keyword)
     return
   }
-  openDocument(id, submittedSpaceKeyword.value)
+  openDocument(id, keyword)
 }
 
 watch(
   () => props.space.id,
   () => {
-    spaceSearchRequest++
     spaceKeyword.value = ''
     spaceSearchOpen.value = false
   }
@@ -820,7 +751,7 @@ watch(() => props.space.id, () => {
   void loadFavorites()
 }, { immediate: true })
 watch(() => route.query.tab, (tab) => {
-  if (tab === 'following' && canFavoriteNodes.value) homeTab.value = 'favorite'
+  homeTab.value = tab === 'following' && canFavoriteNodes.value ? 'favorite' : 'all'
 }, { immediate: true })
 watch(homeTab, (tab) => {
   if (tab === 'favorite' && !favoritesReady.value) void loadFavorites()
@@ -1276,6 +1207,9 @@ function openDocument(id: number, keyword?: string) {
 }
 
 watch(() => props.space.id, refresh, { immediate: true })
+watch(() => route.params.folderId, () => {
+  openDocId.value = undefined
+})
 watch(
   [() => route.params.nodeId, () => route.query.match],
   ([value, keyword]) => {
@@ -1297,7 +1231,6 @@ type ToolCommand =
   | 'rebuild-search'
   | 'export'
   | 'archive'
-  | 'import-folder'
   | 'recycle'
 interface ToolAction {
   command: ToolCommand
@@ -1353,8 +1286,6 @@ const toolActions = computed<ToolAction[]>(() => {
       label: rebuildingSearch.value ? '正在重建搜索索引…' : '重建当前库索引'
     })
   }
-  if (rootActions.value.includes('UPLOAD') && canCreateDocument.value && canCreateFolder.value)
-    operations.push({ command: 'import-folder', label: '导入本地文件夹' })
   if (
     props.space.canManage &&
     props.space.actions.includes('ARCHIVE') &&
@@ -1377,7 +1308,6 @@ function runTool(command: ToolCommand) {
     openExport()
     return
   }
-  if (command === 'import-folder') return batchImport.value?.openFolder()
   if (command === 'archive') return operations.value?.openArchive()
   if (command === 'recycle') return router.push('/kb/recycle/' + props.space.id)
 }
@@ -1422,6 +1352,14 @@ defineExpose({ openDefaultAcl, openDocument })
 </script>
 
 <style scoped>
+.kb-space-search-input {
+  --el-input-height: 22px;
+}
+
+.kb-space-search-input :deep(.el-input-group__append) {
+  padding-inline: 10px;
+}
+
 .kb-breadcrumb {
   display: flex;
   flex-wrap: wrap;

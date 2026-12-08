@@ -1,6 +1,9 @@
-export function kbSearchPattern(keyword?: string) {
-  const term = keyword?.trim()
-  return term ? new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu') : undefined
+export function kbSearchPattern(keyword?: string, words: string[] = []) {
+  const terms = Array.from(new Set([keyword, ...words].flatMap((word) => word?.trim() || [])))
+    .sort((left, right) => right.length - left.length)
+  return terms.length
+    ? new RegExp(terms.map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'giu')
+    : undefined
 }
 
 export function kbSearchRanges(root: HTMLElement, pattern: RegExp): Range[] {

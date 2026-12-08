@@ -26,7 +26,7 @@
       :type="grant.subjectType"
       :label="
         grant.subjectId
-          ? selectedNames[grant.subjectType + ':' + grant.subjectId] || 'ID ' + grant.subjectId
+          ? grant.subjectName || 'ID ' + grant.subjectId
           : undefined
       "
       @choose="(option) => chooseSubject(grant, option)"
@@ -55,7 +55,7 @@
       model.push({
         subjectType: 'ORG',
         subjectId: 0,
-        includeDescendants: false,
+        includeDescendants: includeDescendantsByDefault,
         actions: scope === 'CREATE' ? [...KB_ACTIONS] : ['DISCOVER', 'VIEW', 'PREVIEW']
       })
     "
@@ -65,18 +65,18 @@
 </template>
 
 <script setup lang="ts">
-import { reactive } from 'vue'
+import { computed } from 'vue'
 import KbSubjectPicker from './KbSubjectPicker.vue'
 import { KB_ACTIONS } from '@/api/kb/space'
 import type { KbAction, KbGrant, KbOrganization } from '@/api/kb/space'
 
-defineProps<{
+const props = defineProps<{
   organizations: KbOrganization[]
   scope: 'CREATE' | 'SPACE' | 'ROOT_ACL' | 'NODE_ACL'
   resourceId?: number
 }>()
-const selectedNames = reactive<Record<string, string>>({})
 const model = defineModel<KbGrant[]>({ required: true })
+const includeDescendantsByDefault = computed(() => props.scope !== 'NODE_ACL')
 const actionOptions: { value: KbAction; label: string }[] = [
   { value: 'DISCOVER', label: '发现' },
   { value: 'VIEW', label: '查看' },
@@ -95,7 +95,8 @@ const actionOptions: { value: KbAction; label: string }[] = [
 
 function resetSubject(grant: KbGrant) {
   grant.subjectId = 0
-  grant.includeDescendants = false
+  grant.subjectName = undefined
+  grant.includeDescendants = includeDescendantsByDefault.value && grant.subjectType !== 'USER'
 }
 
 /**
@@ -103,16 +104,16 @@ function resetSubject(grant: KbGrant) {
  * 同一主体已存在则跳过，避免重复授权。
  */
 function chooseSubject(grant: KbGrant, option: { id: number; name: string }) {
-  selectedNames[grant.subjectType + ':' + option.id] = option.name
   const exists = model.value.some(
     (item) => item.subjectType === grant.subjectType && item.subjectId === option.id
   )
   if (exists) return
   if (!grant.subjectId) {
     grant.subjectId = option.id
+    grant.subjectName = option.name
     return
   }
   // actions 必须是新数组，否则新行和当前行会共享同一份操作权限。
-  model.value.push({ ...grant, subjectId: option.id, actions: [...grant.actions] })
+  model.value.push({ ...grant, subjectId: option.id, subjectName: option.name, actions: [...grant.actions] })
 }
 </script>

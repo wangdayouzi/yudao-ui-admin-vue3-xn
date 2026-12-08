@@ -70,16 +70,25 @@ export const restoreVersion = (id: number, versionNo: number, expectedVersion: n
     params: { id },
     data: { versionNo, expectedVersion }
   })
-export interface KbNumberRule {
+export interface KbSharedNumberRule {
   folderId: number | null
-  prefix: string
-  width: number
-  nextNumber: number
+  ruleId: number | null
 }
-export const listNumberRules = (spaceId: number) =>
-  request.get<KbNumberRule[]>({ url: '/kb/document/number-rules', params: { spaceId } })
-export const saveNumberRule = (spaceId: number, data: KbNumberRule) =>
-  request.put({ url: '/kb/document/number-rule', params: { spaceId }, data })
+export interface KbSharedNumberRuleOption {
+  id: number
+  tenantId: number
+  name: string
+  code: string
+}
+export const listSharedNumberRuleOptions = (spaceId: number) =>
+  request.get<KbSharedNumberRuleOption[]>({
+    url: '/kb/document/shared-number-rule-options',
+    params: { spaceId }
+  })
+export const listSharedNumberRules = (spaceId: number) =>
+  request.get<KbSharedNumberRule[]>({ url: '/kb/document/shared-number-rules', params: { spaceId } })
+export const saveSharedNumberRule = (spaceId: number, data: KbSharedNumberRule) =>
+  request.put({ url: '/kb/document/shared-number-rule', params: { spaceId }, data })
 
 export const renameDocument = (id: number, revision: number, title: string) =>
   request.put<number>({ url: '/kb/document/rename', params: { id }, data: { revision, title } })

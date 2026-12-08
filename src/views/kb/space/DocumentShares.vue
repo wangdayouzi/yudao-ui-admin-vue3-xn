@@ -1,6 +1,6 @@
 <template>
   <el-button v-hasPermi="['kb:document:share']" size="small" type="primary" @click="open"
-    ><Icon icon="ep:share" class="mr-4px" />分享链接</el-button
+    ><Icon icon="ep:share" class="mr-4px" />分享</el-button
   >
   <Dialog v-model="visible" title="文档分享" width="700px">
     <el-form label-width="96px">

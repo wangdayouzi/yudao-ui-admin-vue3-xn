@@ -122,7 +122,7 @@
 
   <Dialog v-model="archiveOpen" title="导入归档 ZIP" width="520px">
     <p class="mb-10px text-13px text-[var(--el-text-color-secondary)]">
-      仅支持新版知识库导出的归档 ZIP。普通 ZIP 请先解压，再使用「导入本地文件夹」。
+      仅支持新版知识库导出的归档 ZIP。普通 ZIP 请先解压，再通过「批量导入」选择文件或文件夹。
     </p>
     <div class="flex flex-wrap items-center gap-12px">
       <el-select v-model="archiveParent" class="!w-210px" clearable placeholder="导入到库根目录">

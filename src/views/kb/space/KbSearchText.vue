@@ -11,9 +11,9 @@
 import { computed } from 'vue'
 import { kbSearchPattern } from './kbSearchMatch'
 
-const props = defineProps<{ text: string; keyword?: string }>()
+const props = defineProps<{ text: string; keyword?: string; words?: string[] }>()
 const parts = computed(() => {
-  const pattern = kbSearchPattern(props.keyword)
+  const pattern = kbSearchPattern(props.keyword, props.words)
   if (!pattern) return [{ text: props.text, match: false }]
   const result: { text: string; match: boolean }[] = []
   let end = 0

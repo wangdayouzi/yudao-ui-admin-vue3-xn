@@ -1,5 +1,7 @@
 import request from '@/config/axios'
 
+export type NumberResetCycle = 'NONE' | 'YEAR' | 'MONTH'
+
 export interface NumberRuleVO {
   id?: number
   code: string
@@ -11,6 +13,9 @@ export interface NumberRuleVO {
   status: number
   lastNo?: number
   lastYear?: number
+  formatTemplate?: string
+  resetCycle?: NumberResetCycle | ''
+  lastPeriod?: number
 }
 
 export const getNumberRules = () => request.get<NumberRuleVO[]>({ url: '/infra/number-rule/list' })
