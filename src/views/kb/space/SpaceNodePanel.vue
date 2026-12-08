@@ -1,8 +1,8 @@
 <template>
   <div
     v-loading="loading"
-    class="mt-16px"
     :class="{
+      'mt-16px': !workspace,
       grid: workspace,
       'items-start': workspace,
       'md:grid-cols-[var(--kb-sidebar-width)_10px_minmax(0,1fr)]': workspace && !sidebarCollapsed,

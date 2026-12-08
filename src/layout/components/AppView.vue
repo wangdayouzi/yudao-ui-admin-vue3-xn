@@ -30,9 +30,9 @@ provide('reload', reload)
 <template>
   <section
     :class="[
-      'box-border p-[var(--app-content-padding)] w-full bg-[var(--app-content-bg-color)]',
+      'box-border px-[var(--app-content-padding)] pb-[var(--app-content-padding)] w-full bg-[var(--app-content-bg-color)]',
       {
-        '!min-h-[calc(100vh-var(--top-tool-height)-var(--tags-view-height)-var(--app-footer-height))] pb-0':
+        '!min-h-[calc(100vh-var(--top-tool-height)-var(--tags-view-height)-var(--app-footer-height))] !pb-0':
           footer
       }
     ]"
