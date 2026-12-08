@@ -16,13 +16,7 @@
         ><el-input-number v-model="form.sortOrder" :min="0" :precision="0"
       /></el-form-item>
       <el-form-item label="模板封面">
-        <el-select v-model="form.cover"
-          ><el-option
-            v-for="item in covers"
-            :key="item.value"
-            :label="item.label"
-            :value="item.value"
-        /></el-select>
+        <KbCoverPicker v-model="form.cover" />
       </el-form-item>
       <el-form-item label="模板简介"
         ><el-input v-model="form.description" type="textarea" maxlength="500"
@@ -74,6 +68,7 @@
   </Dialog>
 </template>
 <script setup lang="ts">
+import KbCoverPicker from './KbCoverPicker.vue'
 import { reactive, ref } from 'vue'
 import KbMarkdownEditor from './KbMarkdownEditor.vue'
 import { useMessage } from '@/hooks/web/useMessage'
@@ -92,12 +87,6 @@ const saving = ref(false)
 const orgId = ref<number>()
 const editingId = ref<number>()
 const documentIndex = ref<number>()
-const covers = [
-  { value: 'BLUE', label: '蓝色' },
-  { value: 'GREEN', label: '绿色' },
-  { value: 'AMBER', label: '琥珀' },
-  { value: 'SLATE', label: '灰色' }
-] as const
 const form = reactive<TemplateInput>({
   name: '',
   description: '',

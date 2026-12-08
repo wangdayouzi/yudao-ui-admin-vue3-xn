@@ -25,7 +25,7 @@ export interface KbOrganization {
   virtualOrg?: boolean
 }
 
-export type KbCover = 'BLUE' | 'GREEN' | 'AMBER' | 'SLATE'
+export type KbCover = 'BLUE' | 'GREEN' | 'AMBER' | 'SLATE' | `#${string}`
 
 export interface KbSpace {
   id: number

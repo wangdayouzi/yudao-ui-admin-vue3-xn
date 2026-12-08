@@ -80,9 +80,15 @@
         <span class="shrink-0 text-12px text-[var(--el-text-color-secondary)]">{{
           formatSize(file.size)
         }}</span>
-        <span class="w-90px shrink-0 text-right text-12px" :class="statusClass(file)">{{
-          file.status
-        }}</span>
+        <span
+          v-if="nameConflicts.has(file.key)"
+          class="shrink-0 text-right text-12px text-[var(--el-color-warning)]"
+        >
+          {{ nameConflicts.get(file.key) }}
+        </span>
+        <span v-else class="w-90px shrink-0 text-right text-12px" :class="statusClass(file)">
+          {{ file.status }}
+        </span>
         <el-button
           v-if="!running && (!done || file.state === 'pending')"
           link
@@ -180,6 +186,52 @@ const canImport = computed(
   () => (!done.value ? files.value.length > 0 : files.value.some((item) => item.state === 'pending'))
     && !running.value && !pendingSelections.value && targetParent.value !== undefined
 )
+
+function importTitle(name: string) {
+  return (/\.(md|markdown)$/i.test(name) ? name.replace(/\.(md|markdown)$/i, '') || name : name).trim()
+}
+
+function targetSegments(dir: string) {
+  return keepStructure.value && dir && dir !== '.' ? dir.split('/').filter(Boolean) : []
+}
+
+const nameConflicts = computed(() => {
+  const conflicts = new Map<string, string>()
+  if (running.value || done.value || targetParent.value === undefined) return conflicts
+
+  const folders = new Map<string, number>()
+  const existing = new Map<number | null, Set<string>>()
+  for (const node of props.nodes) {
+    const parent = node.parentId ?? null
+    if (node.type === 'FOLDER') {
+      folders.set(JSON.stringify([parent, node.title]), node.id)
+    } else {
+      const titles = existing.get(parent) ?? new Set<string>()
+      titles.add(node.title)
+      existing.set(parent, titles)
+    }
+  }
+
+  const queued = new Set<string>()
+  for (const file of files.value) {
+    if (file.state !== 'pending') continue
+    const title = importTitle(file.name)
+    const segments = targetSegments(file.dir)
+    let parent: number | null | undefined = targetParent.value || null
+    for (const segment of segments) {
+      parent = folders.get(JSON.stringify([parent, segment]))
+      if (parent === undefined) break
+    }
+    const key = JSON.stringify([segments, title])
+    if (parent !== undefined && existing.get(parent)?.has(title)) {
+      conflicts.set(file.key, '目标已有同名')
+    } else if (queued.has(key)) {
+      conflicts.set(file.key, '待导入列表重名')
+    }
+    queued.add(key)
+  }
+  return conflicts
+})
 
 type FolderOption = { value: number; label: string; children: FolderOption[] }
 
@@ -339,7 +391,7 @@ async function startImport() {
     }
     if (item.state !== 'pending') continue
     const isMarkdown = /\.(md|markdown)$/i.test(item.name)
-    const title = isMarkdown ? item.name.replace(/\.(md|markdown)$/i, '') || item.name : item.name
+    const title = importTitle(item.name)
     item.state = 'importing'
     item.status = '导入中…'
     try {
@@ -403,10 +455,8 @@ async function ensureFolder(dir: string, cache: Map<string, FolderDestination>):
     parentId: targetParent.value || null,
     canPublish: canPublishTo(targetParent.value)
   }
-  if (!keepStructure.value || !dir || dir === '.') return destination
-
   let prefix = ''
-  for (const segment of dir.split('/').filter(Boolean)) {
+  for (const segment of targetSegments(dir)) {
     prefix = prefix ? `${prefix}/${segment}` : segment
     const cached = cache.get(prefix)
     if (cached) {

@@ -36,9 +36,18 @@
           <Icon icon="ep:fold" />
         </el-button>
       </div>
-      <div class="flex h-40px shrink-0 items-center justify-between px-8px">
-        <span class="font-600">目录</span>
-        <div class="ml-auto flex shrink-0 items-center gap-8px">
+      <div class="flex h-40px shrink-0 items-center gap-8px px-8px">
+        <span class="shrink-0 font-600">目录</span>
+        <el-input
+          v-model="treeFilter"
+          class="min-w-0 flex-1"
+          size="small"
+          clearable
+          aria-label="筛选目录或文档名称"
+          placeholder="筛选目录或文档名称"
+          maxlength="160"
+        />
+        <div class="flex shrink-0 items-center">
           <el-dropdown
             v-if="rootActions.includes('UPLOAD') && canCreate"
             trigger="click"
@@ -66,15 +75,6 @@
           </el-dropdown>
         </div>
       </div>
-      <el-input
-        v-model="treeFilter"
-        class="mb-8px shrink-0"
-        size="small"
-        clearable
-        aria-label="筛选目录或文档名称"
-        placeholder="筛选目录或文档名称"
-        maxlength="160"
-      />
       <el-scrollbar
         class="kb-tree-scroll min-h-0"
         wrap-class="kb-tree-scroll-wrap"
@@ -100,7 +100,7 @@
         >
           <template #default="{ data }">
             <div
-              class="kb-tree-node group flex w-full min-w-0 items-center gap-4px pr-6px"
+              class="kb-tree-node relative flex w-full min-w-0 items-center gap-4px"
               tabindex="0"
               @contextmenu.prevent.stop="showContext($event, data)"
               @keydown="handleShortcut($event, data)"
@@ -109,10 +109,12 @@
                 :icon="data.type === 'FOLDER' ? 'ep:folder' : 'ep:document'"
                 class="shrink-0 text-16px text-[var(--el-text-color-secondary)]"
               />
-              <span class="min-w-0 flex-1 truncate" :title="data.title">{{ data.title }}</span>
+              <span v-tree-title class="kb-tree-title min-w-0 flex-1" :title="data.title">
+                <span class="kb-tree-title-text">{{ data.title }}</span>
+              </span>
               <el-button
                 v-if="nodeActions(data).length"
-                class="kb-node-more shrink-0"
+                class="kb-node-more"
                 link
                 aria-label="更多操作"
                 @click.stop="showContext($event, data)"
@@ -594,7 +596,7 @@
 
 <script setup lang="ts">
 import { useMessage } from '@/hooks/web/useMessage'
-import { computed, h, nextTick, ref, watch } from 'vue'
+import { computed, h, nextTick, ref, watch, type ObjectDirective } from 'vue'
 import { ElButton, ElMessage } from 'element-plus'
 import PersonalActions from './PersonalActions.vue'
 import KbNodeFavoriteButton from './KbNodeFavoriteButton.vue'
@@ -627,6 +629,25 @@ const emit = defineEmits<{ refreshSpace: []; favoriteSpaceChange: [id: number, s
 const message = useMessage()
 const loading = ref(false)
 const treeRef = ref()
+function updateTreeTitle(element: HTMLElement) {
+  const text = element.firstElementChild
+  element.classList.toggle('is-truncated', Boolean(text && text.scrollWidth > element.clientWidth))
+}
+
+const treeTitleObserver = new ResizeObserver((entries) => {
+  for (const { target } of entries) updateTreeTitle(target as HTMLElement)
+})
+const vTreeTitle: ObjectDirective<HTMLElement> = {
+  mounted(element) {
+    updateTreeTitle(element)
+    treeTitleObserver.observe(element)
+  },
+  updated: updateTreeTitle,
+  unmounted(element) {
+    treeTitleObserver.unobserve(element)
+  }
+}
+
 const treeFilter = ref('')
 const sidebarCollapsed = ref(false)
 const DEFAULT_SIDEBAR_WIDTH = 300
@@ -1449,15 +1470,58 @@ defineExpose({ openDefaultAcl, openDocument })
   line-height: inherit;
 }
 
-/* 目录树：更多操作按需出现，保持树的干净。 */
-.kb-tree-node .kb-node-more {
-  opacity: 0;
-  transition: opacity 0.15s;
+.kb-tree-title {
+  position: relative;
 }
 
-.kb-tree-node:hover .kb-node-more,
-.kb-tree-node:focus-within .kb-node-more {
+.kb-tree-title-text {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.kb-tree-title.is-truncated .kb-tree-title-text {
+  margin-inline-end: 0.65em;
+}
+
+.kb-tree-title.is-truncated::after {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  content: '..';
+  pointer-events: none;
+}
+
+/* 平时把行宽留给名称，显示操作时才给按钮留位置。 */
+.kb-tree-node {
+  padding-inline-end: 2px;
+}
+
+.kb-tree-node .kb-node-more {
+  position: absolute;
+  inset-inline-end: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.kb-tree-node:has(> .kb-node-more):is(:hover, :focus-within) {
+  padding-inline-end: 22px;
+}
+
+.kb-tree-node:is(:hover, :focus-within) .kb-node-more {
   opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: none) {
+  .kb-tree-node:has(> .kb-node-more) {
+    padding-inline-end: 22px;
+  }
+
+  .kb-tree-node .kb-node-more {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 /* 操作列直接铺图标：压缩默认按钮间距，避免 180px 列被 12px 的兄弟间距撑开。 */
@@ -1480,7 +1544,7 @@ defineExpose({ openDefaultAcl, openDocument })
 }
 
 .kb-tree-scroll :deep(.el-scrollbar__view) {
-  padding-inline-end: 8px;
+  padding-inline-end: 6px;
 }
 
 .kb-sidebar-tree :deep(.el-tree-node__expand-icon) {
@@ -1488,7 +1552,7 @@ defineExpose({ openDefaultAcl, openDocument })
 }
 
 .kb-sidebar-tree :deep(.el-tree-node__content) {
-  height: 40px;
+  height: 36px;
   padding-right: 4px;
   font-size: 14px;
   border-radius: var(--el-border-radius-base);

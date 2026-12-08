@@ -43,7 +43,7 @@
           <div class="flex items-center gap-12px">
             <div
               class="h-44px w-64px flex shrink-0 items-center justify-center rounded text-white"
-              :style="{ backgroundColor: coverColors[row.cover as KbCover] }"
+              :style="{ backgroundColor: coverColor(row.cover), color: coverIconColor(coverColor(row.cover)) }"
             >
               <Icon icon="ep:notebook" />
             </div>
@@ -171,14 +171,7 @@
         <el-form-item label="简介"
           ><el-input v-model="form.description" type="textarea" maxlength="500"
         /></el-form-item>
-        <el-form-item label="封面"
-          ><el-select v-model="form.cover"
-            ><el-option
-              v-for="(label, value) in coverLabels"
-              :key="value"
-              :label="label"
-              :value="value" /></el-select
-        ></el-form-item>
+        <el-form-item label="封面"><KbCoverPicker v-model="form.cover" /></el-form-item>
       </template>
       <el-form-item v-if="mode === 'create' || mode === 'admins'" label="管理员" required>
         <div v-if="selectedAdmins.length" class="mb-4px flex w-full flex-wrap gap-6px">
@@ -249,6 +242,8 @@
 </template>
 
 <script setup lang="ts">
+import KbCoverPicker from './KbCoverPicker.vue'
+import { coverColor, coverIconColor } from './kbCover'
 import request from '@/config/axios'
 import { listTemplates, snapshotTemplate } from '@/api/kb/workspace'
 import KbSubjectPicker from './KbSubjectPicker.vue'
@@ -334,8 +329,6 @@ const form = reactive({
   description: '',
   cover: 'BLUE' as KbCover
 })
-const coverLabels = { BLUE: '蓝色', GREEN: '绿色', AMBER: '琥珀', SLATE: '灰色' }
-const coverColors = { BLUE: '#4677d5', GREEN: '#229664', AMBER: '#bc8126', SLATE: '#65748c' }
 const selectedAdmins = ref<{ id: number; name: string }[]>([])
 const administratorOrganizations = computed(() => {
   const id = mode.value === 'create' ? form.orgId : dialogSpace.value?.orgId
