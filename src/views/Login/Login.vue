@@ -1,44 +1,48 @@
 <template>
-  <div
-    :class="prefixCls"
-    class="relative h-[100%] lt-md:px-10px lt-sm:px-10px lt-xl:px-10px lt-xl:px-10px"
-  >
-    <div class="relative mx-auto h-full flex">
-      <div
-        :class="`${prefixCls}__left flex-1 bg-gray-500 bg-opacity-20 relative p-30px lt-xl:hidden overflow-x-hidden overflow-y-auto`"
-      >
-        <!-- 左上角的 logo + 系统标题 -->
-        <div class="relative flex items-center text-white">
-          <img alt="" class="mr-10px h-48px w-48px" src="@/assets/imgs/logo.png" />
-          <span class="text-20px font-bold">{{ underlineToHump(appStore.getTitle) }}</span>
-        </div>
-        <!-- 左边的背景图 + 欢迎语 -->
-        <div class="h-[calc(100%-60px)] flex items-center justify-center">
-          <TransitionGroup
-            appear
-            enter-active-class="animate__animated animate__bounceInLeft"
-            tag="div"
-          >
-            <img key="1" alt="" class="w-350px" src="@/assets/svgs/login-box-bg.svg" />
-            <div key="2" class="text-3xl text-white">{{ t('login.welcome') }}</div>
-          </TransitionGroup>
-        </div>
+  <main :class="[prefixCls, { 'is-dark': appStore.getIsDark }]">
+    <div class="ambient ambient--cyan" aria-hidden="true"></div>
+    <div class="ambient ambient--pink" aria-hidden="true"></div>
+
+    <!-- 左上角的 logo + 系统标题，右上角的主题、语言选择 -->
+    <header class="login-header">
+      <div class="brand">
+        <span class="brand-mark">
+          <img alt="" src="@/assets/imgs/logo.png" />
+        </span>
+        <span class="brand-name">{{ underlineToHump(appStore.getTitle) }}</span>
       </div>
-      <div
-        class="relative flex-1 p-30px dark:bg-[var(--login-bg-color)] lt-sm:p-10px overflow-x-hidden overflow-y-auto"
-      >
-        <!-- 右上角的主题、语言选择 -->
-        <div
-          class="flex items-center justify-between at-2xl:justify-end at-xl:justify-end"
-          style="color: var(--el-text-color-primary)"
-        >
-          <div class="flex items-center at-2xl:hidden at-xl:hidden">
-            <img alt="" class="mr-10px h-48px w-48px" src="@/assets/imgs/logo.png" />
-            <span class="text-20px font-bold">{{ underlineToHump(appStore.getTitle) }}</span>
-          </div>
-          <div class="flex items-center justify-end space-x-10px h-48px">
-            <ThemeSwitch />
-            <LocaleDropdown />
+      <div class="login-tools">
+        <ThemeSwitch
+          :model-value="appStore.getIsDark"
+          @update:model-value="appStore.setIsDark($event)"
+        />
+        <span class="tool-divider" aria-hidden="true"></span>
+        <LocaleDropdown color="var(--login-tool-color)" />
+      </div>
+    </header>
+
+    <!-- 左边的欢迎语 + 装饰场景（装饰节点不进入读屏） -->
+    <section class="login-visual">
+      <div class="visual-copy">
+        <div class="visual-kicker" aria-hidden="true"><span></span>WORKSPACE</div>
+        <h1>{{ t('login.welcome') }}</h1>
+        <p>{{ t('login.message') }}</p>
+      </div>
+
+      <div class="workspace-scene" aria-hidden="true">
+        <div class="scene-orbit"></div>
+        <div class="scene-beam scene-beam--cyan"></div>
+        <div class="scene-beam scene-beam--pink"></div>
+
+        <div class="scene-window scene-window--main">
+          <div class="window-bar"><i></i><i></i><i></i><span></span></div>
+          <div class="window-body">
+            <div class="window-nav"><i></i><i></i><i></i><i></i></div>
+            <div class="window-content">
+              <span class="content-line content-line--wide"></span>
+              <span class="content-line"></span>
+              <div class="mini-chart"><i></i><i></i><i></i><i></i><i></i></div>
+            </div>
           </div>
         </div>
 
