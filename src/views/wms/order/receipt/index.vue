@@ -433,14 +433,7 @@ const message = useMessage() // 消息弹窗
 const { t } = useI18n() // 国际化
 
 type TableColumnKey =
-  | 'no'
-  | 'status'
-  | 'type'
-  | 'warehouse'
-  | 'quantityAmount'
-  | 'merchant'
-  | 'operateInfo'
-  | 'remark'
+  'no' | 'status' | 'type' | 'warehouse' | 'quantityAmount' | 'merchant' | 'operateInfo' | 'remark'
 
 const tableColumnOptions: Array<{ label: string; value: TableColumnKey }> = [
   { label: '单号/业务单号', value: 'no' },
@@ -565,8 +558,14 @@ const getDetailTotalPrice = (detail: ReceiptOrderDetailVO) => {
 }
 
 /** 展开明细 */
-const handleExpandChange = async (row: ReceiptOrderVO, expandedRows: ReceiptOrderVO[]) => {
-  if (!row.id || !expandedRows.some((item) => item.id === row.id)) {
+const handleExpandChange = async (
+  row: ReceiptOrderVO,
+  expandedRows: ReceiptOrderVO[] | boolean
+) => {
+  const expanded = Array.isArray(expandedRows)
+    ? expandedRows.some((item) => item.id === row.id)
+    : expandedRows
+  if (!row.id || !expanded) {
     return
   }
   delete detailMap[row.id]

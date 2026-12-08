@@ -3,6 +3,8 @@ import type { RouteParams } from 'vue-router'
 
 const { t } = useI18n()
 const kbSpaceTabKey = ({ spaceId }: RouteParams) => `/kb/space/${spaceId}`
+// 静态路由 meta.title 直接写语言 key，由菜单、页签、面包屑、页面标题展示时再翻译，
+// 随语言切换更新，不依赖模块加载时 i18n 是否已初始化；中文原文标题原样展示
 /**
  * redirect: noredirect        当设置 noredirect 的时候该路由在面包屑导航中不可被点击
  * name:'router-name'          设定路由的名字，一定要填写不然使用<keep-alive>时会出现各种问题
@@ -64,7 +66,7 @@ const remainingRouter: AppRouteRecordRaw[] = [
         component: () => import('@/views/Home/Index.vue'),
         name: 'Index',
         meta: {
-          title: t('router.home'),
+          title: 'router.home',
           icon: 'ep:home-filled',
           noCache: false,
           affix: true
@@ -89,7 +91,7 @@ const remainingRouter: AppRouteRecordRaw[] = [
           hidden: true,
           noTagsView: false,
           icon: 'ep:user',
-          title: t('common.profile'),
+          title: 'common.profile',
           viewKey: 'Profile' // 社交绑定回调后会去掉地址中的 code 等参数，使用稳定的页面实例标识，避免重建页面
         }
       },
@@ -208,7 +210,7 @@ const remainingRouter: AppRouteRecordRaw[] = [
     name: 'Login',
     meta: {
       hidden: true,
-      title: t('router.login'),
+      title: 'router.login',
       noTagsView: true
     }
   },
@@ -223,12 +225,67 @@ const remainingRouter: AppRouteRecordRaw[] = [
     }
   },
   {
+    path: '/report/aj/dashboard/designer',
+    component: () => import('@/views/report/ajreport/dashboard/designer/index.vue'),
+    name: 'ReportAjDashboardDesigner',
+    meta: {
+      hidden: true,
+      title: '大屏设计器',
+      noTagsView: true,
+      noCache: true
+    }
+  },
+  {
+    path: '/report/aj/dashboard/viewer',
+    component: () => import('@/views/report/ajreport/dashboard/viewer/index.vue'),
+    name: 'ReportAjDashboardViewer',
+    meta: {
+      hidden: true,
+      title: '大屏预览',
+      noTagsView: true,
+      noCache: true
+    }
+  },
+  {
+    path: '/report/aj/excel/designer',
+    component: () => import('@/views/report/ajreport/excel/designer/index.vue'),
+    name: 'ReportAjExcelDesigner',
+    meta: {
+      hidden: true,
+      title: 'Excel 报表设计器',
+      noTagsView: true,
+      noCache: true
+    }
+  },
+  {
+    path: '/report/aj/excel/viewer',
+    component: () => import('@/views/report/ajreport/excel/viewer/index.vue'),
+    name: 'ReportAjExcelViewer',
+    meta: {
+      hidden: true,
+      title: 'Excel 报表预览',
+      noTagsView: true,
+      noCache: true
+    }
+  },
+  {
+    path: '/report/aj/share-link/:shareCode',
+    component: () => import('@/views/report/ajreport/share/link/index.vue'),
+    name: 'ReportAjShareLink',
+    meta: {
+      hidden: true,
+      title: '报表分享',
+      noTagsView: true,
+      noCache: true
+    }
+  },
+  {
     path: '/sso',
     component: () => import('@/views/Login/Login.vue'),
     name: 'SSOLogin',
     meta: {
       hidden: true,
-      title: t('router.login'),
+      title: 'router.login',
       noTagsView: true
     }
   },
@@ -238,7 +295,7 @@ const remainingRouter: AppRouteRecordRaw[] = [
     name: 'SocialLogin',
     meta: {
       hidden: true,
-      title: t('router.socialLogin'),
+      title: 'router.socialLogin',
       noTagsView: true
     }
   },
@@ -938,7 +995,7 @@ const remainingRouter: AppRouteRecordRaw[] = [
     ]
   },
   {
-    path: '/ai',
+    path: '/ai1',
     component: Layout,
     name: 'Ai',
     meta: {
@@ -947,142 +1004,211 @@ const remainingRouter: AppRouteRecordRaw[] = [
     children: [
       {
         path: 'knowledge/document',
-        component: () => import('@/views/ai/knowledge/document/index.vue'),
+        component: () => import('@/views/ai1/knowledge/my/document/index.vue'),
         name: 'AiKnowledgeDocument',
         meta: {
           title: '知识库文档',
           icon: 'ep:document',
           noCache: false,
-          activeMenu: '/ai/knowledge'
+          activeMenu: '/ai1/knowledge'
         }
       },
       {
         path: 'knowledge/document/create',
-        component: () => import('@/views/ai/knowledge/document/form/index.vue'),
+        component: () => import('@/views/ai1/knowledge/my/document/form/index.vue'),
         name: 'AiKnowledgeDocumentCreate',
         meta: {
           title: '创建文档',
           icon: 'ep:plus',
           noCache: true,
           hidden: true,
-          activeMenu: '/ai/knowledge'
+          activeMenu: '/ai1/knowledge'
         }
       },
       {
         path: 'knowledge/document/update',
-        component: () => import('@/views/ai/knowledge/document/form/index.vue'),
+        component: () => import('@/views/ai1/knowledge/my/document/form/index.vue'),
         name: 'AiKnowledgeDocumentUpdate',
         meta: {
           title: '修改文档',
           icon: 'ep:edit',
           noCache: true,
           hidden: true,
-          activeMenu: '/ai/knowledge'
+          activeMenu: '/ai1/knowledge'
         }
       },
       {
         path: 'knowledge/retrieval',
-        component: () => import('@/views/ai/knowledge/knowledge/retrieval/index.vue'),
+        component: () => import('@/views/ai1/knowledge/my/retrieval/index.vue'),
         name: 'AiKnowledgeRetrieval',
         meta: {
           title: '文档召回测试',
           icon: 'ep:search',
           noCache: true,
           hidden: true,
-          activeMenu: '/ai/knowledge'
+          activeMenu: '/ai1/knowledge'
         }
       },
       {
-        path: 'knowledge/segment',
-        component: () => import('@/views/ai/knowledge/segment/index.vue'),
-        name: 'AiKnowledgeSegment',
+        path: 'knowledge/chunk',
+        component: () => import('@/views/ai1/knowledge/my/chunk/index.vue'),
+        name: 'AiKnowledgeChunk',
         meta: {
           title: '知识库分段',
           icon: 'ep:tickets',
-          noCache: true,
-          hidden: true,
-          activeMenu: '/ai/knowledge'
-        }
-      },
-      {
-        path: 'console/workflow/create',
-        component: () => import('@/views/ai/workflow/form/index.vue'),
-        name: 'AiWorkflowCreate',
-        meta: {
-          noCache: true,
-          hidden: true,
-          canTo: true,
-          title: '设计 AI 工作流',
-          activeMenu: '/ai/console/workflow'
-        }
-      },
-      {
-        path: 'console/workflow/:type/:id',
-        component: () => import('@/views/ai/workflow/form/index.vue'),
-        name: 'AiWorkflowUpdate',
-        meta: {
-          noCache: true,
-          hidden: true,
-          canTo: true,
-          title: '设计 AI 工作流',
-          activeMenu: '/ai/console/workflow'
-        }
-      }
-    ]
-  },
-  {
-    path: '/ai1',
-    component: Layout,
-    name: 'Ai1Center',
-    meta: {
-      hidden: true
-    },
-    children: [
-      {
-        path: 'provider/model/:providerId',
-        component: () => import('@/views/ai1/model/index.vue'),
-        name: 'Ai1ProviderModel',
-        meta: {
-          title: '模型管理',
-          noCache: true,
-          hidden: true,
-          activeMenu: '/ai1/provider'
-        }
-      },
-      {
-        path: 'knowledge/document/:knowledgeBaseId',
-        component: () => import('@/views/ai1/knowledge/document/index.vue'),
-        name: 'Ai1KnowledgeDocument',
-        meta: {
-          title: '知识库文档',
           noCache: true,
           hidden: true,
           activeMenu: '/ai1/knowledge'
         }
       },
       {
+        path: 'workflow/create',
+        component: () => import('@/views/ai1/workflow/form/index.vue'),
+        name: 'AiWorkflowCreate',
+        meta: {
+          noCache: true,
+          hidden: true,
+          canTo: true,
+          title: '设计 AI 工作流',
+          activeMenu: '/ai1/console/workflow'
+        }
+      },
+      {
+        path: 'workflow/:type/:id',
+        component: () => import('@/views/ai1/workflow/form/index.vue'),
+        name: 'AiWorkflowUpdate',
+        meta: {
+          noCache: true,
+          hidden: true,
+          canTo: true,
+          title: '设计 AI 工作流',
+          activeMenu: '/ai1/console/workflow'
+        }
+      },
+      {
         path: 'skill/file/:skillId',
         component: () => import('@/views/ai1/skill/file/index.vue'),
-        name: 'Ai1SkillFile',
+        name: 'AiSkillFile',
         meta: {
-          title: 'SKILL 内容',
+          title: '技能文件',
+          noCache: true,
+          hidden: true,
+          activeMenu: '/ai1/skill'
+        }
+      },
+      // 市场：独立隐藏路由 {x}/market（创作类为 creation/{x}/market），入口为个人列表、创作页的右上按钮；
+      // 页内不放返回按钮，activeMenu 指向实际入口菜单。管理页由后端菜单 {x}/manager 提供，这里不重复注册
+      {
+        path: 'agent/market',
+        component: () => import('@/views/ai1/agent/market/index.vue'),
+        name: 'AiAgentMarket',
+        meta: {
+          title: 'Agent 市场',
+          noCache: true,
+          hidden: true,
+          activeMenu: '/ai1/agent'
+        }
+      },
+      {
+        path: 'skill/market',
+        component: () => import('@/views/ai1/skill/market/index.vue'),
+        name: 'AiSkillMarket',
+        meta: {
+          title: 'Skills 市场',
           noCache: true,
           hidden: true,
           activeMenu: '/ai1/skill'
         }
       },
       {
-        path: 'agent/session/:agentId',
-        redirect: (to) => ({
-          path: '/ai1/conversation/session',
-          query: { agentId: to.params.agentId }
-        }),
-        name: 'Ai1AgentSession',
+        path: 'mcp/market',
+        component: () => import('@/views/ai1/mcp/market/index.vue'),
+        name: 'AiMcpMarket',
         meta: {
-          title: '会话记录',
+          title: 'MCP 市场',
           noCache: true,
           hidden: true,
-          activeMenu: '/ai1/agent'
+          activeMenu: '/ai1/mcp'
+        }
+      },
+      {
+        path: 'knowledge/market',
+        component: () => import('@/views/ai1/knowledge/market/index.vue'),
+        name: 'AiKnowledgeMarket',
+        meta: {
+          title: '知识库市场',
+          noCache: true,
+          hidden: true,
+          activeMenu: '/ai1/knowledge'
+        }
+      },
+      {
+        path: 'creation/image/market',
+        component: () => import('@/views/ai1/creation/image/market/index.vue'),
+        name: 'AiImageMarket',
+        meta: {
+          title: '图片市场',
+          noCache: true,
+          hidden: true,
+          activeMenu: '/ai1/creation/image'
+        }
+      },
+      {
+        path: 'creation/music/market',
+        component: () => import('@/views/ai1/creation/music/market/index.vue'),
+        name: 'AiMusicMarket',
+        meta: {
+          title: '音乐市场',
+          noCache: true,
+          hidden: true,
+          activeMenu: '/ai1/creation/music'
+        }
+      },
+      {
+        path: 'creation/video/market',
+        component: () => import('@/views/ai1/creation/video/market/index.vue'),
+        name: 'AiVideoMarket',
+        meta: {
+          title: '视频市场',
+          noCache: true,
+          hidden: true,
+          activeMenu: '/ai1/creation/video'
+        }
+      },
+      {
+        path: 'creation/drama/market',
+        component: () => import('@/views/ai1/creation/drama/market/index.vue'),
+        name: 'AiDramaMarket',
+        meta: {
+          title: '短剧市场',
+          noCache: true,
+          hidden: true,
+          activeMenu: '/ai1/creation/drama'
+        }
+      },
+      // AI 创作：短剧项目表单（新建、编辑），可刷新、返回
+      {
+        path: 'creation/drama/project/create',
+        component: () => import('@/views/ai1/creation/drama/project/form/index.vue'),
+        name: 'AiDramaProjectCreate',
+        meta: {
+          title: '新建短剧',
+          noCache: true,
+          hidden: true,
+          canTo: true,
+          activeMenu: '/ai1/creation/drama'
+        }
+      },
+      {
+        path: 'creation/drama/project/:id',
+        component: () => import('@/views/ai1/creation/drama/project/form/index.vue'),
+        name: 'AiDramaProject',
+        meta: {
+          title: '短剧项目',
+          noCache: true,
+          hidden: true,
+          canTo: true,
+          activeMenu: '/ai1/creation/drama'
         }
       }
     ]

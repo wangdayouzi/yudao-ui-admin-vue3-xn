@@ -36,6 +36,7 @@
           <el-input
             v-model="loginData.loginForm.username"
             :placeholder="t('login.usernamePlaceholder')"
+            autocomplete="username"
             :prefix-icon="iconAvatar"
           />
         </el-form-item>
@@ -45,6 +46,7 @@
           <el-input
             v-model="loginData.loginForm.password"
             :placeholder="t('login.passwordPlaceholder')"
+            autocomplete="current-password"
             :prefix-icon="iconLock"
             show-password
             type="password"
@@ -167,9 +169,8 @@ import { useIcon } from '@/hooks/web/useIcon'
 
 import * as authUtil from '@/utils/auth'
 import { buildSocialRedirectUri } from '@/utils/social'
-import { usePermissionStore } from '@/store/modules/permission'
 import * as LoginApi from '@/api/login'
-import { LoginStateEnum, useFormValid, useLoginState } from './useLogin'
+import { LoginStateEnum, resolveLoginRedirect, useFormValid, useLoginState } from './useLogin'
 
 defineOptions({ name: 'LoginForm' })
 
@@ -183,7 +184,6 @@ const { validForm } = useFormValid(formLogin)
 // const { setLoginState, getLoginState } = useLoginState()
 const { getLoginState } = useLoginState()
 const { currentRoute, push, resolve } = useRouter()
-const permissionStore = usePermissionStore()
 const redirect = ref<string>('')
 const loginLoading = ref(false)
 const verify = ref()
@@ -305,7 +305,7 @@ const completeLogin = async (res: any) => {
   if (redirect.value.indexOf('sso') !== -1) {
     window.location.href = window.location.href.replace('/login?redirect=', '')
   } else {
-    await push({ path: redirect.value || permissionStore.addRouters[0].path })
+    await push(resolveLoginRedirect(redirect.value))
   }
 }
 

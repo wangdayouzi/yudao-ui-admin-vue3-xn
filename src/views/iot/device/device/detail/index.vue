@@ -65,6 +65,17 @@
           :thing-model-list="thingModelList"
         />
       </el-tab-pane>
+      <el-tab-pane
+        label="OPC UA 配置"
+        name="opcua"
+        v-if="product.protocolType === ProtocolTypeEnum.OPC_UA_CLIENT"
+      >
+        <DeviceOpcUaConfig
+          v-if="activeTab === 'opcua'"
+          :device="device"
+          :thing-model-list="thingModelList"
+        />
+      </el-tab-pane>
     </el-tabs>
   </el-col>
 </template>
@@ -84,13 +95,14 @@ import DeviceDetailsShadow from './DeviceDetailsShadow.vue'
 import DeviceDetailsSimulator from './DeviceDetailsSimulator.vue'
 import DeviceDetailConfig from './DeviceDetailConfig.vue'
 import DeviceModbusConfig from './DeviceModbusConfig.vue'
+import DeviceOpcUaConfig from './DeviceOpcUaConfig.vue'
 import DeviceDetailsSubDevice from './DeviceDetailsSubDevice.vue'
 
 defineOptions({ name: 'IoTDeviceDetail' })
 
 const route = useRoute()
 const message = useMessage()
-const id = (parseId(route.params.id) as number) // 将字符串转换为数字
+const id = parseId(route.params.id) as number // 将字符串转换为数字
 const loading = ref(true) // 加载中
 const product = ref<ProductVO>({} as ProductVO) // 产品详情
 const device = ref<DeviceVO>({} as DeviceVO) // 设备详情
