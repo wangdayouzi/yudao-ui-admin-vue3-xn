@@ -10,6 +10,7 @@ export interface KbNode {
   title: string
   aclMode: KbAclMode
   revision: number
+  draft?: boolean
   actions: KbAction[]
 }
 export interface KbTree {

@@ -101,7 +101,7 @@
     >
       <el-option v-if="rootActions?.includes('UPLOAD')" :value="0" label="知识库根目录" />
       <el-option
-        v-for="node in destinations"
+        v-for="node in restoreDestinations"
         :key="node.id"
         :label="folderPath(node.id)"
         :value="node.id"
@@ -170,6 +170,9 @@ const recycleBusy = ref(false)
 const restoreEntry = ref<Recycled>()
 const restoreParent = ref<number>()
 const archiveParent = ref<number>()
+const restoreDestinations = computed(() =>
+  props.nodes.filter((node) => !node.draft && node.actions.includes('UPLOAD'))
+)
 const destinations = computed(() =>
   props.nodes.filter((node) => node.type === 'FOLDER' && node.actions.includes('UPLOAD'))
 )
@@ -294,11 +297,11 @@ const nodeById = computed(() => new Map(props.nodes.map((node) => [node.id, node
 const restoreNotice = computed(() => {
   const item = restoreEntry.value
   if (!item) return ''
-  if (item.originalParentPurged) return '原目录已永久删除，请选择新的恢复位置。'
+  if (item.originalParentPurged) return '原位置已永久删除，请选择新的恢复位置。'
   if (restoreParent.value === undefined) {
     return item.canChooseDestination
-      ? '原目录不可用或没有写入权限，请选择新的恢复位置。'
-      : '原目录不可用或没有写入权限，请联系知识库管理员恢复。'
+      ? '原位置不可用或没有写入权限，请选择新的恢复位置。'
+      : '原位置不可用或没有写入权限，请联系知识库管理员恢复。'
   }
   return item.canChooseDestination ? '' : `恢复到${originalLocation(item)}`
 })
@@ -336,7 +339,7 @@ function chooseRestore(item: Recycled) {
   restoreParent.value = undefined
   if (!item.originalParentPurged) {
     if (item.parentId == null && props.rootActions?.includes('UPLOAD')) restoreParent.value = 0
-    else restoreParent.value = destinations.value.find((node) => node.id === item.parentId)?.id
+    else restoreParent.value = restoreDestinations.value.find((node) => node.id === item.parentId)?.id
   }
   restoreOpen.value = true
 }
@@ -348,7 +351,7 @@ async function restore() {
   try {
     const target = restoreParent.value || null
     if (item.originalParentPurged || target !== item.parentId) {
-      await message.confirm('恢复到新目录可能改变访问范围。请确认目标目录的权限适合这些内容。')
+      await message.confirm('恢复到新位置可能改变访问范围。请确认目标位置的权限适合这些内容。')
     }
     await restoreRecycled(item.id, props.space.id, item.revision, target)
     restoreOpen.value = false

@@ -580,7 +580,7 @@ const props = defineProps<{
   organizations: KbOrganization[]
   standalone?: boolean
 }>()
-type DocumentCommand = 'move' | 'rename' | 'recycle'
+type DocumentCommand = 'move' | 'rename' | 'recycle' | 'document' | 'upload'
 type DocumentMenuCommand = DocumentCommand | 'export-markdown' | 'locate'
 const emit = defineEmits<{
   changed: []
@@ -644,6 +644,12 @@ const documentMenu = computed(() => {
   const menu: { command: DocumentMenuCommand; label: string }[] = [
     { command: 'locate', label: '所在目录' }
   ]
+  if (document.value?.publishedAt && actions.includes('UPLOAD') && checkPermi(['kb:document:update'])) {
+    menu.push(
+      { command: 'document', label: '新建子文档' },
+      { command: 'upload', label: '上传子文件' }
+    )
+  }
   if (actions.includes('EDIT') && checkPermi(['kb:document:update']))
     menu.push({ command: 'rename', label: '重命名' })
   if (actions.includes('MOVE') && checkPermi(['kb:node:update']))
