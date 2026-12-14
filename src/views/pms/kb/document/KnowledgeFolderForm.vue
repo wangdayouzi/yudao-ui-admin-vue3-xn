@@ -57,7 +57,7 @@ import { confirmKnowledgeName } from '@/views/pms/kb/utils/interaction'
 import { formatKnowledgeNumberRuleLabel } from '@/views/pms/kb/utils/format'
 import type { InputInstance } from 'element-plus'
 import * as KnowledgeFolderApi from '@/api/pms/kb/content/folder'
-import { getEnabledNumberRules, type NumberRuleVO } from '@/api/infra/number-rule'
+import { getKnowledgeNumberRules, type NumberRuleVO } from '@/api/infra/number-rule'
 import { PmsKnowledgeRootId } from '@/views/pms/kb/utils/constants'
 
 defineOptions({ name: 'PmsKnowledgeFolderForm' })
@@ -93,7 +93,7 @@ async function open(type: string, libraryId: number, parentId = 0, id?: number) 
   formData.value.parentId = parentId
   try {
     const [rules, folder] = await Promise.all([
-      getEnabledNumberRules(),
+      getKnowledgeNumberRules(),
       id ? KnowledgeFolderApi.getKnowledgeFolder(id) : Promise.resolve(undefined)
     ])
     numberRules.value = rules

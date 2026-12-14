@@ -61,7 +61,7 @@
               @click="openEdit"
             >
               <Icon icon="ep:edit" class="mr-4px" />{{
-                document.type === 'FILE' ? '上传新版本' : '编辑'
+                document.type === 'FILE' ? '编辑附件' : '编辑'
               }}
             </el-button>
             <el-button
@@ -96,7 +96,8 @@
                 document.attachment &&
                 document.node.actions.includes('PREVIEW') &&
                 (officeFile.test(document.attachment.filename) ||
-                  inlineFile.test(document.attachment.filename))
+                  inlineFile.test(document.attachment.filename) ||
+                  isVideoAttachment(document.attachment.filename))
               "
               size="small"
               @click="showFile(document, true)"
@@ -163,6 +164,12 @@
           :id="document.node.id"
           :version-no="document.versionNo"
           class="kb-current-preview"
+        />
+        <KbVideoPlayer
+          v-else-if="currentVideo && !previewOpen"
+          :id="document.node.id"
+          :version-no="document.versionNo"
+          style="--kb-video-height: var(--kb-available-preview-height, 65vh)"
         />
         <iframe
           v-else-if="currentPreview && !previewOpen"
@@ -277,7 +284,7 @@
           v-if="editorOpen"
           v-model="form.body"
           :node-id="editingId"
-          :version="expectedVersion || undefined"
+          :version="editingId ? (workingDraftId ? 0 : expectedVersion) : undefined"
           :upload-image="uploadImage"
           @uploading="uploadingImages = $event"
         />
@@ -304,7 +311,7 @@
           <button v-else type="button" class="kb-upload-trigger" :disabled="saving" @click="fileInput?.click()">
             <Icon icon="ep:upload-filled" class="mb-12px text-40px text-[var(--el-color-primary)]" />
             <span class="text-15px font-500">将文件拖到这里，或点击选择</span>
-            <span class="mt-8px text-12px text-[var(--el-text-color-secondary)]">Word、Excel、PowerPoint、PDF、图片或文本，单个文件不超过 200 MB</span>
+            <span class="mt-8px text-12px text-[var(--el-text-color-secondary)]">普通附件限 200 MB。MP4、WebM、MOV、MKV、AVI 和 M4V 视频支持断点续传。</span>
           </button>
         </div>
       </template>
@@ -324,14 +331,14 @@
     <template #footer>
       <div class="flex flex-wrap items-center justify-end gap-8px">
         <span class="mr-auto text-12px text-[var(--el-text-color-secondary)]">{{
-          dirty ? '有未保存的修改' : ''
+          videoUploadStatus || (dirty ? '有未保存的修改' : '')
         }}</span>
         <el-button @click="closeEditor">关闭</el-button>
-        <el-button :loading="saving" :disabled="uploadingImages || !form.title.trim()" @click="save(false)">{{
-          editingPublished ? '保存新版本' : '保存草稿'
-        }}</el-button>
+        <el-button :loading="saving" :disabled="uploadingImages || !form.title.trim()" @click="save(false)">
+          保存草稿
+        </el-button>
         <el-button
-          v-if="canPublish && !editingPublished"
+          v-if="canPublish"
           v-hasPermi="['kb:document:publish']"
           type="primary"
           :loading="saving"
@@ -353,9 +360,13 @@
     max-height="min(735px, calc(100dvh - 132px))"
     @closed="clearVersion"
   >
+    <el-radio-group v-if="legacyDrafts.length" v-model="showLegacyDrafts" class="mb-12px" @change="selectHistory">
+      <el-radio-button :value="false">正式版本</el-radio-button>
+      <el-radio-button :value="true">旧草稿记录</el-radio-button>
+    </el-radio-group>
     <div v-if="document" class="grid gap-16px md:grid-cols-[minmax(260px,1fr)_minmax(0,2fr)]">
       <el-table
-        :data="versions"
+        :data="showLegacyDrafts ? legacyDrafts : versions"
         highlight-current
         :current-row-key="selectedVersionNo"
         row-key="versionNo"
@@ -365,7 +376,7 @@
         <el-table-column label="版本" width="75">
           <template #default="{ row }">
             <el-button link type="primary" @click.stop="openVersion(row.versionNo)"
-              >v{{ row.versionNo }}</el-button
+              >{{ row.versionNo < 0 ? Math.abs(row.versionNo) : 'v' + row.versionNo }}</el-button
             >
           </template>
         </el-table-column>
@@ -382,13 +393,13 @@
             <div class="min-w-0 flex-1">
               <h3 class="m-0 break-words">{{ version.title }}</h3>
               <div class="mt-4px text-12px text-[var(--el-text-color-secondary)]">
-                v{{ version.versionNo }}
+                {{ version.versionNo < 0 ? '旧草稿 ' + Math.abs(version.versionNo) : 'v' + version.versionNo }}
                 <span v-if="version.versionNo === document.versionNo">（当前）</span>
                 · {{ kbTime(version.editedAt) }}
               </div>
             </div>
             <div class="flex flex-wrap gap-8px [&_.el-button]:!ml-0">
-              <el-button v-if="versions.length > 1" size="small" @click="comparisonOpen = true">
+              <el-button v-if="!showLegacyDrafts && versions.length > 1" size="small" @click="comparisonOpen = true">
                 对比版本
               </el-button>
               <el-button v-if="canExportMarkdown" size="small" @click="exportMarkdown(version)">
@@ -396,7 +407,7 @@
               </el-button>
               <el-button
                 v-if="
-                  document.node.actions.includes('EDIT') && version.versionNo !== document.versionNo
+                  version.versionNo > 0 && document.node.actions.includes('EDIT') && version.versionNo !== document.versionNo
                 "
                 v-hasPermi="['kb:document:update']"
                 size="small"
@@ -438,6 +449,11 @@
               :version-no="version.versionNo"
               style="--kb-preview-height: clamp(240px, calc(100dvh - 285px), 600px)"
             />
+            <KbVideoPlayer
+              v-else-if="!previewOpen && document.node.actions.includes('PREVIEW') && isVideoAttachment(version.attachment.filename)"
+              :id="document.node.id"
+              :version-no="version.versionNo"
+            />
             <iframe
               v-else-if="versionPreview"
               :src="versionPreview.url"
@@ -449,10 +465,10 @@
           <el-empty v-if="!version.body && !version.attachment" description="此版本暂无内容" />
         </template>
         <template v-else-if="!versionLoading">
-          <el-button v-if="versions.length > 1" size="small" @click="comparisonOpen = true">
+          <el-button v-if="!showLegacyDrafts && versions.length > 1" size="small" @click="comparisonOpen = true">
             对比版本
           </el-button>
-          <el-empty :description="versions.length ? '选择一个版本查看' : '暂无历史版本'" />
+          <el-empty :description="(showLegacyDrafts ? legacyDrafts : versions).length ? '选择一条记录查看' : '暂无正式版本'" />
         </template>
       </section>
     </div>
@@ -483,6 +499,12 @@
       :id="officePreview.id"
       :version-no="officePreview.versionNo"
       class="kb-expanded-preview"
+    />
+    <KbVideoPlayer
+      v-if="videoPreview && previewOpen"
+      :id="videoPreview.id"
+      :version-no="videoPreview.versionNo"
+      style="--kb-video-height: calc(100dvh - 110px)"
     />
     <iframe
       v-if="expandedPreview"
@@ -560,6 +582,8 @@ import type {
 import type { KbAction } from '@/api/kb/space'
 import type { KbNode } from '@/api/kb/node'
 import KbOfficeViewer from './KbOfficeViewer.vue'
+import KbVideoPlayer from './KbVideoPlayer.vue'
+import { isVideoAttachment, ordinaryAttachmentLimit, stageKbAttachment, videoAttachmentExtensions } from './kbAttachmentUpload'
 import KbVersionComparison from './KbVersionComparison.vue'
 import KbMarkdownBody from './KbMarkdownBody.vue'
 import KbSearchText from './KbSearchText.vue'
@@ -710,6 +734,8 @@ const currentOffice = computed(() => {
     officeFile.test(item.attachment.filename)
   )
 })
+const currentVideo = computed(() => Boolean(document.value?.attachment &&
+  document.value.node.actions.includes('PREVIEW') && isVideoAttachment(document.value.attachment.filename)))
 const currentPreview = ref<AttachmentPreview>()
 const currentPreviewError = ref('')
 watch(document, async (item, _, onCleanup) => {
@@ -720,7 +746,7 @@ watch(document, async (item, _, onCleanup) => {
     currentPreviewError.value = '当前没有预览权限'
     return
   }
-  if (officeFile.test(item.attachment.filename)) return
+  if (officeFile.test(item.attachment.filename) || isVideoAttachment(item.attachment.filename)) return
   if (!inlineFile.test(item.attachment.filename)) {
     currentPreviewError.value = '此文件格式暂不支持在线预览'
     return
@@ -746,15 +772,21 @@ let versionRequest = 0
 const previewOpen = ref(false)
 const expandedPreview = ref<AttachmentPreview>()
 const officePreview = ref<{ id: number; versionNo: number }>()
+const videoPreview = ref<{ id: number; versionNo: number }>()
 const editorOpen = ref(false)
 const uploadingImages = ref(false)
 const editingId = ref<number>()
 const editingPublished = ref(false)
 const expectedVersion = ref(0)
+const expectedRevision = ref(0)
+const workingDraftId = ref<string | null>(null)
+const legacyDrafts = ref<KbVersionHeader[]>([])
+const showLegacyDrafts = ref(false)
 const parentId = ref<number | null>(null)
 const canPublish = ref(false)
 const requestId = ref('')
 const saving = ref(false)
+const videoUploadStatus = ref('')
 const selectedFile = shallowRef<File>()
 const fileInput = ref<HTMLInputElement>()
 const form = reactive({
@@ -774,6 +806,7 @@ interface LocalDraft {
   title: string
   body: string
   baseVersion: number
+  baseRevision?: number
 }
 
 const userStore = useUserStore()
@@ -789,8 +822,8 @@ const editorTitle = computed(() => {
 const editorHint = computed(() => {
   if (!editingId.value) return '填写标题与正文，可直接发布'
   return editingPublished.value
-    ? `基于 v${expectedVersion.value} 保存新版本`
-    : `草稿 v${expectedVersion.value}`
+    ? `基于 v${expectedVersion.value} 编辑，发布前读者仍看到当前版本`
+    : '当前文档尚未发布'
 })
 async function uploadImage(file: File) {
   const attachment = await api.stageAttachment(props.spaceId, parentId.value, file)
@@ -816,6 +849,7 @@ async function publishDraft() {
   try {
     await api.updateDocument(item.node.id, {
       expectedVersion: item.versionNo,
+      expectedRevision: item.node.revision,
       title: item.node.title,
       body: item.body,
       attachmentId: item.attachment?.id ?? null,
@@ -911,7 +945,8 @@ function discardLocalDraft() {
 async function restoreLocalDraft() {
   const draft = recoverableDraft.value
   if (!draft) return
-  const stale = draft.baseVersion !== expectedVersion.value
+  const stale = draft.baseVersion !== expectedVersion.value ||
+    (draft.baseRevision !== undefined && draft.baseRevision !== expectedRevision.value)
   if (stale || dirty.value) {
     try {
       await message.confirm(
@@ -938,7 +973,7 @@ watch(
       return
     }
     try {
-      const draft: LocalDraft = { title, body, baseVersion: expectedVersion.value }
+      const draft: LocalDraft = { title, body, baseVersion: expectedVersion.value, baseRevision: expectedRevision.value }
       sessionStorage.setItem(localDraftKey.value, JSON.stringify(draft))
     } catch {
       // Saving to the server remains available.
@@ -962,9 +997,12 @@ function openCreate(
   editingPublished.value = false
   parentId.value = target
   expectedVersion.value = 0
+  expectedRevision.value = 0
+  workingDraftId.value = null
   canPublish.value = actions.includes('PUBLISH')
   requestId.value = crypto.randomUUID()
   selectedFile.value = undefined
+  videoUploadStatus.value = ''
   Object.assign(form, { title: '', type, body: '', attachment: null })
   resetMetadataState()
   formKey.value = JSON.stringify(snapshot())
@@ -976,24 +1014,29 @@ function openCreate(
 async function openEdit() {
   const item = document.value
   if (!item) return
+  const draft = await api.getWorkingDraft(item.node.id)
+  if (document.value?.node.id !== item.node.id) return
   uploadingImages.value = false
   editingId.value = item.node.id
   editingPublished.value = Boolean(item.publishedAt)
   parentId.value = item.node.parentId
   canPublish.value = item.node.actions.includes('PUBLISH')
-  expectedVersion.value = item.versionNo
+  expectedVersion.value = draft.versionNo
+  expectedRevision.value = draft.revision
+  workingDraftId.value = draft.id
   selectedFile.value = undefined
+  videoUploadStatus.value = ''
   resetMetadataState()
   await loadEditorOptions()
   const metadata = await metadataApi.getMetadata(item.node.id).catch(() => undefined)
   Object.assign(form, {
-    title: item.node.title,
+    title: draft.title,
     type: item.type,
-    body: item.body ?? '',
-    labels: metadata ? [...metadata.labels] : [],
-    attachment: item.attachment
+    body: draft.body ?? '',
+    labels: [...(draft.metadata?.labels ?? metadata?.labels ?? [])],
+    attachment: draft.attachment
   })
-  attributeValues.value = metadata ? { ...metadata.values } : {}
+  attributeValues.value = { ...(draft.metadata?.values ?? metadata?.values ?? {}) }
   metadataOriginal.value = {
     labels: [...form.labels],
     values: { ...attributeValues.value }
@@ -1004,7 +1047,8 @@ async function openEdit() {
   editorOpen.value = true
 }
 
-const attachmentAccept = '.pdf,.png,.jpg,.jpeg,.gif,.txt,.csv,.doc,.docx,.xls,.xlsx,.ppt,.pptx'
+const attachmentAccept = ['.pdf,.png,.jpg,.jpeg,.gif,.txt,.csv,.doc,.docx,.xls,.xlsx,.ppt,.pptx',
+  ...videoAttachmentExtensions].join(',')
 
 function dropFile(event: DragEvent) {
   if (saving.value) return
@@ -1032,30 +1076,30 @@ function selectFile(file: File) {
     message.warning('请选择有内容的文件')
     return
   }
-  if (file.size > 200 * 1024 * 1024) {
+  if (!isVideoAttachment(file.name) && file.size > ordinaryAttachmentLimit) {
     message.warning('附件不能超过 200 MB')
     return
   }
   selectedFile.value = file
+  videoUploadStatus.value = ''
   if (!form.title.trim() && !editingId.value) form.title = file.name
 }
 
 /** 属性与标签只在真正改过时提交，未配置属性的库不额外发请求。 */
-async function persistMetadata(id: number) {
+function changedDraftMetadata() {
   const labels = form.labels.map((label) => label.trim()).filter(Boolean)
   const values = { ...attributeValues.value }
   const changed =
     JSON.stringify(labels) !== JSON.stringify(metadataOriginal.value.labels) ||
     JSON.stringify(values) !== JSON.stringify(metadataOriginal.value.values)
-  if (!changed) return
-  const revision = (await metadataApi.getMetadata(id)).revision
-  await metadataApi.saveMetadata(id, { revision, values, labels })
+  return changed ? { values, labels } : undefined
   metadataOriginal.value = { labels, values }
 }
 
 async function save(publish: boolean) {
   if (saving.value || uploadingImages.value || !form.title.trim()) return
   saving.value = true
+  videoUploadStatus.value = ''
   try {
     if (publish && canPublish.value) {
       const missing = missingAttribute()
@@ -1065,7 +1109,16 @@ async function save(publish: boolean) {
       }
     }
     if (form.type === 'FILE' && selectedFile.value) {
-      form.attachment = await api.stageAttachment(props.spaceId, parentId.value, selectedFile.value)
+      const file = selectedFile.value
+      try {
+        form.attachment = await stageKbAttachment(props.spaceId, parentId.value, file,
+          (status) => { videoUploadStatus.value = status })
+      } catch (error) {
+        if (!isVideoAttachment(file.name)) throw error
+        videoUploadStatus.value = error instanceof Error ? `${error.message}。再次保存可续传。` : '视频上传失败，重试可续传'
+        return
+      }
+      videoUploadStatus.value = ''
       selectedFile.value = undefined
     }
     if (form.type === 'FILE' && !form.attachment) {
@@ -1076,10 +1129,13 @@ async function save(publish: boolean) {
       title: form.title.trim(),
       body: form.type === 'RICH_TEXT' ? form.body : null,
       attachmentId: form.type === 'FILE' ? (form.attachment?.id ?? null) : null,
-      publish
+      publish,
+      metadata: changedDraftMetadata()
     }
     if (editingId.value) {
-      await api.updateDocument(editingId.value, { ...data, expectedVersion: expectedVersion.value })
+      await api.updateDocument(editingId.value, {
+        ...data, expectedVersion: expectedVersion.value, expectedRevision: expectedRevision.value
+      })
     } else {
       editingId.value = await api.createDocument({
         ...data,
@@ -1089,7 +1145,6 @@ async function save(publish: boolean) {
         type: form.type
       })
     }
-    await persistMetadata(editingId.value)
     discardLocalDraft()
     formKey.value = JSON.stringify(snapshot())
     editorOpen.value = false
@@ -1151,11 +1206,23 @@ function clearVersion() {
 async function openVersions() {
   const id = document.value?.node.id
   if (!id) return
-  const history = await api.listVersions(id)
+  const [history, oldDrafts] = await Promise.all([
+    api.listVersions(id),
+    document.value?.node.actions.includes('EDIT') && checkPermi(['kb:document:update'])
+      ? api.listLegacyDrafts(id) : Promise.resolve([])
+  ])
   if (document.value?.node.id !== id) return
   versions.value = history
+  legacyDrafts.value = oldDrafts
+  showLegacyDrafts.value = false
   versionsOpen.value = true
-  const current = history[0]
+  await selectHistory()
+}
+
+async function selectHistory() {
+  comparisonOpen.value = false
+  clearVersion()
+  const current = (showLegacyDrafts.value ? legacyDrafts.value : versions.value)[0]
   if (current) await openVersion(current.versionNo)
 }
 
@@ -1188,15 +1255,29 @@ async function openVersion(versionNo: number) {
 async function restore(versionNo: number) {
   const item = document.value
   if (!item) return
-  await message.confirm('恢复此历史版本并生成新版本？')
-  await api.restoreVersion(item.node.id, versionNo, item.versionNo)
+  await message.confirm('将此版本内容复制到工作草稿？现有工作草稿的内容会被替换。')
+  await api.restoreVersion(item.node.id, versionNo, item.versionNo, item.node.revision)
+  versionsOpen.value = false
   await openDocument(item.node.id)
-  await openVersions()
-  emit('changed')
+  await openEdit()
 }
 
 async function showFile(item: KbDocument | KbVersion, preview: boolean) {
   if (!document.value || !item.attachment) return
+  if (isVideoAttachment(item.attachment.filename)) {
+    const id = document.value.node.id
+    if (preview) {
+      releasePreview()
+      videoPreview.value = { id, versionNo: item.versionNo }
+      previewOpen.value = true
+    } else {
+      const link = window.document.createElement('a')
+      link.href = await api.getVideoSource(id, item.versionNo, false)
+      link.download = safeFileName(item.attachment.filename, '视频')
+      link.click()
+    }
+    return
+  }
   if (preview && officeFile.test(item.attachment.filename)) {
     releasePreview()
     officePreview.value = { id: document.value.node.id, versionNo: item.versionNo }
@@ -1217,6 +1298,7 @@ function releasePreview() {
   if (expandedPreview.value) URL.revokeObjectURL(expandedPreview.value.url)
   expandedPreview.value = undefined
   officePreview.value = undefined
+  videoPreview.value = undefined
 }
 
 function numberScope(id: number | null) {
@@ -1237,7 +1319,8 @@ function numberRuleLabel(id: number) {
 }
 
 function formatNumberRule(rule: KbSharedNumberRuleOption) {
-  return `${rule.name}（${rule.code} · 租户 ${rule.tenantId}）`
+  const scope = rule.tenantId <= 1 ? '平台' : `租户 ${rule.tenantId}`
+  return `${rule.name}（${rule.code} · ${scope}）`
 }
 
 function selectNumberScope() {

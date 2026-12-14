@@ -44,7 +44,7 @@
 <script setup lang="ts">
 import * as KnowledgeLibraryApi from '@/api/pms/kb/library'
 import * as KnowledgeFolderApi from '@/api/pms/kb/content/folder'
-import { getEnabledNumberRules, type NumberRuleVO } from '@/api/infra/number-rule'
+import { getKnowledgeNumberRules, type NumberRuleVO } from '@/api/infra/number-rule'
 import { formatKnowledgeNumberRuleLabel } from '@/views/pms/kb/utils/format'
 
 const message = useMessage()
@@ -64,7 +64,7 @@ async function open(libraryId: number) {
     const [libraryData, tree, enabledRules] = await Promise.all([
       KnowledgeLibraryApi.getKnowledgeLibrary(libraryId),
       KnowledgeFolderApi.getKnowledgeTree(libraryId),
-      getEnabledNumberRules()
+      getKnowledgeNumberRules()
     ])
     library.value = libraryData
     libraryRuleId.value = libraryData.numberRuleId

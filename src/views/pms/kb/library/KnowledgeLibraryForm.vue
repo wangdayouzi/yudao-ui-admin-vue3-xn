@@ -240,7 +240,7 @@
 import { confirmKnowledgeName } from '@/views/pms/kb/utils/interaction'
 import { formatKnowledgeNumberRuleLabel } from '@/views/pms/kb/utils/format'
 import * as KnowledgeLibraryApi from '@/api/pms/kb/library'
-import { getEnabledNumberRules, type NumberRuleVO } from '@/api/infra/number-rule'
+import { getKnowledgeNumberRules, type NumberRuleVO } from '@/api/infra/number-rule'
 import { getCurrentUserId } from '@/utils/auth'
 import UserSelectV2 from '@/views/system/user/components/UserSelectV2.vue'
 import type { FormRules } from 'element-plus'
@@ -277,7 +277,7 @@ const selectedTemplate = computed(() =>
 
 /** 打开弹窗 */
 async function open(type: string, id?: number) {
-  numberRules.value = await getEnabledNumberRules()
+  numberRules.value = await getKnowledgeNumberRules()
   dialogVisible.value = true
   formType.value = type
   templateSelecting.value = type === 'create'

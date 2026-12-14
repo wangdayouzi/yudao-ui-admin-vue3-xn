@@ -86,7 +86,7 @@ export function createMarkdownImageLoader(
     const staged = stagedImages?.get(imageId)
     const file = staged
       ? Promise.resolve(staged)
-      : id && version
+      : id && version !== undefined
         ? getImage(id, version, imageId)
         : undefined
     if (!file) return Promise.resolve(undefined)

@@ -56,9 +56,6 @@
           </div>
         </template>
       </el-table-column>
-      <el-table-column label="维护组织" width="120" align="center">
-        <template #default="{ row }">{{ organizationName(row.orgId) }}</template>
-      </el-table-column>
       <el-table-column label="文档/文件" width="110" align="center">
         <template #default="{ row }">
           {{ formatDocumentCounts(statistics.get(row.id)) }}
@@ -142,21 +139,6 @@
   <Dialog v-model="formOpen" :title="formTitle" width="800px">
     <el-form label-width="110px">
       <template v-if="mode === 'create' || mode === 'edit'">
-        <el-form-item v-if="mode === 'create'" label="维护组织" required>
-          <el-select
-            v-model="form.orgId"
-            class="!w-full"
-            placeholder="选择维护组织"
-            @change="changeCreationOrganization"
-          >
-            <el-option
-              v-for="org in creationOrganizations"
-              :key="org.id"
-              :label="org.name"
-              :value="org.id"
-            />
-          </el-select>
-        </el-form-item>
         <el-form-item v-if="mode === 'create' && templates.length" label="库模板"
           ><el-select v-model="templateId" clearable placeholder="从空库开始"
             ><el-option
@@ -173,6 +155,15 @@
         /></el-form-item>
         <el-form-item label="封面"><KbCoverPicker v-model="form.cover" /></el-form-item>
       </template>
+      <el-form-item v-if="mode === 'create'" label="库级授权">
+        <div class="w-full"
+          ><SpaceGrantEditor
+            v-model="grants"
+            :organizations="organizations"
+            scope="CREATE"
+            :resource-id="form.orgId"
+        /></div>
+      </el-form-item>
       <el-form-item v-if="mode === 'create' || mode === 'admins'" label="管理员" required>
         <div v-if="selectedAdmins.length" class="mb-4px flex w-full flex-wrap gap-6px">
           <el-tag
@@ -183,7 +174,7 @@
           >{{ admin.name }}</el-tag>
         </div>
         <div class="w-full text-sm text-gray-500"
-          >点选人员后直接加入管理员名单。上海、宁波的库需选择本租户员工。</div
+          >从拥有库级「发现」权限的人员中选择管理员。</div
         >
         <KbSubjectPicker
           v-model="selectedAdmins"
@@ -192,19 +183,11 @@
           inline
           apply-immediately
           :scope="mode === 'create' ? 'CREATE' : 'ADMIN'"
-          :resource-id="mode === 'create' ? form.orgId : dialogSpace?.id"
-          :organizations="administratorOrganizations"
+          :resource-id="mode === 'create' ? undefined : dialogSpace?.id"
+          :organizations="organizations"
+          :admin-grants="mode === 'create' ? grants : undefined"
           type="USER"
         />
-      </el-form-item>
-      <el-form-item v-if="mode === 'create'" label="库级授权">
-        <div class="w-full"
-          ><SpaceGrantEditor
-            v-model="grants"
-            :organizations="organizations"
-            scope="CREATE"
-            :resource-id="form.orgId"
-        /></div>
       </el-form-item>
     </el-form>
     <template #footer>
@@ -224,9 +207,6 @@
   <Dialog v-model="deletedSpacesOpen" title="已删除的知识库" width="min(92vw, 760px)">
     <el-table v-loading="deletedSpacesLoading" :data="deletedSpaces" empty-text="暂无已删除的知识库">
       <el-table-column prop="name" label="知识库" min-width="180" show-overflow-tooltip />
-      <el-table-column label="维护组织" width="130">
-        <template #default="{ row }">{{ organizationName(row.orgId) }}</template>
-      </el-table-column>
       <el-table-column label="删除时间" width="165">
         <template #default="{ row }">{{ kbTime(row.deletedAt) }}</template>
       </el-table-column>
@@ -288,9 +268,9 @@ const creationLoaded = ref(false)
 const creationFailed = ref(false)
 const creationBlockedReason = computed(() => {
   if (!checkPermi(['kb:space:create'])) return '当前角色未开通新建知识库权限'
-  if (!creationLoaded.value) return '正在加载可建库组织'
-  if (creationFailed.value) return '获取可建库组织失败，请刷新重试'
-  return creationOrganizations.value.length ? '' : '当前租户尚未关联知识库组织'
+  if (!creationLoaded.value) return '正在初始化知识库'
+  if (creationFailed.value) return '加载建库配置失败，请刷新重试'
+  return creationOrganizations.value.some((org) => org.virtualOrg) ? '' : '全公司知识库配置不可用'
 })
 const favoriteSpaceIds = ref<number[]>()
 
@@ -330,32 +310,12 @@ const form = reactive({
   cover: 'BLUE' as KbCover
 })
 const selectedAdmins = ref<{ id: number; name: string }[]>([])
-const administratorOrganizations = computed(() => {
-  const id = mode.value === 'create' ? form.orgId : dialogSpace.value?.orgId
-  const owner = organizations.value.find((item) => item.id === id)
-  return owner?.virtualOrg
-    ? organizations.value
-    : organizations.value.filter((item) => item.id === id)
-})
-function changeCreationOrganization() {
-  selectedAdmins.value = []
-  if (mode.value === 'create') grants.value = form.orgId ? [orgGrant()] : []
-  return loadTemplates()
-}
 function removeAdmin(id: number) {
   selectedAdmins.value = selectedAdmins.value.filter((admin) => admin.id !== id)
 }
 
 const requestId = ref('')
 const grants = ref<KbGrant[]>([])
-function orgGrant(): KbGrant {
-  return {
-    subjectType: 'ORG',
-    subjectId: form.orgId,
-    includeDescendants: true,
-    actions: [...api.KB_ACTIONS]
-  }
-}
 const visibleSpaces = computed(() =>
   spaces.value.filter(
     (space) =>
@@ -367,9 +327,6 @@ const formTitle = computed(
   () => ({ create: '新建知识库', edit: '编辑资料', admins: '管理员' })[mode.value]
 )
 
-function organizationName(id: number) {
-  return organizations.value.find((org) => org.id === id)?.name ?? String(id)
-}
 
 async function refresh() {
   loading.value = true
@@ -539,14 +496,14 @@ async function restoreDeletedSpace(space: DeletedKbSpace) {
 async function openCreate() {
   mode.value = 'create'
   Object.assign(form, {
-    orgId: creationOrganizations.value[0]?.id ?? 0,
+    orgId: creationOrganizations.value.find((org) => org.virtualOrg)?.id ?? 0,
     name: '',
     description: '',
     cover: 'BLUE'
   })
   requestId.value = crypto.randomUUID()
   selectedAdmins.value = []
-  grants.value = form.orgId ? [orgGrant()] : []
+  grants.value = []
   await loadTemplates()
   formOpen.value = true
 }
@@ -623,7 +580,6 @@ async function submit() {
       const input = {
         ...details,
         visibility: 'GRANTED' as const,
-        orgId: form.orgId,
         requestId: requestId.value,
         admins,
         grants: grants.value

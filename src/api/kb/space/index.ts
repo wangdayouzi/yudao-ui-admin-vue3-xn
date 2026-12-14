@@ -71,7 +71,7 @@ export const listCreationOrganizations = () =>
   request.get<KbOrganization[]>({ url: '/kb/space/creation-organizations' })
 export const listOrganizations = () => request.get<KbOrganization[]>({ url: '/kb/org/options' })
 export const createSpace = (
-  data: KbSpaceDetails & { orgId: number; requestId: string; admins: number[]; grants: KbGrant[] }
+  data: KbSpaceDetails & { orgId?: number; requestId: string; admins: number[]; grants: KbGrant[] }
 ) => request.post<number>({ url: '/kb/space/create', data })
 export const updateSpace = (
   id: number,

@@ -4,6 +4,7 @@ export type NumberResetCycle = 'NONE' | 'YEAR' | 'MONTH'
 
 export interface NumberRuleVO {
   id?: number
+  tenantId?: number
   code: string
   name: string
   prefix: string
@@ -11,6 +12,7 @@ export interface NumberRuleVO {
   startNo: number
   yearlyReset: boolean
   status: number
+  builtIn?: boolean
   lastNo?: number
   lastYear?: number
   formatTemplate?: string
@@ -18,6 +20,10 @@ export interface NumberRuleVO {
   lastPeriod?: number
 }
 
-export const getNumberRules = () => request.get<NumberRuleVO[]>({ url: '/infra/number-rule/list' })
+export const getNumberRules = (tenantId?: number) =>
+  request.get<NumberRuleVO[]>({ url: '/infra/number-rule/list', params: { tenantId } })
 export const getEnabledNumberRules = () => request.get<NumberRuleVO[]>({ url: '/infra/number-rule/enabled-list' })
-export const saveNumberRule = (data: NumberRuleVO) => request.post<number>({ url: '/infra/number-rule/save', data })
+export const getKnowledgeNumberRules = () =>
+  request.get<NumberRuleVO[]>({ url: '/infra/number-rule/enabled-list', params: { knowledgeOnly: true } })
+export const saveNumberRule = (data: NumberRuleVO, tenantId?: number) =>
+  request.post<number>({ url: '/infra/number-rule/save', data, params: { tenantId } })

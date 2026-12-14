@@ -66,7 +66,7 @@
       class="mb-10px"
       type="info"
       :closable="false"
-      :title="`共 ${files.length} 个文件，合计 ${formatSize(totalSize)}；单个文件不超过 200 MB，超出会跳过。`"
+      :title="`共 ${files.length} 个文件，合计 ${formatSize(totalSize)}。普通附件限 200 MB，视频支持断点续传。`"
     />
 
     <div v-if="files.length" class="kb-import-list max-h-260px overflow-y-auto border border-solid border-[var(--el-border-color-lighter)]">
@@ -128,6 +128,7 @@ import * as api from '@/api/kb/document'
 import { createFolder } from '@/api/kb/node'
 import type { KbNode } from '@/api/kb/node'
 import type { KbAction } from '@/api/kb/space'
+import { isVideoAttachment, ordinaryAttachmentLimit, stageKbAttachment } from './kbAttachmentUpload'
 
 interface ImportFile {
   key: string
@@ -151,7 +152,6 @@ const props = defineProps<{
 const emit = defineEmits<{ changed: [] }>()
 const message = useMessage()
 
-const MAX_SIZE = 200 * 1024 * 1024
 const visible = ref(false)
 const files = ref<ImportFile[]>([])
 const targetParent = ref<number>(0)
@@ -280,6 +280,7 @@ function toImportFile(file: File): ImportFile {
   const path = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name
   const segments = path.split('/')
   const name = segments.pop() || file.name
+  const tooLarge = !isVideoAttachment(name) && file.size > ordinaryAttachmentLimit
   return {
     key: `${++sequence}`,
     path,
@@ -287,14 +288,11 @@ function toImportFile(file: File): ImportFile {
     dir: segments.join('/'),
     file,
     size: file.size,
-    status: sizeStatus(file.size),
-    state: file.size > MAX_SIZE ? 'skip' : 'pending'
+    status: tooLarge ? '超过 200 MB' : '待导入',
+    state: tooLarge ? 'skip' : 'pending'
   }
 }
 
-function sizeStatus(size: number) {
-  return size > MAX_SIZE ? '超过 200 MB' : '待导入'
-}
 
 let selectionGeneration = 0
 
@@ -409,7 +407,8 @@ async function startImport() {
         body = await item.file.text()
         if (body.length > 1_000_000) throw new Error('Markdown 正文最多 100 万字符')
       } else {
-        attachmentId = (await api.stageAttachment(props.spaceId, parentId, item.file)).id
+        attachmentId = (await stageKbAttachment(props.spaceId, parentId, item.file,
+          (status) => { item.status = status })).id
       }
       await api.createDocument({
         title,

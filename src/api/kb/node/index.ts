@@ -57,6 +57,8 @@ export const move = (
   id: number,
   data: { revision: number; spaceId: number; parentId: number | null }
 ) => request.put({ url: '/kb/node/move', params: { id }, data })
+export const reorder = (id: number, data: { revision: number; anchorId: number; before: boolean }) =>
+  request.put<boolean>({ url: '/kb/node/reorder', params: { id }, data })
 export const getAcl = (id: number) =>
   request.get<KbNodeAcl>({ url: '/kb/node/acl', params: { id } })
 export const saveAcl = (

@@ -1,0 +1,95 @@
+.it-workspace {
+  display: grid;
+  grid-template-columns: 166px minmax(0, 1fr);
+  align-items: stretch;
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px;
+}
+
+.it-category-rail {
+  min-width: 0;
+  padding: 9px 8px;
+  border-inline-end: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px 0 0 8px;
+  background: var(--el-fill-color-extra-light);
+}
+
+.it-category-heading {
+  display: flex;
+  min-height: 30px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 4px;
+  padding: 0 7px;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.it-category-rail :deep(.el-tree) {
+  background: transparent;
+  --el-tree-node-hover-bg-color: var(--el-fill-color-light);
+}
+
+.it-category-rail :deep(.el-tree-node__content) {
+  height: 32px;
+  margin-top: 2px;
+  padding-right: 4px;
+  border-radius: 5px;
+}
+
+.it-category-rail :deep(.el-tree-node.is-current > .el-tree-node__content),
+.it-category-all[aria-pressed='true'] {
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+}
+
+.it-category-all {
+  display: flex;
+  width: 100%;
+  height: 32px;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 5px;
+  padding: 0 8px;
+  color: var(--el-text-color-primary);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.it-category-all:hover {
+  background: var(--el-fill-color-light);
+}
+
+.it-workspace-main {
+  min-width: 0;
+}
+
+.it-workspace-toolbar {
+  display: flex;
+  min-height: 48px;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+@media (max-width: 760px) {
+  .it-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .it-category-rail {
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--el-border-color-lighter);
+    border-radius: 8px 8px 0 0;
+  }
+  .it-workspace-toolbar {
+    flex-wrap: wrap;
+  }
+}

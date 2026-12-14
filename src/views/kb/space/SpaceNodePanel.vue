@@ -3,6 +3,7 @@
     v-loading="loading"
     :class="{
       'mt-16px': !workspace,
+      'kb-workspace-with-sidebar': workspace && !sidebarCollapsed,
       grid: workspace,
       'items-start': workspace,
       'md:grid-cols-[var(--kb-sidebar-width)_10px_minmax(0,1fr)]': workspace && !sidebarCollapsed,
@@ -12,7 +13,7 @@
   >
     <div
       v-show="!sidebarCollapsed"
-      class="flex min-w-0 flex-col md:sticky md:top-16px md:max-h-[calc(100dvh-200px)] md:pr-12px"
+      class="kb-sidebar flex min-h-0 min-w-0 flex-col md:pr-12px"
     >
       <div
         class="flex shrink-0 items-center rounded hover:bg-[var(--el-fill-color-light)]"
@@ -26,6 +27,13 @@
         >
           <Icon icon="ep:home-filled" />主页
         </button>
+        <el-button
+          size="small"
+          :disabled="!treeBranchIds.length"
+          @click="toggleDirectoryTree"
+        >
+          {{ expandedNodeIds.size ? '折叠' : '展开' }}
+        </el-button>
         <el-button
           link
           class="mr-8px"
@@ -75,10 +83,7 @@
           </el-dropdown>
         </div>
       </div>
-      <el-scrollbar
-        class="kb-tree-scroll min-h-0"
-        wrap-class="kb-tree-scroll-wrap"
-      >
+      <div ref="treeScroll" class="kb-tree-scroll min-h-0 flex-auto">
         <el-tree
           ref="treeRef"
           class="kb-sidebar-tree py-4px"
@@ -92,10 +97,15 @@
           :expand-on-click-node="false"
           :current-node-key="currentNodeId"
           :default-expanded-keys="expandedKeys"
+          :auto-expand-parent="false"
+          @node-expand="(node) => setTreeExpanded(node.id, true)"
+          @node-collapse="(node) => setTreeExpanded(node.id, false)"
           @node-click="selectNode"
           :draggable="checkPermi(['kb:node:update'])"
           :allow-drag="allowDrag"
           :allow-drop="allowDrop"
+          @node-drag-start="startTreeDrag"
+          @node-drag-end="endTreeDrag"
           @node-drop="dropNode"
         >
           <template #default="{ data }">
@@ -104,6 +114,8 @@
               tabindex="0"
               @contextmenu.prevent.stop="showContext($event, data)"
               @keydown="handleShortcut($event, data)"
+              @dragover="scheduleTreeExpand($event, data)"
+              @dragleave="leaveTreeRow"
             >
               <Icon
                 :icon="data.type === 'FOLDER' ? 'ep:folder' : 'ep:document'"
@@ -123,8 +135,11 @@
             </div>
           </template>
         </el-tree>
-      </el-scrollbar>
-      <div v-if="canFavoriteNodes || canUseRecycle" class="flex shrink-0 flex-wrap items-center py-8px">
+      </div>
+      <div
+        v-if="canFavoriteNodes || canUseRecycle"
+        class="flex shrink-0 flex-wrap items-center border-0 border-t border-solid border-[var(--el-border-color-lighter)] py-8px"
+      >
         <el-button v-if="canFavoriteNodes" link class="px-8px" @click="showFavoriteNodes">
           <Icon icon="ep:star" class="mr-6px" />我的关注
         </el-button>
@@ -596,7 +611,7 @@
 
 <script setup lang="ts">
 import { useMessage } from '@/hooks/web/useMessage'
-import { computed, h, nextTick, ref, watch, type ObjectDirective } from 'vue'
+import { computed, h, nextTick, onBeforeUnmount, ref, watch, type ObjectDirective } from 'vue'
 import { ElButton, ElMessage } from 'element-plus'
 import PersonalActions from './PersonalActions.vue'
 import KbNodeFavoriteButton from './KbNodeFavoriteButton.vue'
@@ -629,6 +644,8 @@ const emit = defineEmits<{ refreshSpace: []; favoriteSpaceChange: [id: number, s
 const message = useMessage()
 const loading = ref(false)
 const treeRef = ref()
+const treeScroll = ref<HTMLDivElement>()
+const expandedNodeIds = ref(new Set<number>())
 function updateTreeTitle(element: HTMLElement) {
   const text = element.firstElementChild
   element.classList.toggle('is-truncated', Boolean(text && text.scrollWidth > element.clientWidth))
@@ -905,7 +922,30 @@ function ancestorPath(id?: number) {
 function favoriteLocation(node: KbNode) {
   return ancestorPath(node.parentId ?? undefined).map((item) => item.title).join(' / ') || '库根目录'
 }
-const expandedKeys = computed(() => ancestorPath(currentNodeId.value).map((node) => node.id))
+const expandedKeys = computed(() => [...expandedNodeIds.value])
+const treeBranchIds = computed(() => [
+  ...new Set(items.value.flatMap((item) => (item.parentId == null ? [] : [item.parentId])))
+])
+function toggleDirectoryTree() {
+  const tree = treeRef.value
+  if (!tree) return
+  if (expandedNodeIds.value.size) {
+    for (const id of treeBranchIds.value) tree.getNode(id)?.collapse()
+    expandedNodeIds.value.clear()
+    if (treeScroll.value) treeScroll.value.scrollTop = 0
+  } else {
+    for (const id of treeBranchIds.value) tree.getNode(id)?.expand()
+    expandedNodeIds.value = new Set(treeBranchIds.value)
+  }
+}
+
+function setTreeExpanded(id: number, expanded: boolean) {
+  if (expanded) expandedNodeIds.value.add(id)
+  else expandedNodeIds.value.delete(id)
+}
+function revealTreePath(id?: number) {
+  for (const node of ancestorPath(id).slice(0, -1)) setTreeExpanded(node.id, true)
+}
 const activeFolderPath = computed(() => ancestorPath(selectedFolder.value?.id))
 
 async function locateDocument(id: number) {
@@ -914,6 +954,7 @@ async function locateDocument(id: number) {
   await nextTick()
   const tree = treeRef.value
   if (!tree) return
+  revealTreePath(id)
   tree.setCurrentKey(id, true)
   await nextTick()
   tree.$el.querySelector(`[data-key="${id}"]`)?.scrollIntoView({ block: 'nearest' })
@@ -1113,8 +1154,13 @@ function allowDrag(node: DragNode) {
   return checkPermi(['kb:node:update']) && node.data.actions.includes('MOVE')
 }
 function allowDrop(source: DragNode, destination: DragNode, position: string) {
-  if (position !== 'inner' || !allowDrag(source) || !destination.data.actions.includes('MOVE'))
-    return false
+  if (!allowDrag(source) || source.data.id === destination.data.id) return false
+  if (position === 'prev' || position === 'next' || position === 'before' || position === 'after') {
+    if (source.data.parentId !== destination.data.parentId) return false
+    const parent = itemById.value.get(source.data.parentId)
+    return (parent?.actions ?? rootActions.value).includes('MOVE')
+  }
+  if (position !== 'inner' || !destination.data.actions.includes('MOVE')) return false
   if (destination.data.draft || source.data.parentId === destination.data.id) return false
   const lookup = new Map(items.value.map((node) => [node.id, node]))
   const visited = new Set<number>()
@@ -1126,9 +1172,66 @@ function allowDrop(source: DragNode, destination: DragNode, position: string) {
   }
   return true
 }
+let draggingTreeNode: DragNode | undefined
+let hoverTreeNodeId: number | undefined
+let expandTimer: number | undefined
+
+function clearTreeHover() {
+  window.clearTimeout(expandTimer)
+  expandTimer = undefined
+  hoverTreeNodeId = undefined
+}
+
+function startTreeDrag(node: DragNode) {
+  draggingTreeNode = node
+}
+
+function endTreeDrag() {
+  draggingTreeNode = undefined
+  clearTreeHover()
+}
+
+function leaveTreeRow(event: DragEvent) {
+  const row = event.currentTarget as HTMLElement
+  if (event.relatedTarget instanceof Node && row.contains(event.relatedTarget)) return
+  clearTreeHover()
+}
+
+function scheduleTreeExpand(event: DragEvent, target: TreeItem) {
+  const row = (event.currentTarget as HTMLElement).closest('.el-tree-node__content')
+  const bounds = row?.getBoundingClientRect()
+  const node = treeRef.value?.getNode(target.id)
+  const inner = bounds && event.clientY > bounds.top + bounds.height / 4
+    && event.clientY < bounds.bottom - bounds.height / 4
+  if (!inner || !draggingTreeNode || !target.children.length || node?.expanded
+    || !allowDrop(draggingTreeNode, { data: target }, 'inner')) {
+    clearTreeHover()
+    return
+  }
+  if (hoverTreeNodeId === target.id) return
+  clearTreeHover()
+  hoverTreeNodeId = target.id
+  expandTimer = window.setTimeout(() => {
+    setTreeExpanded(target.id, true)
+    node?.expand()
+  }, 650)
+}
+
+onBeforeUnmount(endTreeDrag)
+
 async function dropNode(source: DragNode, destination: DragNode, position: string) {
+  const scrollTop = treeScroll.value?.scrollTop ?? 0
   try {
     if (!allowDrop(source, destination, position)) return
+    if (position === 'before' || position === 'after') {
+      await api.reorder(source.data.id, {
+        revision: source.data.revision,
+        anchorId: destination.data.id,
+        before: position === 'before'
+      })
+      message.success('已调整顺序')
+      return
+    }
     await message.confirm(
       '将「' + source.data.title + '」移动到「' + destination.data.title + '」？'
     )
@@ -1137,11 +1240,14 @@ async function dropNode(source: DragNode, destination: DragNode, position: strin
       spaceId: props.space.id,
       parentId: destination.data.id
     })
+    setTreeExpanded(destination.data.id, true)
     message.success('已移动')
   } catch (error) {
     if (error !== 'cancel' && error !== 'close') throw error
   } finally {
     await refresh()
+    await nextTick()
+    if (treeScroll.value) treeScroll.value.scrollTop = scrollTop
   }
 }
 async function refresh() {
@@ -1151,7 +1257,11 @@ async function refresh() {
     const result = await api.getTree(spaceId)
     if (props.space.id === spaceId) {
       rootActions.value = result.rootActions
+      const wasEmpty = !items.value.length
       items.value = result.nodes
+      if (wasEmpty) revealTreePath(currentNodeId.value)
+      await nextTick()
+      for (const id of expandedNodeIds.value) treeRef.value?.getNode(id)?.expand()
     }
   } finally {
     loading.value = false
@@ -1285,7 +1395,7 @@ async function submit() {
     }
     editorVisible.value = false
     await refresh()
-    message.success('已保存')
+    message.success(editor.value === 'rename' && node?.type === 'DOCUMENT' ? '标题已保存到草稿' : '已保存')
   } finally {
     saving.value = false
   }
@@ -1298,7 +1408,11 @@ function openDocument(id: number, keyword?: string) {
   void nextTick(() => documentInline.value?.openDocument(id, keyword))
 }
 
-watch(() => props.space.id, refresh, { immediate: true })
+watch(() => props.space.id, () => {
+  expandedNodeIds.value.clear()
+  items.value = []
+  void refresh()
+}, { immediate: true })
 watch(
   [() => route.params.folderId, () => route.query.searchFolder],
   ([, folder]) => {
@@ -1317,7 +1431,10 @@ watch(
   },
   { immediate: true }
 )
-watch(currentNodeId, (value) => nextTick(() => treeRef.value?.setCurrentKey(value ?? null)))
+watch(currentNodeId, (value) => {
+  revealTreePath(value)
+  void nextTick(() => treeRef.value?.setCurrentKey(value ?? null, false))
+})
 function openNumberRules() {
   documentPanel.value?.openNumberRules()
 }
@@ -1539,12 +1656,38 @@ defineExpose({ openDefaultAcl, openDocument })
   margin-left: 0;
 }
 
-.kb-tree-scroll :deep(.kb-tree-scroll-wrap) {
-  overscroll-behavior-y: contain;
+.kb-sidebar {
+  height: 55dvh;
 }
 
-.kb-tree-scroll :deep(.el-scrollbar__view) {
-  padding-inline-end: 6px;
+@media (min-width: 768px) {
+  .kb-workspace-with-sidebar {
+    --kb-sidebar-top: 8px;
+    --kb-sidebar-height: calc(100dvh - var(--top-tool-height) - var(--tags-view-height) - 40px);
+    /* 短列表也要为粘性侧栏的顶部偏移留出空间。 */
+    min-height: calc(var(--kb-sidebar-height) + var(--kb-sidebar-top));
+  }
+
+  .kb-workspace-with-sidebar > .kb-sidebar {
+    position: sticky;
+    top: var(--kb-sidebar-top);
+    height: var(--kb-sidebar-height);
+  }
+}
+
+.kb-tree-scroll {
+  overflow: hidden auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+}
+
+.kb-tree-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+
+.kb-tree-scroll::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: var(--el-text-color-placeholder);
 }
 
 .kb-sidebar-tree :deep(.el-tree-node__expand-icon) {

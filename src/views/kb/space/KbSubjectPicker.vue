@@ -1,7 +1,7 @@
 <template>
   <el-button
     v-if="!inline || !visible"
-    :disabled="!resourceId || !organizations.length"
+    :disabled="!canSearch"
     @click="open"
   >
     {{ label ?? title }}
@@ -19,7 +19,7 @@
       }"
     >
       <div class="mb-12px flex flex-wrap gap-8px">
-        <el-select v-model="orgId" aria-label="组织" placeholder="选择组织" class="!w-160px">
+        <el-select v-if="!adminSearch" v-model="orgId" aria-label="组织" placeholder="选择组织" class="!w-160px">
           <el-option v-for="org in organizations" :key="org.id" :label="org.name" :value="org.id" />
         </el-select>
         <el-input
@@ -114,7 +114,7 @@
 import { computed, ref, watch } from 'vue'
 import { Dialog } from '@/components/Dialog'
 import request from '@/config/axios'
-import type { KbOrganization } from '@/api/kb/space'
+import type { KbGrant, KbOrganization } from '@/api/kb/space'
 
 type Scope = 'CREATE' | 'SPACE' | 'ADMIN' | 'ROOT_ACL' | 'NODE_ACL' | 'SHARE' | 'REVIEW'
 interface Option {
@@ -131,12 +131,13 @@ const props = defineProps<{
   inline?: boolean
   applyImmediately?: boolean
   modelValue?: Option[]
+  adminGrants?: KbGrant[]
 }>()
 const emit = defineEmits<{ choose: [option: Option]; 'update:modelValue': [options: Option[]] }>()
 const title = computed(() => (props.type === 'DEPT' ? '选择部门' : '选择人员'))
 const emptyText = computed(() => {
   if (failed.value) return '候选加载失败'
-  if (!props.organizations.length) return '没有可用的知识库组织'
+  if (!adminSearch.value && !props.organizations.length) return '没有可用的知识库组织'
   return props.type === 'DEPT' ? '没有匹配的部门' : '没有匹配的可选人员'
 })
 const modelBound = computed(() => props.modelValue !== undefined)
@@ -147,21 +148,29 @@ const loading = ref(false)
 const failed = ref(false)
 const results = ref<Option[]>([])
 const picked = ref(new Map<number, Option>())
+const adminSearch = computed(() => props.scope === 'ADMIN' || props.adminGrants !== undefined)
+const canSearch = computed(() => {
+  if (props.adminGrants !== undefined) {
+    return props.adminGrants.some((grant) => grant.subjectId && grant.actions.includes('DISCOVER'))
+  }
+  return Boolean(props.resourceId && (adminSearch.value || props.organizations.length))
+})
 let generation = 0
 let timer: ReturnType<typeof setTimeout> | undefined
 
 watch(
   () =>
-    [visible.value, orgId.value, keyword.value, props.resourceId, props.type, props.scope] as const,
+    [visible.value, orgId.value, keyword.value, props.resourceId, props.type, props.scope, props.adminGrants] as const,
   ([isOpen], _, onCleanup) => {
     generation++
     results.value = []
     failed.value = false
-    loading.value = isOpen && Boolean(orgId.value && props.resourceId)
+    loading.value = isOpen && canSearch.value && (adminSearch.value || Boolean(orgId.value))
     if (!loading.value) return
     timer = setTimeout(search, 200)
     onCleanup(() => clearTimeout(timer))
-  }
+  },
+  { deep: true }
 )
 
 watch(
@@ -184,12 +193,21 @@ function open() {
 
 async function search() {
   clearTimeout(timer)
-  if (!visible.value || !orgId.value || !props.resourceId) return
+  if (!visible.value || !canSearch.value || (!adminSearch.value && !orgId.value)) return
   const attempt = ++generation
   loading.value = true
   failed.value = false
   try {
-    const result = await request.get<Option[]>({
+    const result = adminSearch.value
+      ? await request.post<Option[]>({
+          url: '/kb/subject/admin-candidates',
+          data: {
+            spaceId: props.resourceId,
+            keyword: keyword.value.trim(),
+            grants: props.adminGrants?.filter((grant) => grant.subjectId && grant.actions.length) ?? []
+          }
+        })
+      : await request.get<Option[]>({
       url: '/kb/subject/search',
       params: {
         scope: props.scope,

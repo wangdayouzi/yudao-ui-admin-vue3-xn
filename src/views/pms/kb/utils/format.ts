@@ -5,9 +5,11 @@ import { PmsKnowledgeDocumentStatus, PmsKnowledgeObjectType } from './constants'
 
 /** 格式化编号规则的选项标签 */
 export function formatKnowledgeNumberRuleLabel(rule: NumberRuleVO) {
-  if (rule.formatTemplate) return `${rule.name}（${rule.formatTemplate}，${rule.digits} 位流水）`
+  const scope = rule.tenantId !== undefined && rule.tenantId <= 1 ? '平台' : `租户 ${rule.tenantId}`
+  const name = rule.tenantId === undefined ? rule.name : `${rule.name} · ${scope}`
+  if (rule.formatTemplate) return `${name}（${rule.formatTemplate}，${rule.digits} 位流水）`
   const parts = [rule.prefix, rule.yearlyReset ? '年份' : '', `${rule.digits} 位流水`]
-  return `${rule.name}（${parts.filter(Boolean).join(' + ')}）`
+  return `${name}（${parts.filter(Boolean).join(' + ')}）`
 }
 
 /** 格式化知识对象类型名称 */
