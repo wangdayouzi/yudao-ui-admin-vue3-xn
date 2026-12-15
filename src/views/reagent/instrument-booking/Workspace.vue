@@ -1,13 +1,24 @@
 <template>
   <ContentWrap>
-    <el-tabs v-if="mode === 'schedule'" v-model="dimension" class="scheduleViews">
-      <el-tab-pane
-        v-for="view in scheduleViews"
-        :key="view.key"
-        :name="view.key"
-        :label="view.label"
-      />
-    </el-tabs>
+    <div v-if="mode === 'schedule'" class="axisControls">
+      <span>纵轴</span>
+      <el-radio-group v-model="dimension" aria-label="纵轴" @change="changeAxis">
+        <el-radio-button v-for="axis in resources" :key="axis.key" :value="axis.key">{{
+          axis.label
+        }}</el-radio-button>
+      </el-radio-group>
+      <span>横轴</span>
+      <el-radio-group v-model="horizontal" aria-label="横轴">
+        <el-radio-button value="time">时间</el-radio-button>
+        <el-radio-button
+          v-for="axis in resources.filter((a) => a.key !== dimension)"
+          :key="axis.key"
+          :value="axis.key"
+          >{{ axis.label }}</el-radio-button
+        >
+      </el-radio-group>
+      <el-button v-if="matrixMode" @click="swapAxes">互换行列</el-button>
+    </div>
     <div class="toolbar">
       <div class="dateNav">
         <span>{{
@@ -39,7 +50,7 @@
           style="width: 162px"
           @change="endChanged"
         />
-        <strong>{{ days === 1 ? '星期' + weekday(from) : '共 ' + days + ' 天' }}</strong>
+        <strong v-if="days > 1">共 {{ days }} 天</strong>
         <el-button v-if="previousRange" link type="primary" @click="restoreRange"
           >返回原日期范围</el-button
         >
@@ -67,9 +78,6 @@
         style="width: 195px"
       />
 
-      <el-select v-model="site" clearable placeholder="所有站点" style="width: 150px">
-        <el-option v-for="value in sites" :key="value" :label="value" :value="value" />
-      </el-select>
       <el-select v-model="category" clearable placeholder="所有分类" style="width: 150px">
         <el-option v-for="option in categories" :key="option.value" v-bind="option" />
       </el-select>
@@ -118,7 +126,11 @@
     </div>
 
     <template v-if="mode === 'schedule'">
-      <div class="legend">
+      <div v-if="matrixMode" class="matrixInfo">
+        <span>{{ matrix.records.length }} 条预约 · {{ machineHours(matrix.records) }} 机时</span>
+        <span>点击空白格或＋新建预约，点击预约查看详情</span>
+      </div>
+      <div v-else class="legend">
         <span
           >{{
             dimension === 'instrument' ? lanes.filter((l) => l.instrument).length : lanes.length
@@ -160,7 +172,63 @@
         :closable="false"
       />
       <div v-show="!loadFailed" ref="calendar" class="calendar" v-loading="loading">
-        <template v-if="days > 1">
+        <template v-if="matrixMode">
+          <div v-if="!matrix.rows.length || !matrix.columns.length" class="matrixEmpty">
+            <el-empty
+              :description="
+                matrixHas('project') && !matrix.records.length
+                  ? '选择项目号后，可直接安排首条预约'
+                  : '当前范围没有匹配记录，可调整筛选条件'
+              "
+            />
+          </div>
+          <section v-for="(columns, index) in matrixPages" v-else :key="index" class="matrixPage">
+            <table class="crossTable">
+              <thead
+                ><tr
+                  ><th>{{ axisLabel(dimension) }} / {{ axisLabel(horizontal) }}</th>
+                  <th v-for="col in columns" :key="col.id"
+                    >{{ col.label }}<small>{{ summary(col) }}</small></th
+                  >
+                </tr></thead
+              >
+              <tbody
+                ><tr v-for="row in matrix.rows" :key="row.id">
+                  <th
+                    >{{ row.label }}<small>{{ summary(row) }}</small></th
+                  >
+                  <td
+                    v-for="col in columns"
+                    :key="col.id"
+                    @click.self="
+                      writeAllowed && !row.disabled && !col.disabled && createCross(row, col)
+                    "
+                  >
+                    <button
+                      v-for="record in matrix.cells.get(row.id + '|' + col.id)"
+                      :key="record.id"
+                      class="crossRecord"
+                      :style="{ '--booking-hue': bookingHue(record) }"
+                      @click="edit(record)"
+                    >
+                      <b>{{ matrixTime(record) }}</b>
+                      <span>{{ matrixDetail(record) }}</span>
+                    </button>
+                    <button
+                      v-if="writeAllowed && !row.disabled && !col.disabled"
+                      class="addCross"
+                      :class="{ emptyCell: !matrix.cells.has(row.id + '|' + col.id) }"
+                      :aria-label="'预约 ' + row.label + ' ' + col.label"
+                      @click="createCross(row, col)"
+                      >＋</button
+                    >
+                  </td>
+                </tr></tbody
+              >
+            </table>
+          </section>
+        </template>
+        <template v-else-if="days > 1">
           <section
             v-for="block in dateBlocks"
             :key="block.start.valueOf()"
@@ -169,13 +237,8 @@
           >
             <div class="dayGrid blockHeader">
               <strong>{{ currentView.heading }}</strong>
-              <button
-                v-for="date in block.dates"
-                :key="date.valueOf()"
-                :class="{ weekend: [0, 6].includes(date.day()) }"
-                @click="inspectDay(date)"
-              >
-                {{ date.format('M月D日') }} · 周{{ weekday(date) }}
+              <button v-for="date in block.dates" :key="date.valueOf()" @click="inspectDay(date)">
+                {{ date.format('M月D日') }}
               </button>
             </div>
             <div
@@ -187,9 +250,7 @@
               <div class="lane-title" :style="{ gridRow: '1 / span ' + lane.depth }"
                 ><strong>{{ lane.label }}</strong>
                 <small v-if="lane.instrument">{{
-                  lane.instrument.enabled
-                    ? [lane.instrument.site, lane.instrument.location].filter(Boolean).join(' · ')
-                    : '已停用'
+                  lane.instrument.enabled ? lane.instrument.location : '已停用'
                 }}</small>
               </div>
               <button
@@ -255,9 +316,7 @@
             <div class="lane-title"
               ><strong>{{ lane.label }}</strong
               ><small v-if="lane.instrument">{{
-                lane.instrument.enabled
-                  ? [lane.instrument.site, lane.instrument.location].filter(Boolean).join(' · ')
-                  : '已停用'
+                lane.instrument.enabled ? lane.instrument.location : '已停用'
               }}</small>
 
               <small v-else-if="!lane.instrument"
@@ -360,7 +419,7 @@
             >
           </div> </div
         ><el-empty
-          v-if="!lanes.length && !loading"
+          v-if="!matrixMode && !lanes.length && !loading"
           :description="
             !instruments.length
               ? '请先在仪器管理中新增仪器'
@@ -425,7 +484,7 @@
           dictLabel(categories, row.category)
         }}</template></el-table-column
       >
-      <el-table-column prop="site" label="站点" />
+
       <el-table-column prop="location" label="位置" />
       <el-table-column prop="model" label="型号" />
       <el-table-column label="状态"
@@ -455,7 +514,7 @@
 
     <el-table v-if="mode === 'statistics'" :data="statistics" v-loading="loading">
       <el-table-column prop="name" label="仪器" />
-      <el-table-column prop="site" label="站点" />
+
       <el-table-column sortable prop="booked" label="计划占用（小时）" />
       <el-table-column sortable prop="downtime" label="停机（小时）" />
       <el-table-column prop="free" label="剩余（小时）" />
@@ -703,9 +762,6 @@
               :key="option.value"
               v-bind="option" /></el-select
         ></el-form-item>
-        <el-form-item label="站点" required
-          ><el-input v-model="instrumentForm.site" maxlength="60"
-        /></el-form-item>
         <el-form-item label="位置"
           ><el-input v-model="instrumentForm.location" maxlength="160"
         /></el-form-item>
@@ -750,7 +806,6 @@ interface Instrument {
   id: number
   code: string
   name: string
-  site: string
   category: string
   location?: string
   model?: string
@@ -802,7 +857,7 @@ const lastDay = ref<string | null>(
 const previousRange = ref<{ start: string; end: string }>()
 const boardWidth = ref(1000)
 let observer: ResizeObserver | undefined
-const site = ref('')
+
 const instrumentFilter = ref('')
 const category = ref('')
 const projectFilter = ref('')
@@ -824,7 +879,29 @@ function chooseProject(item: Record<string, any>) {
 }
 
 const operatorFilter = ref<number>()
+const resources = [
+  { key: 'instrument', label: '仪器' },
+  { key: 'project', label: '项目' },
+  { key: 'operator', label: '人员' }
+]
 const dimension = ref('instrument')
+const horizontal = ref('time')
+const matrixMode = computed(() => horizontal.value !== 'time')
+const matrixHas = (axis: string) => dimension.value === axis || horizontal.value === axis
+const axisLabel = (axis: string) => resources.find((a) => a.key === axis)?.label
+function changeAxis() {
+  if (dimension.value === horizontal.value) horizontal.value = 'time'
+}
+function swapAxes() {
+  const row = dimension.value
+  dimension.value = horizontal.value
+  horizontal.value = row
+}
+watch([dimension, horizontal], () => {
+  selection.value = undefined
+  if (calendar.value) calendar.value.scrollTo(0, 0)
+})
+
 const scheduleViews = [
   {
     key: 'instrument',
@@ -851,7 +928,7 @@ const scheduleViews = [
 const currentView = computed(
   () => scheduleViews.find((view) => view.key === dimension.value) || scheduleViews[0]
 )
-const weekday = (date: dayjs.Dayjs) => '日一二三四五六'[date.day()]
+
 const tab = ref('all')
 const statusFilter = ref('')
 const loading = ref(false)
@@ -875,7 +952,7 @@ const form = ref<BookingForm>({ purpose: 'project', operatorIds: [me] })
 const instrumentForm = ref<Partial<Omit<Instrument, 'owner_id'>> & { ownerId?: number }>({})
 const categories = computed(() => getStrDictOptions('reagent_instrument_category'))
 const purposes = computed(() => getStrDictOptions('reagent_instrument_purpose'))
-const sites = computed(() => [...new Set(instruments.value.map((i) => i.site))])
+
 const from = computed(() => dayjs(day.value).startOf('day'))
 const to = computed(() =>
   dayjs(lastDay.value || day.value)
@@ -942,7 +1019,6 @@ const filteredInstruments = computed(() =>
         .join(' ')
         .toLowerCase()
         .includes(instrumentFilter.value.trim().toLowerCase()) &&
-      (!site.value || i.site === site.value) &&
       (!category.value || i.category === category.value)
   )
 )
@@ -1108,17 +1184,13 @@ const lanes = computed(() => {
         lineEnds[line] = end
         const left = Math.max(0, ((start - from.value.valueOf()) / 3600000 / hours.value) * 100)
         const right = Math.min(100, ((end - from.value.valueOf()) / 3600000 / hours.value) * 100)
-        const hue = [...(record.project_no || record.purpose)].reduce(
-          (hash, char) => (hash * 31 + char.charCodeAt(0)) % 360,
-          0
-        )
         return {
           record,
           line,
           style: {
             left: left + '%',
             width: Math.max(0, right - left) + '%',
-            '--booking-hue': (hue * 137) % 360
+            '--booking-hue': bookingHue(record)
           }
         }
       })
@@ -1190,6 +1262,165 @@ const dateBlocks = computed(() => {
     return { start, dates, lanes: rows }
   })
 })
+interface AxisMember {
+  id: string
+  label: string
+  instrument?: Instrument
+  project?: ReagentItemOptionVO
+  operator?: number
+  disabled?: boolean
+  records: Booking[]
+}
+function axisMembers(axis: string, records: Booking[]) {
+  const items = new Map<string, AxisMember>()
+  function add(member: Omit<AxisMember, 'records'>, record?: Booking) {
+    if (!items.has(member.id)) items.set(member.id, { ...member, records: [] })
+    if (record) items.get(member.id)!.records.push(record)
+  }
+  if (axis === 'instrument') {
+    for (const instrument of filteredInstruments.value) {
+      add({
+        id: 'i' + instrument.id,
+        label: instrument.code + ' · ' + instrument.name,
+        instrument,
+        disabled: !instrument.enabled
+      })
+    }
+    for (const record of records) items.get('i' + record.instrument_id)?.records.push(record)
+  } else if (axis === 'project') {
+    const project = selectedProject.value
+    if (project && project.baseId === projectFilter.value)
+      add({ id: 'p' + project.id, label: project.baseId, project })
+    for (const record of records) {
+      if (!record.item_id) {
+        add({ id: 'other', label: '非项目', disabled: true }, record)
+        continue
+      }
+      const item = {
+        id: record.item_id,
+        baseId: record.project_no || String(record.item_id),
+        clinicalId: record.clinical_id,
+        clinicalNumber: record.clinical_number
+      }
+      add({ id: 'p' + item.id, label: item.baseId, project: item }, record)
+    }
+  } else {
+    function person(id: number, record?: Booking) {
+      const user = users.value.find((u) => u.id === id)
+      add(
+        { id: 'u' + id, label: user?.nickname || String(id), operator: id, disabled: !user },
+        record
+      )
+    }
+    if (operatorFilter.value) person(operatorFilter.value)
+    for (const record of records) {
+      for (const id of names(record))
+        if (!operatorFilter.value || id === operatorFilter.value) person(id, record)
+    }
+  }
+  return [...items.values()]
+}
+const matrix = computed(() => {
+  const records = active.value
+    .filter((b) => b.purpose !== 'maintenance' && matches(b))
+    .sort((a, b) => dayjs(a.starts_at).diff(b.starts_at))
+  const rows = axisMembers(dimension.value, records)
+  const columns = axisMembers(horizontal.value, records)
+  const columnIds = new Map<number, string[]>()
+  for (const col of columns)
+    for (const record of col.records) {
+      const ids = columnIds.get(record.id) || []
+      ids.push(col.id)
+      columnIds.set(record.id, ids)
+    }
+  const cells = new Map<string, Booking[]>()
+  for (const row of rows)
+    for (const record of row.records) {
+      for (const id of columnIds.get(record.id) || []) {
+        const key = row.id + '|' + id
+        const group = cells.get(key) || []
+        group.push(record)
+        cells.set(key, group)
+      }
+    }
+  return { records, rows, columns, cells }
+})
+const matrixPages = computed(() => {
+  const size = Math.max(1, Math.floor((boardWidth.value - 165) / 178))
+  const cols = matrix.value.columns
+  return Array.from({ length: Math.ceil(cols.length / size) }, (_, i) =>
+    cols.slice(i * size, (i + 1) * size)
+  )
+})
+function clippedHours(record: Booking) {
+  return (
+    Math.max(
+      0,
+      Math.min(to.value.valueOf(), dayjs(effectiveEnd(record)).valueOf()) -
+        Math.max(from.value.valueOf(), dayjs(record.starts_at).valueOf())
+    ) / 3600000
+  )
+}
+function machineHours(records: Booking[]) {
+  return Number(records.reduce((sum, b) => sum + clippedHours(b), 0).toFixed(2))
+}
+function summary(member: AxisMember) {
+  if (!member.instrument) return machineHours(member.records) + ' 机时'
+  if (member.disabled) return '停用'
+  const all = active.value.filter((b) => b.instrument_id === member.instrument?.id)
+  const available =
+    hours.value -
+    all.filter((b) => b.purpose === 'maintenance').reduce((s, b) => s + clippedHours(b), 0)
+  const booked = all
+    .filter((b) => b.purpose !== 'maintenance')
+    .reduce((s, b) => s + clippedHours(b), 0)
+  return (
+    Number(booked.toFixed(2)) +
+    ' 机时 · ' +
+    (available > 0 ? '总占用 ' + ((100 * booked) / available).toFixed(1) + '%' : '停机')
+  )
+}
+function bookingHue(record: Booking) {
+  return (
+    ([...(record.project_no || record.purpose)].reduce(
+      (hash, char) => (hash * 31 + char.charCodeAt(0)) % 360,
+      0
+    ) *
+      137) %
+    360
+  )
+}
+function matrixTime(record: Booking) {
+  const start = dayjs(record.starts_at)
+  const end = dayjs(effectiveEnd(record))
+  return (
+    start.format(days.value === 1 && start.isSame(from.value, 'day') ? 'HH:mm' : 'M/D HH:mm') +
+    ' – ' +
+    end.format(start.isSame(end, 'day') ? 'HH:mm' : 'M/D HH:mm')
+  )
+}
+function matrixDetail(record: Booking) {
+  if (!matrixHas('operator')) return record.operator_names
+  if (!matrixHas('instrument'))
+    return instruments.value.find((i) => i.id === record.instrument_id)?.code
+  return record.project_no || dictLabel(purposes.value, record.purpose)
+}
+function createCross(row: AxisMember, col: AxisMember) {
+  edit()
+  const instrument = row.instrument || col.instrument
+  const project = row.project || col.project
+  const operator = row.operator || col.operator
+  if (instrument) {
+    form.value.instrumentId = instrument.id
+    selectInstrument(instrument.id)
+  }
+  if (operator) form.value.operatorIds = [operator]
+  if (project) {
+    items.value = [project]
+    form.value.itemId = project.id
+    changeItem(project.id)
+  }
+}
 const statistics = computed(() =>
   filteredInstruments.value.map((i) => {
     const occupiedHours = (maintenance: boolean) =>
@@ -1211,7 +1442,7 @@ const statistics = computed(() =>
     const available = hours.value - downtimeHours
     return {
       name: i.code + ' · ' + i.name,
-      site: i.site,
+
       booked: Number(booked.toFixed(2)),
       downtime: Number(downtimeHours.toFixed(2)),
       free: i.enabled ? Math.max(0, available - booked).toFixed(2) : '—',
@@ -1419,12 +1650,12 @@ const currentPercent = computed(
 const inProgress = computed(() => original.value && status(original.value) === '时段内')
 function resetFilters() {
   statusFilter.value = ''
-  site.value = category.value = instrumentFilter.value = projectFilter.value = ''
+  category.value = instrumentFilter.value = projectFilter.value = ''
   operatorFilter.value = undefined
   selectedProject.value = undefined
 }
 function focusTime(time = dayjs(), instrumentId?: number) {
-  if (days.value > 1) return
+  if (matrixMode.value || days.value > 1) return
   nextTick(() => {
     const el = calendar.value
     if (!el) return
@@ -1706,14 +1937,8 @@ function editInstrument(row?: Instrument) {
 }
 async function saveInstrument() {
   const data = instrumentForm.value
-  if (
-    !data.code?.trim() ||
-    !data.name?.trim() ||
-    !data.site?.trim() ||
-    !data.category ||
-    !data.ownerId
-  )
-    return message.warning('请填写仪器编号、名称、分类、站点和负责人')
+  if (!data.code?.trim() || !data.name?.trim() || !data.category || !data.ownerId)
+    return message.warning('请填写仪器编号、名称、分类和负责人')
   saving.value = true
   try {
     await request.post({ url: api + '/instrument', data })
@@ -2228,5 +2453,90 @@ onUnmounted(() => {
 }
 .dayBooking.maintenance {
   background: #e1e5eb;
+}
+.axisControls,
+.matrixInfo {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+  font-size: 14px;
+}
+.axisControls span:nth-of-type(2) {
+  margin-left: 10px;
+}
+.matrixInfo {
+  color: var(--el-text-color-regular);
+}
+.matrixPage + .matrixPage {
+  margin-top: 18px;
+}
+.crossTable {
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  font-size: 14px;
+}
+.crossTable th,
+.crossTable td {
+  padding: 9px;
+  border-right: 1px solid var(--el-border-color-light);
+  border-bottom: 1px solid var(--el-border-color-light);
+  overflow-wrap: anywhere;
+}
+.crossTable th {
+  background: var(--el-fill-color-light);
+  text-align: left;
+}
+.crossTable thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.crossTable th:first-child {
+  width: min(165px, 30%);
+}
+.crossTable small,
+.crossRecord span {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+  margin-top: 5px;
+}
+.crossTable td {
+  vertical-align: top;
+}
+.crossRecord,
+.addCross {
+  display: block;
+  width: 100%;
+  border: 0;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.crossRecord {
+  padding: 8px;
+  background: hsl(var(--booking-hue) 65% 93%);
+  box-shadow: inset 3px 0 hsl(var(--booking-hue) 48% 45%);
+  color: #203448;
+  text-align: left;
+  margin-bottom: 5px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.addCross.emptyCell {
+  min-height: 50px;
+}
+.addCross {
+  background: transparent;
+  color: var(--el-color-primary);
+  font-size: 18px;
+  min-height: 28px;
+}
+.crossRecord:hover,
+.addCross:hover {
+  background: var(--el-color-primary-light-8);
 }
 </style>
