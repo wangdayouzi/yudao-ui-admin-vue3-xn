@@ -1,13 +1,58 @@
 <template>
   <ContentWrap>
     <div class="toolbar">
-      <el-date-picker
-        v-model="day"
-        type="date"
-        value-format="YYYY-MM-DD"
-        :clearable="false"
-        @change="load"
+      <div class="dateNav">
+        <el-button-group
+          ><el-button @click="navigate(-1)" aria-label="上一段">‹</el-button
+          ><el-button @click="jump(dayjs())">今天</el-button
+          ><el-button @click="navigate(1)" aria-label="下一段">›</el-button></el-button-group
+        >
+        <el-date-picker
+          v-model="day"
+          type="date"
+          value-format="YYYY-MM-DD"
+          format="YYYY年MM月DD日"
+          :clearable="false"
+          style="width: 166px"
+          @change="changeRange"
+        />
+        <el-radio-group v-model="days" @change="changeRange"
+          ><el-radio-button v-for="n in [1, 7, 30]" :key="n" :value="n">{{
+            n === 1 ? '日' : n === 7 ? '周' : '月'
+          }}</el-radio-button></el-radio-group
+        >
+        <span class="range"
+          >{{ from.format('MM/DD') }} — {{ to.subtract(1, 'day').format('MM/DD') }}</span
+        >
+      </div>
+      <el-radio-group v-if="mode === 'schedule'" v-model="dimension">
+        <el-radio-button value="instrument">仪器</el-radio-button>
+        <el-radio-button value="operator">人员</el-radio-button>
+        <el-radio-button value="project">项目</el-radio-button>
+      </el-radio-group>
+      <el-button
+        v-if="mode === 'instruments'"
+        v-hasPermi="['reagent:instrument-booking:maintain']"
+        type="primary"
+        @click="editInstrument()"
+        >新增仪器</el-button
+      >
+      <el-button
+        v-if="mode === 'schedule' || mode === 'bookings'"
+        v-hasPermi="['reagent:instrument-booking:write']"
+        type="primary"
+        @click="edit()"
+        >新建预约</el-button
+      >
+    </div>
+    <div class="toolbar filters"
+      ><el-input
+        v-model="instrumentFilter"
+        clearable
+        placeholder="仪器编号、名称或位置"
+        style="width: 195px"
       />
+
       <el-select v-model="site" clearable placeholder="所有站点" style="width: 150px">
         <el-option v-for="value in sites" :key="value" :label="value" :value="value" />
       </el-select>
@@ -31,91 +76,151 @@
       >
         <el-option v-for="user in users" :key="user.id" :label="user.nickname" :value="user.id" />
       </el-select>
-      <el-radio-group v-if="mode === 'schedule'" v-model="dimension">
-        <el-radio-button label="instrument">仪器</el-radio-button>
-        <el-radio-button label="operator">人员</el-radio-button>
-        <el-radio-button label="project">项目</el-radio-button>
-      </el-radio-group>
-      <el-select v-if="true" v-model="days" style="width: 100px" @change="load">
-        <el-option label="日" :value="1" /><el-option label="周" :value="7" /><el-option
-          label="月"
-          :value="30"
-        />
-      </el-select>
-      <el-button
-        v-if="mode === 'instruments'"
-        v-hasPermi="['reagent:instrument-booking:maintain']"
-        type="primary"
-        @click="editInstrument()"
-        >新增仪器</el-button
-      >
-      <el-button
-        v-if="mode === 'schedule' || mode === 'bookings'"
-        v-hasPermi="['reagent:instrument-booking:write']"
-        type="primary"
-        @click="edit()"
-        >新建预约</el-button
-      >
+      <el-button text @click="resetFilters">重置</el-button
+      ><el-button text :loading="loading" @click="load">刷新</el-button>
     </div>
 
     <template v-if="mode === 'schedule'">
-      <el-collapse v-if="pendingBookings.length" class="pending-list">
-        <el-collapse-item :title="'待排预约（' + pendingBookings.length + '）'" name="pending">
-          <el-button
-            v-for="row in pendingBookings"
-            :key="row.id"
-            text
-            type="primary"
-            draggable="true"
-            @dragstart="startDrag($event, row)"
-            @click="arrange(row)"
+      <div class="legend"
+        ><span
+          >{{ lanes.length }}
+          {{
+            dimension === 'instrument'
+              ? '台仪器'
+              : dimension === 'operator'
+                ? '名实验员'
+                : '个项目分组'
+          }}</span
+        >
+        <span v-if="days === 1 && dimension === 'instrument'"
+          >拖选空白时段预约，拖动已有预约可改期</span
+        ><span v-else-if="days !== 1">点击日期查看当天时段</span>
+        <el-button-group size="small"
+          ><el-button :disabled="zoom === 1" aria-label="缩小时间轴" @click="zoomBy(0.5)"
+            >−</el-button
+          ><el-button :disabled="zoom === 4" aria-label="放大时间轴" @click="zoomBy(2)"
+            >＋</el-button
+          ></el-button-group
+        ><span class="key">停机</span><span>当前时间</span></div
+      >
+      <div
+        v-if="selection && selection.moved"
+        class="dragInfo"
+        :class="{ invalid: !!selectionError }"
+        :style="{
+          left: Math.min(selection.x + 12, screenWidth - 300) + 'px',
+          top: Math.max(8, selection.y - 55) + 'px'
+        }"
+        >{{ selection.instrument.code }} · {{ selectionText }} {{ selectionError }}</div
+      >
+      <div ref="calendar" class="calendar" v-loading="loading">
+        <div class="grid" :style="{ '--columns': ticks.length, '--width': gridWidth + 'px' }">
+          <div class="lane head"
+            ><div class="lane-title">{{
+              dimension === 'instrument'
+                ? '仪器 / 位置'
+                : dimension === 'operator'
+                  ? '实验员'
+                  : '项目号'
+            }}</div>
+            <div class="axis"
+              ><button
+                v-for="tick in ticks"
+                :key="tick.text"
+                :class="{ today: tick.today, weekend: tick.weekend }"
+                :disabled="days === 1"
+                @click="jump(tick.date, true)"
+                >{{ tick.text }}</button
+              ></div
+            ></div
           >
-            {{ bookingLabel(row) }} · {{ row.minutes }} 分钟 · {{ pretty(row.deadline) }}前
-          </el-button>
-        </el-collapse-item>
-      </el-collapse>
-      <div class="calendar" v-loading="loading">
-        <div class="lane">
-          <div class="lane-title">时间</div>
-          <div class="axis">
-            <span v-for="tick in ticks" :key="tick.text" :style="{ left: tick.left + '%' }">{{
-              tick.text
-            }}</span>
-          </div>
-        </div>
-        <div v-for="lane in lanes" :key="lane.key" class="lane">
-          <div class="lane-title">{{ lane.label }}</div>
-          <div
-            class="track"
-            :style="{ height: Math.max(lane.lineCount, 1) * 36 + 8 + 'px' }"
-            @click="clickTrack($event, lane.instrument)"
-            @dragover.prevent
-            @drop.prevent="dropBooking($event, lane.instrument)"
-          >
-            <button
-              v-for="bar in lane.rows"
-              :key="bar.record.id"
-              class="slot"
-              :data-muted="!matches(bar.record)"
-              :class="{ downtime: bar.record.purpose === 'maintenance' }"
-              :style="{ ...bar.style, top: bar.line * 36 + 4 + 'px' }"
-              :title="bookingLabel(bar.record)"
-              :draggable="canEdit(bar.record) && status(bar.record) === '已预约'"
-              @dragstart="startDrag($event, bar.record)"
-              @click.stop="edit(bar.record)"
+          <div v-for="lane in lanes" :key="lane.key" class="lane">
+            <div class="lane-title"
+              ><strong>{{ lane.label }}</strong
+              ><small v-if="lane.instrument">{{
+                lane.instrument.enabled
+                  ? [lane.instrument.site, lane.instrument.location].filter(Boolean).join(' · ')
+                  : '已停用'
+              }}</small></div
             >
-              {{ bookingLabel(bar.record) }}
-            </button>
-          </div>
-        </div>
-        <el-empty v-if="!lanes.length" description="所选范围暂无排期" />
+            <div
+              class="track"
+              :class="{ blocked: lane.instrument && !lane.instrument.enabled }"
+              :style="{ height: Math.max(1, lane.lineCount) * 56 + 'px' }"
+              @pointerdown="beginSelection($event, lane.instrument)"
+              @pointermove="moveSelection"
+              @pointerup="finishSelection"
+              @pointercancel="selection = undefined"
+              :data-instrument="lane.instrument?.id"
+            >
+              <div
+                v-if="currentPercent >= 0 && currentPercent < 100"
+                class="now"
+                :style="{ left: currentPercent + '%' }"
+              ></div>
+              <div
+                v-if="selection?.instrument.id === lane.instrument?.id && selection"
+                class="preview"
+                :class="{ invalid: !!selectionError }"
+                :style="previewStyle"
+                >{{ selectionText }}</div
+              >
+              <el-tooltip
+                v-for="bar in lane.rows"
+                :key="bar.record.id"
+                :show-after="150"
+                placement="top"
+              >
+                <template #content
+                  >{{ bookingLabel(bar.record) }}<br />{{ pretty(bar.record.starts_at) }} —
+                  {{ pretty(effectiveEnd(bar.record)) }} · {{ status(bar.record) }}<br />{{
+                    bar.record.clinical_number
+                  }}
+                  {{ bar.record.notes }}</template
+                >
+                <button
+                  class="slot"
+                  :class="{
+                    downtime: bar.record.purpose === 'maintenance',
+                    muted: !matches(bar.record)
+                  }"
+                  :style="{ ...bar.style, top: bar.line * 56 + 5 + 'px' }"
+                  @pointerdown.stop="beginSelection($event, lane.instrument, bar.record)"
+                  @click.stop="openBar($event, bar.record)"
+                >
+                  <span
+                    v-if="
+                      lane.instrument &&
+                      canEdit(bar.record) &&
+                      status(bar.record) === '已预约' &&
+                      dayjs(bar.record.starts_at).valueOf() >= from.valueOf()
+                    "
+                    class="grip left"
+                    data-edge="start"
+                  ></span>
+                  <span
+                    v-if="
+                      lane.instrument &&
+                      canEdit(bar.record) &&
+                      dayjs(bar.record.ends_at).valueOf() <= to.valueOf()
+                    "
+                    class="grip right"
+                    data-edge="end"
+                  ></span>
+                  <strong>{{ bookingLabel(bar.record) }}</strong
+                  ><small
+                    >{{ dayjs(bar.record.starts_at).format('HH:mm') }} –
+                    {{ dayjs(effectiveEnd(bar.record)).format('HH:mm') }}</small
+                  >
+                </button></el-tooltip
+              ></div
+            ></div
+          > </div
+        ><el-empty
+          v-if="!lanes.length && !loading"
+          :description="!instruments.length ? '请先在仪器管理中新增仪器' : '当前范围没有匹配记录'"
+        />
       </div>
-      <el-alert
-        class="hint"
-        type="info"
-        :closable="false"
-        title="点击仪器行的空白时段可预约。待排预约可在预约管理中安排。"
-      />
     </template>
 
     <template v-if="mode === 'bookings'">
@@ -123,21 +228,24 @@
       <el-tabs v-model="tab">
         <el-tab-pane label="全部预约" name="all" />
         <el-tab-pane label="我的预约" name="mine" />
-        <el-tab-pane label="待排预约" name="pending" />
       </el-tabs>
       <el-table :data="listed" v-loading="loading">
         <el-table-column label="项目 / 用途" min-width="180"
-          ><template #default="{ row }">{{ bookingLabel(row) }}</template></el-table-column
+          ><template #default="{ row }">{{
+            row.project_no || dictLabel(purposes, row.purpose)
+          }}</template></el-table-column
         >
-        <el-table-column prop="clinical_number" label="临床方案编号" min-width="140" />
+        <el-table-column label="仪器" min-width="140"
+          ><template #default="{ row }">{{
+            instruments.find((i) => i.id === row.instrument_id)?.code
+          }}</template></el-table-column
+        ><el-table-column prop="clinical_number" label="临床方案编号" min-width="140" />
         <el-table-column prop="operator_names" label="实验员" min-width="120" />
         <el-table-column label="开始" min-width="150"
           ><template #default="{ row }">{{ pretty(row.starts_at) }}</template></el-table-column
         >
-        <el-table-column label="结束 / 截止" min-width="150"
-          ><template #default="{ row }">{{
-            pretty(row.ends_at || row.deadline)
-          }}</template></el-table-column
+        <el-table-column label="结束" min-width="150"
+          ><template #default="{ row }">{{ pretty(effectiveEnd(row)) }}</template></el-table-column
         >
         <el-table-column label="状态" width="110"
           ><template #default="{ row }">{{ status(row) }}</template></el-table-column
@@ -206,7 +314,9 @@
         :data="visibleBookings.filter((row) => row.purpose === 'maintenance' && !row.cancelled)"
       >
         <el-table-column label="停机仪器"
-          ><template #default="{ row }">{{ bookingLabel(row) }}</template></el-table-column
+          ><template #default="{ row }">{{
+            row.project_no || dictLabel(purposes, row.purpose)
+          }}</template></el-table-column
         >
         <el-table-column prop="notes" label="原因" />
         <el-table-column label="开始"
@@ -263,19 +373,103 @@
         >
       </el-dialog>
     </template>
-    <el-dialog v-model="bookingOpen" :title="form.id ? '预约详情' : '新建预约'" width="680px">
+    <el-drawer
+      v-model="bookingOpen"
+      :title="original ? bookingLabel(original) + ' · ' + status(original) : '新建预约'"
+      size="min(560px, 96vw)"
+      :close-on-click-modal="false"
+      destroy-on-close
+    >
+      <div v-if="original" class="previous"
+        >原预约 · {{ pretty(original.starts_at) }} — {{ pretty(original.ends_at) }}
+        <span v-if="original.released_at">已于 {{ pretty(original.released_at) }} 释放</span></div
+      >
       <el-form :model="form" label-width="126px" :disabled="!!original && !canEdit(original)">
-        <el-form-item label="预约方式"
-          ><el-switch v-model="pending" active-text="待排预约" inactive-text="直接预约"
+        <el-form-item label="仪器" required>
+          <el-select
+            v-model="form.instrumentId"
+            placeholder="输入仪器编号或名称"
+            @change="selectInstrument"
+            :disabled="inProgress"
+            filterable
+            ><el-option
+              v-for="item in instruments"
+              :key="item.id"
+              :label="item.code + ' · ' + item.name"
+              :value="item.id"
+              :disabled="!item.enabled"
+          /></el-select>
+        </el-form-item>
+        <el-form-item label="开始时间" required
+          ><el-date-picker
+            v-model="form.startsAt"
+            :disabled="inProgress"
+            @change="shiftEnd"
+            type="datetime"
+            format="YYYY-MM-DD HH:mm"
+            value-format="YYYY-MM-DDTHH:mm:00"
         /></el-form-item>
+        <el-form-item label="结束时间" required
+          ><el-date-picker
+            v-model="form.endsAt"
+            type="datetime"
+            format="YYYY-MM-DD HH:mm"
+            value-format="YYYY-MM-DDTHH:mm:00"
+        /></el-form-item>
+
+        <el-form-item label="预约时长"
+          ><span>{{ durationText }}</span>
+          <el-button
+            v-for="n in [30, 60, 120, 240]"
+            :key="n"
+            text
+            type="primary"
+            @click="setDuration(n)"
+            >{{ n < 60 ? '30分钟' : n / 60 + '小时' }}</el-button
+          ></el-form-item
+        >
+        <el-alert v-if="conflict" :title="conflict" type="error" :closable="false" />
+        <el-form-item label="实验员" required>
+          <el-select v-model="form.operatorIds" multiple filterable
+            ><el-option
+              v-for="user in users"
+              :key="user.id"
+              :label="user.nickname"
+              :value="user.id"
+          /></el-select>
+        </el-form-item>
+        <el-alert
+          v-if="personOverlap"
+          type="warning"
+          :closable="false"
+          title="所选实验员在同一时间还有其他预约。请核对能否同时安排。"
+        />
+
         <el-form-item label="用途" required>
           <el-select v-model="form.purpose"
             ><el-option v-for="option in purposes" :key="option.value" v-bind="option"
           /></el-select>
         </el-form-item>
+        <el-form-item label="项目号" :required="form.purpose === 'project'">
+          <el-select
+            v-model="form.itemId"
+            placeholder="搜索项目号，自动带出方案"
+            @focus="searchItems()"
+            remote
+            filterable
+            clearable
+            :remote-method="searchItems"
+            @change="changeItem"
+          >
+            <el-option v-for="item in items" :key="item.id" :label="item.baseId" :value="item.id" />
+          </el-select>
+        </el-form-item>
+
         <el-form-item label="临床方案编号">
           <el-select
             v-model="form.clinicalId"
+            placeholder="输入编号或名称搜索，可留空"
+            @focus="searchClinical()"
             remote
             filterable
             clearable
@@ -290,44 +484,8 @@
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="项目号" :required="form.purpose === 'project'">
-          <el-select
-            v-model="form.itemId"
-            remote
-            filterable
-            clearable
-            :remote-method="searchItems"
-            @change="changeItem"
-          >
-            <el-option v-for="item in items" :key="item.id" :label="item.baseId" :value="item.id" />
-          </el-select>
-        </el-form-item>
-        <el-form-item v-if="pending" label="仪器分类" required>
-          <el-select v-model="form.category"
-            ><el-option v-for="option in categories" :key="option.value" v-bind="option"
-          /></el-select>
-        </el-form-item>
-        <el-form-item v-else label="仪器" required>
-          <el-select v-model="form.instrumentId" filterable
-            ><el-option
-              v-for="item in instruments"
-              :key="item.id"
-              :label="item.code + ' · ' + item.name"
-              :value="item.id"
-              :disabled="!item.enabled"
-          /></el-select>
-        </el-form-item>
-        <el-form-item label="实验员" :required="!pending">
-          <el-select v-model="form.operatorIds" multiple filterable
-            ><el-option
-              v-for="user in users"
-              :key="user.id"
-              :label="user.nickname"
-              :value="user.id"
-          /></el-select>
-        </el-form-item>
         <el-form-item label="SD">
-          <el-select v-model="form.sdId" clearable filterable
+          <el-select v-model="form.sdId" placeholder="选填" clearable filterable
             ><el-option
               v-for="user in users"
               :key="user.id"
@@ -335,41 +493,8 @@
               :value="user.id"
           /></el-select>
         </el-form-item>
-        <template v-if="pending">
-          <el-form-item label="预计时长（分钟）" required
-            ><el-input-number v-model="form.minutes" :min="1"
-          /></el-form-item>
-          <el-form-item label="最晚完成时间" required
-            ><el-date-picker
-              v-model="form.deadline"
-              type="datetime"
-              format="YYYY-MM-DD HH:mm"
-              value-format="YYYY-MM-DDTHH:mm:00"
-          /></el-form-item>
-        </template>
-        <template v-else>
-          <el-form-item label="开始时间" required
-            ><el-date-picker
-              v-model="form.startsAt"
-              type="datetime"
-              format="YYYY-MM-DD HH:mm"
-              value-format="YYYY-MM-DDTHH:mm:00"
-          /></el-form-item>
-          <el-form-item label="结束时间" required
-            ><el-date-picker
-              v-model="form.endsAt"
-              type="datetime"
-              format="YYYY-MM-DD HH:mm"
-              value-format="YYYY-MM-DDTHH:mm:00"
-          /></el-form-item>
-          <el-alert
-            v-if="personOverlap"
-            type="warning"
-            :closable="false"
-            title="所选实验员在同一时间还有其他预约。请核对能否同时安排。"
-          />
-        </template>
-        <el-form-item v-if="!pending" label="空档推荐">
+
+        <el-form-item v-if="!inProgress && (!original || canEdit(original))" label="找空档（分钟）">
           <el-input-number v-model="searchMinutes" :min="1" :max="43200" />
           <el-button class="recommend-button" @click="findSlots">查找空档</el-button>
           <div v-if="recommendations.length" class="recommendations">
@@ -399,7 +524,7 @@
             >提前结束并释放</el-button
           >
           <el-button
-            v-if="original && ['待排', '已预约'].includes(status(original))"
+            v-if="original && ['已预约'].includes(status(original))"
             v-hasPermi="['reagent:instrument-booking:write']"
             :loading="saving"
             @click="change('cancel')"
@@ -414,7 +539,7 @@
           >
         </template>
       </template>
-    </el-dialog>
+    </el-drawer>
 
     <el-dialog
       v-model="instrumentOpen"
@@ -464,6 +589,7 @@
 </template>
 
 <script setup lang="ts">
+import { checkPermi } from '@/utils/permission'
 import dayjs from 'dayjs'
 import request from '@/config/axios'
 import {
@@ -476,7 +602,7 @@ import { getSimpleUserList, type UserVO } from '@/api/system/user'
 import { useUserStore } from '@/store/modules/user'
 import { getStrDictOptions } from '@/utils/dict'
 
-defineProps<{ mode: 'schedule' | 'bookings' | 'instruments' | 'statistics' }>()
+const props = defineProps<{ mode: 'schedule' | 'bookings' | 'instruments' | 'statistics' }>()
 interface Instrument {
   id: number
   code: string
@@ -506,8 +632,6 @@ interface Booking {
   ends_at?: string
   released_at?: string
   cancelled: boolean
-  minutes?: number
-  deadline?: string
   notes?: string
 }
 interface BookingForm {
@@ -522,8 +646,6 @@ interface BookingForm {
   operatorIds: number[]
   startsAt?: string
   endsAt?: string
-  minutes?: number
-  deadline?: string
   notes?: string
 }
 
@@ -531,8 +653,9 @@ const api = '/reagent/instrument-booking'
 const message = useMessage()
 const me = useUserStore().getUser.id
 const day = ref(dayjs().format('YYYY-MM-DD'))
-const days = ref(7)
+const days = ref(props.mode === 'schedule' ? 1 : 7)
 const site = ref('')
+const instrumentFilter = ref('')
 const category = ref('')
 const projectFilter = ref('')
 const operatorFilter = ref<number>()
@@ -546,7 +669,7 @@ const downtimeOpen = ref(false)
 const downtime = ref<{ instrumentId?: number; startsAt?: string; endsAt?: string; notes?: string }>(
   {}
 )
-const pending = ref(false)
+
 const searchMinutes = ref(60)
 const searched = ref(false)
 interface Slot {
@@ -569,8 +692,18 @@ const instrumentForm = ref<Partial<Omit<Instrument, 'owner_id'>> & { ownerId?: n
 const categories = computed(() => getStrDictOptions('reagent_instrument_category'))
 const purposes = computed(() => getStrDictOptions('reagent_instrument_purpose'))
 const sites = computed(() => [...new Set(instruments.value.map((i) => i.site))])
-const from = computed(() => dayjs(day.value).startOf('day'))
-const to = computed(() => from.value.add(days.value, 'day'))
+const from = computed(() =>
+  days.value === 30
+    ? dayjs(day.value).startOf('month')
+    : days.value === 7
+      ? dayjs(day.value)
+          .subtract((dayjs(day.value).day() + 6) % 7, 'day')
+          .startOf('day')
+      : dayjs(day.value).startOf('day')
+)
+const to = computed(() =>
+  days.value === 30 ? from.value.add(1, 'month') : from.value.add(days.value, 'day')
+)
 const timestamp = (value: dayjs.Dayjs) => value.format('YYYY-MM-DDTHH:mm:ss')
 const pretty = (value?: string) => (value ? dayjs(value).format('MM-DD HH:mm') : '—')
 const names = (row: Booking) => row.operator_ids.split(',').filter(Boolean).map(Number)
@@ -588,19 +721,20 @@ const bookingLabel = (row: Booking) =>
 const filteredInstruments = computed(() =>
   instruments.value.filter(
     (i) =>
-      (!site.value || i.site === site.value) && (!category.value || i.category === category.value)
+      [i.code, i.name, i.location]
+        .join(' ')
+        .toLowerCase()
+        .includes(instrumentFilter.value.trim().toLowerCase()) &&
+      (!site.value || i.site === site.value) &&
+      (!category.value || i.category === category.value)
   )
 )
 const visibleBookings = computed(() =>
   bookings.value.filter((row) =>
-    row.instrument_id
-      ? filteredInstruments.value.some((i) => i.id === row.instrument_id)
-      : !site.value && (!category.value || category.value === row.category)
+    row.instrument_id ? filteredInstruments.value.some((i) => i.id === row.instrument_id) : false
   )
 )
-const pendingBookings = computed(() =>
-  visibleBookings.value.filter((row) => !row.instrument_id && !row.cancelled)
-)
+
 const matches = (row: Booking) => {
   const keyword = projectFilter.value.trim().toLowerCase()
   return (
@@ -616,31 +750,34 @@ const listed = computed(() =>
     .filter(matches)
     .filter(
       (row) =>
-        tab.value === 'all' ||
-        (tab.value === 'pending'
-          ? !row.instrument_id && !row.cancelled
-          : row.creator_id === me || row.sd_id === me || names(row).includes(me))
+        tab.value === 'all' || row.creator_id === me || row.sd_id === me || names(row).includes(me)
     )
 )
 const effectiveEnd = (row: Booking) => row.released_at || row.ends_at
 const status = (row: Booking) => {
   if (row.cancelled) return '已取消'
-  if (!row.instrument_id) return '待排'
+
   if (row.released_at) return '已提前释放'
   if (!now.value.isBefore(row.ends_at)) return '已结束'
   return now.value.isBefore(row.starts_at) ? '已预约' : '时段内'
 }
 const canEdit = (row: Booking) =>
+  writeAllowed &&
   row.purpose !== 'maintenance' &&
-  ['待排', '已预约', '时段内'].includes(status(row)) &&
+  ['已预约', '时段内'].includes(status(row)) &&
   (row.creator_id === me || row.sd_id === me || names(row).includes(me))
-const active = computed(() => visibleBookings.value.filter((b) => b.starts_at && !b.cancelled))
+const active = computed(() =>
+  visibleBookings.value.filter(
+    (b) => b.starts_at && dayjs(effectiveEnd(b)).isAfter(from.value) && !b.cancelled
+  )
+)
 const personOverlap = computed(() =>
   Boolean(
     form.value.startsAt &&
     form.value.endsAt &&
-    active.value.some(
+    bookings.value.some(
       (b) =>
+        !b.cancelled &&
         b.id !== form.value.id &&
         names(b).some((id) => form.value.operatorIds.includes(id)) &&
         dayjs(b.starts_at).isBefore(form.value.endsAt) &&
@@ -649,13 +786,21 @@ const personOverlap = computed(() =>
   )
 )
 const hours = computed(() => to.value.diff(from.value, 'hour'))
-const ticks = computed(() => {
-  const step = days.value === 1 ? 3 : days.value === 7 ? 24 : 120
-  return Array.from({ length: Math.ceil(hours.value / step) }, (_, i) => ({
-    text: from.value.add(i * step, 'hour').format(days.value === 1 ? 'HH:mm' : 'MM-DD'),
-    left: ((i * step) / hours.value) * 100
-  }))
-})
+const ticks = computed(() =>
+  Array.from({ length: days.value === 1 ? 24 : hours.value / 24 }, (_, i) => {
+    const date = from.value.add(i, days.value === 1 ? 'hour' : 'day')
+    return {
+      date,
+      text:
+        days.value === 1
+          ? date.format('HH:mm')
+          : date.format('MM/DD') + ' 周' + '日一二三四五六'[date.day()],
+      weekend: days.value !== 1 && [0, 6].includes(date.day()),
+      today: date.isSame(now.value, days.value === 1 ? 'hour' : 'day')
+    }
+  })
+)
+
 const lanes = computed(() => {
   const result = new Map<
     string,
@@ -705,7 +850,11 @@ const lanes = computed(() => {
         return {
           record,
           line,
-          style: { left: left + '%', width: Math.max(0, right - left) + '%', '--booking-hue': hue }
+          style: {
+            left: left + '%',
+            width: Math.max(0, right - left) + '%',
+            '--booking-hue': (hue * 137) % 360
+          }
         }
       })
     return { ...lane, rows, lineCount: lineEnds.length }
@@ -741,7 +890,9 @@ const statistics = computed(() =>
   })
 )
 
+let requestId = 0
 async function load() {
+  const id = ++requestId
   loading.value = true
   try {
     const [equipment, records] = await Promise.all([
@@ -751,17 +902,24 @@ async function load() {
         params: { from: timestamp(from.value), to: timestamp(to.value) }
       })
     ])
+    if (id !== requestId) return
     instruments.value = equipment
     bookings.value = records
   } finally {
-    loading.value = false
+    if (id === requestId) loading.value = false
   }
 }
+let clinicalQuery = 0
+let itemQuery = 0
 async function searchClinical(keyword = '') {
-  clinicals.value = await getClinicalOptions(keyword)
+  const seq = ++clinicalQuery
+  const options = await getClinicalOptions(keyword)
+  if (seq === clinicalQuery) clinicals.value = options
 }
 async function searchItems(keyword = '') {
-  items.value = await getItemOptions({ keyword, clinicalId: form.value.clinicalId })
+  const seq = ++itemQuery
+  const options = await getItemOptions({ keyword, clinicalId: form.value.clinicalId })
+  if (seq === itemQuery) items.value = options
 }
 async function changeClinical() {
   form.value.itemId = undefined
@@ -784,10 +942,8 @@ function findSlots() {
     from.value.valueOf(),
     now.value.add(1, 'minute').startOf('minute').valueOf()
   )
-  const windowEnd = Math.min(
-    to.value.valueOf(),
-    form.value.deadline ? dayjs(form.value.deadline).valueOf() : Infinity
-  )
+  const windowEnd = to.value.valueOf()
+
   const duration = requested * 60000
   const result: Slot[] = []
   for (const instrument of filteredInstruments.value) {
@@ -836,11 +992,13 @@ function applySlot(slot: Slot) {
 }
 
 function edit(row?: Booking) {
+  clinicalQuery++
+  itemQuery++
   recommendations.value = []
   searched.value = false
-  searchMinutes.value = row?.minutes || 60
+  searchMinutes.value = 60
   original.value = row
-  pending.value = !!row && !row.instrument_id
+
   clinicals.value = row?.clinical_id
     ? [{ id: row.clinical_id, number: row.clinical_number || '', name: '' }]
     : []
@@ -860,16 +1018,19 @@ function edit(row?: Booking) {
         operatorIds: names(row),
         startsAt: row.starts_at,
         endsAt: row.ends_at,
-        minutes: row.minutes,
-        deadline: row.deadline,
         notes: row.notes
       }
     : { purpose: 'project', operatorIds: [me] }
+  if (!row) {
+    const one = filteredInstruments.value.filter((i) => i.enabled)
+    if (one.length === 1) form.value.instrumentId = one[0].id
+    const start = from.value.isAfter(dayjs())
+      ? from.value.hour(9)
+      : dayjs().add(1, 'minute').startOf('minute')
+    form.value.startsAt = timestamp(start)
+    form.value.endsAt = timestamp(start.add(1, 'hour'))
+  }
   bookingOpen.value = true
-}
-function arrange(row: Booking) {
-  edit(row)
-  if (canEdit(row)) pending.value = false
 }
 
 function copyBooking(row: Booking) {
@@ -922,70 +1083,297 @@ function exportBookings() {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-function timeAtPointer(event: MouseEvent) {
-  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
-  const minutes = Math.floor(((event.clientX - rect.left) / rect.width) * hours.value * 4) * 15
-  return from.value.add(minutes, 'minute')
-}
+const writeAllowed = checkPermi(['reagent:instrument-booking:write'])
+const calendar = ref<HTMLElement>()
 
-function startDrag(event: DragEvent, row: Booking) {
-  if (!canEdit(row) || !['待排', '已预约'].includes(status(row)) || !event.dataTransfer) return
-  event.dataTransfer.setData('application/x-instrument-booking', String(row.id))
-  event.dataTransfer.effectAllowed = 'move'
-}
-
-function dropBooking(event: DragEvent, instrument?: Instrument) {
-  if (!instrument?.enabled) return
-  const id = Number(event.dataTransfer?.getData('application/x-instrument-booking'))
-  const row = bookings.value.find((booking) => booking.id === id)
-  if (!row || !canEdit(row) || !['待排', '已预约'].includes(status(row))) return
-  const start = timeAtPointer(event)
-  if (start.isBefore(dayjs().startOf('minute'))) return
-  const duration =
-    row.starts_at && row.ends_at
-      ? dayjs(row.ends_at).diff(row.starts_at, 'minute')
-      : row.minutes || 60
-  arrange(row)
-  Object.assign(form.value, {
-    instrumentId: instrument.id,
-    category: instrument.category,
-    startsAt: timestamp(start),
-    endsAt: timestamp(start.add(duration, 'minute'))
+const zoom = ref(1)
+const baseWidth = computed(() =>
+  days.value === 1 ? 24 * 96 : days.value === 7 ? 7 * 190 : ticks.value.length * 118
+)
+const gridWidth = computed(() => baseWidth.value * zoom.value)
+function zoomBy(factor: number) {
+  const el = calendar.value
+  if (!el) return
+  const center = (el.clientWidth - 196) / 2
+  const fraction = (el.scrollLeft + center) / gridWidth.value
+  zoom.value = Math.min(4, Math.max(1, zoom.value * factor))
+  nextTick(() => {
+    el.scrollLeft = fraction * gridWidth.value - center
   })
 }
-
-function clickTrack(event: MouseEvent, instrument?: Instrument) {
-  if (!instrument?.enabled) return
-  const start = timeAtPointer(event)
-  if (start.isBefore(dayjs().startOf('minute'))) return
-  edit()
-  Object.assign(form.value, {
-    instrumentId: instrument.id,
-    category: instrument.category,
-    startsAt: timestamp(start),
-    endsAt: timestamp(start.add(1, 'hour'))
+async function changeRange() {
+  zoom.value = 1
+  await load()
+  focusTime()
+}
+const currentPercent = computed(
+  () => (now.value.diff(from.value, 'minute', true) / hours.value / 60) * 100
+)
+const inProgress = computed(() => original.value && status(original.value) === '时段内')
+function resetFilters() {
+  site.value = category.value = instrumentFilter.value = projectFilter.value = ''
+  operatorFilter.value = undefined
+}
+function focusTime(time = dayjs(), instrumentId?: number) {
+  nextTick(() => {
+    const el = calendar.value
+    if (!el) return
+    const offset =
+      time.isBefore(from.value) || !time.isBefore(to.value)
+        ? days.value === 1
+          ? 8
+          : 0
+        : time.diff(from.value, 'hour', true)
+    el.scrollLeft = Math.max(0, (offset / hours.value) * gridWidth.value - 140)
+    if (instrumentId)
+      el.querySelector('[data-instrument="' + instrumentId + '"]')?.scrollIntoView({
+        block: 'nearest',
+        inline: 'nearest'
+      })
   })
 }
-
+async function jump(date: dayjs.Dayjs, detail = false) {
+  if (detail) {
+    days.value = 1
+    zoom.value = 1
+  }
+  day.value = date.format('YYYY-MM-DD')
+  await load()
+  focusTime()
+}
+function navigate(direction: number) {
+  void jump(
+    days.value === 30
+      ? from.value.add(direction, 'month')
+      : from.value.add(days.value * direction, 'day')
+  )
+}
+function selectInstrument(id: number) {
+  form.value.category = instruments.value.find((i) => i.id === id)?.category
+}
+const duration = computed(() => dayjs(form.value.endsAt).diff(form.value.startsAt, 'minute'))
+const durationText = computed(() =>
+  duration.value > 0
+    ? [
+        Math.floor(duration.value / 60) ? Math.floor(duration.value / 60) + '小时' : '',
+        duration.value % 60 ? (duration.value % 60) + '分钟' : ''
+      ].join('')
+    : '—'
+)
+function setDuration(n: number) {
+  if (form.value.startsAt)
+    form.value.endsAt = timestamp(dayjs(form.value.startsAt).add(n, 'minute'))
+}
+function shiftEnd() {
+  if (duration.value <= 0) setDuration(searchMinutes.value || 60)
+}
+watch(
+  () => [form.value.instrumentId, form.value.operatorIds.join(','), searchMinutes.value],
+  () => {
+    recommendations.value = []
+    searched.value = false
+  }
+)
+function problem(id: number | undefined, start: dayjs.Dayjs, end: dayjs.Dayjs, except?: Booking) {
+  if (!end.isAfter(start)) return '结束时间须晚于开始时间'
+  if (start.isBefore(dayjs().startOf('minute')) && !start.isSame(except?.starts_at))
+    return '开始时间已过'
+  if (except && status(except) === '时段内' && end.isBefore(except.ends_at))
+    return '提前完成请使用提前释放'
+  const hit = bookings.value.find(
+    (b) =>
+      b.instrument_id === id &&
+      !b.cancelled &&
+      b.id !== except?.id &&
+      start.isBefore(effectiveEnd(b)) &&
+      end.isAfter(b.starts_at)
+  )
+  return hit
+    ? '与 ' +
+        bookingLabel(hit) +
+        ' ' +
+        pretty(hit.starts_at) +
+        '–' +
+        pretty(effectiveEnd(hit)) +
+        ' 冲突'
+    : ''
+}
+const conflict = computed(() =>
+  form.value.startsAt && form.value.endsAt && (!original.value || canEdit(original.value))
+    ? problem(
+        form.value.instrumentId,
+        dayjs(form.value.startsAt),
+        dayjs(form.value.endsAt),
+        original.value
+      )
+    : ''
+)
+interface Selection {
+  instrument: Instrument
+  row?: Booking
+  edge: string
+  anchor: dayjs.Dayjs
+  start: dayjs.Dayjs
+  end: dayjs.Dayjs
+  x: number
+  y: number
+  origin: number
+  moved: boolean
+}
+const selection = ref<Selection>()
+const screenWidth = window.innerWidth
+const selectionText = computed(() =>
+  selection.value
+    ? selection.value.start.format('MM/DD HH:mm') +
+      ' – ' +
+      selection.value.end.format('MM/DD HH:mm')
+    : ''
+)
+const selectionError = computed(() =>
+  selection.value
+    ? problem(
+        selection.value.instrument.id,
+        selection.value.start,
+        selection.value.end,
+        selection.value.row
+      )
+    : ''
+)
+const previewStyle = computed(() => {
+  const v = selection.value
+  return v
+    ? {
+        left: (v.start.diff(from.value, 'minute', true) / hours.value / 60) * 100 + '%',
+        width: (v.end.diff(v.start, 'minute', true) / hours.value / 60) * 100 + '%'
+      }
+    : {}
+})
+function snapped(event: PointerEvent, nearest = false) {
+  const rect = (event.currentTarget as HTMLElement).closest('.track')!.getBoundingClientRect()
+  const minutes = ((event.clientX - rect.left) / rect.width) * hours.value * 60
+  return from.value.add((nearest ? Math.round : Math.floor)(minutes / 15) * 15, 'minute')
+}
+let ignoreClick = false
+function openBar(event: MouseEvent, row: Booking) {
+  if (event.detail && ignoreClick) return
+  edit(row)
+}
+function beginSelection(event: PointerEvent, instrument?: Instrument, row?: Booking) {
+  ignoreClick = false
+  if (!instrument?.enabled || !writeAllowed || event.button !== 0 || loading.value) return
+  const edge = (event.target as HTMLElement).dataset.edge || (row ? 'move' : 'new')
+  if (row && (!canEdit(row) || (status(row) === '时段内' && edge !== 'end'))) return
+  const target = event.currentTarget as HTMLElement
+  target.setPointerCapture(event.pointerId)
+  const anchor = snapped(event)
+  selection.value = {
+    instrument,
+    row,
+    edge,
+    anchor,
+    start: row ? dayjs(row.starts_at) : anchor,
+    end: row ? dayjs(row.ends_at) : anchor.add(60, 'minute'),
+    x: event.clientX,
+    y: event.clientY,
+    origin: event.clientX,
+    moved: false
+  }
+}
+function moveSelection(event: PointerEvent) {
+  const v = selection.value
+  if (!v || !(event.buttons & 1)) return
+  if (!v.moved && Math.abs(event.clientX - v.origin) < 4 && Math.abs(event.clientY - v.y) < 5)
+    return
+  v.moved = true
+  v.x = event.clientX
+  v.y = event.clientY
+  const viewport = calendar.value
+  if (viewport) {
+    const bounds = viewport.getBoundingClientRect()
+    if (event.clientX > bounds.right - 35) viewport.scrollLeft += 12
+    if (event.clientX < bounds.left + 214) viewport.scrollLeft -= 12
+  }
+  const point = snapped(event, v.edge === 'end' || v.edge === 'start')
+  if (v.edge === 'new') {
+    v.start = point.isBefore(v.anchor) ? point : v.anchor
+    v.end = point.isAfter(v.anchor) ? point : v.anchor.add(15, 'minute')
+  } else if (v.edge === 'start') v.start = point
+  else if (v.edge === 'end') v.end = point
+  else if (v.row) {
+    const id = document
+      .elementFromPoint(event.clientX, event.clientY)
+      ?.closest<HTMLElement>('.track')?.dataset.instrument
+    const dest = instruments.value.find((i) => i.id === Number(id))
+    if (dest) v.instrument = dest
+    const delta = point.diff(v.anchor, 'minute')
+    v.start = dayjs(v.row.starts_at).add(delta, 'minute')
+    v.end = dayjs(v.row.ends_at).add(delta, 'minute')
+  }
+}
+function finishSelection(event: PointerEvent) {
+  const v = selection.value
+  if (!v) return
+  const error = selectionError.value
+  selection.value = undefined
+  if (v.row && !v.moved) return
+  if (v.moved && !document.elementFromPoint(event.clientX, event.clientY)?.closest('.track')) return
+  ignoreClick = true
+  setTimeout(() => {
+    ignoreClick = false
+  }, 0)
+  if (!v.instrument.enabled) return message.warning('仪器已停用')
+  if (!v.moved && days.value !== 1) return void jump(v.start, true)
+  if (!v.moved) {
+    if (v.start.isBefore(dayjs().startOf('minute')) && v.start.add(15, 'minute').isAfter(dayjs()))
+      v.start = dayjs().add(1, 'minute').startOf('minute')
+    v.end = v.start.add(60, 'minute')
+    const next = active.value.find(
+      (b) =>
+        b.instrument_id === v.instrument.id &&
+        dayjs(b.starts_at).isAfter(v.start) &&
+        dayjs(b.starts_at).isBefore(v.end)
+    )
+    if (next) v.end = dayjs(next.starts_at)
+  } else if (error) return message.warning(error)
+  const issue = problem(v.instrument.id, v.start, v.end, v.row)
+  if (issue) return message.warning(issue)
+  edit(v.row)
+  Object.assign(form.value, {
+    instrumentId: v.instrument.id,
+    category: v.instrument.category,
+    startsAt: timestamp(v.start),
+    endsAt: timestamp(v.end)
+  })
+  searchMinutes.value = v.end.diff(v.start, 'minute')
+}
 async function save() {
   const data = { ...form.value }
   if (data.purpose === 'project' && !data.itemId) return message.warning('请选择项目号')
-  if (pending.value) {
-    if (!data.category || !data.minutes || !data.deadline)
-      return message.warning('请填写分类、时长和截止时间')
-    Object.assign(data, { instrumentId: null, startsAt: null, endsAt: null })
-  } else {
-    if (!data.instrumentId || !data.startsAt || !data.endsAt || !data.operatorIds.length)
-      return message.warning('请选择仪器、实验员及起止时间')
-    data.category = instruments.value.find((i) => i.id === data.instrumentId)?.category
-  }
-  if (!data.itemId) Object.assign(data, { clinicalId: null })
+  if (!data.instrumentId || !data.startsAt || !data.endsAt || !data.operatorIds.length)
+    return message.warning('请选择仪器、实验员及起止时间')
+  if (conflict.value) return message.warning(conflict.value)
+  data.category = instruments.value.find((i) => i.id === data.instrumentId)?.category
+
+  if (!data.itemId && data.clinicalId)
+    return message.warning('请为该方案选择项目号，或清空临床方案')
   saving.value = true
   try {
     await request.post({ url: api + '/booking', data })
     bookingOpen.value = false
     message.success('预约已保存')
+
+    day.value = dayjs(data.startsAt).format('YYYY-MM-DD')
+    if (!filteredInstruments.value.some((i) => i.id === data.instrumentId)) resetFilters()
+    if (
+      tab.value === 'mine' &&
+      original.value &&
+      original.value.creator_id !== me &&
+      !data.operatorIds.includes(me) &&
+      data.sdId !== me
+    )
+      tab.value = 'all'
     await load()
+    focusTime(dayjs(data.startsAt), data.instrumentId)
   } finally {
     saving.value = false
   }
@@ -1049,26 +1437,34 @@ async function cancelDowntime(row: Booking) {
   await request.delete({ url: api + '/downtime/' + row.id })
   await load()
 }
+function cancelSelection(event: KeyboardEvent) {
+  if (event.key === 'Escape' && selection.value) {
+    selection.value = undefined
+    ignoreClick = true
+  }
+}
 onMounted(() => {
+  window.addEventListener('keydown', cancelSelection)
   clockTimer = setInterval(() => {
     now.value = dayjs()
   }, 10000)
-  void load()
+  void load().then(() => focusTime())
 
   void getSimpleUserList().then((result) => {
     users.value = result
   })
 })
-onUnmounted(() => clearInterval(clockTimer))
+onUnmounted(() => {
+  clearInterval(clockTimer)
+  window.removeEventListener('keydown', cancelSelection)
+})
 </script>
 
 <style scoped>
 .export {
   float: right;
 }
-.pending-list {
-  margin: 10px 0;
-}
+
 .toolbar {
   display: flex;
   align-items: center;
@@ -1076,74 +1472,231 @@ onUnmounted(() => clearInterval(clockTimer))
   gap: 10px;
   margin-bottom: 16px;
 }
+
+.dateNav,
+.legend {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.dateNav {
+  margin-right: auto;
+}
+.range,
+.legend,
+.previous {
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+}
+.filters {
+  background: var(--el-fill-color-light);
+  padding: 10px;
+  border-radius: 6px;
+}
+.legend {
+  margin: 12px 0;
+}
+.key {
+  margin-left: auto;
+}
+.key:before,
+.legend span:last-child:before {
+  content: '';
+  display: inline-block;
+  width: 14px;
+  height: 10px;
+  margin-right: 5px;
+  background: repeating-linear-gradient(135deg, #94a3b8 0 2px, #e2e8f0 2px 5px);
+}
+.legend span:last-child:before {
+  background: #e55545;
+  width: 2px;
+}
 .calendar {
-  margin-top: 12px;
-  overflow-x: auto;
+  max-height: calc(100vh - 295px);
+  min-height: 170px;
+  overflow: auto;
   border: 1px solid var(--el-border-color);
+  border-radius: 8px;
+  position: relative;
+}
+.grid {
+  min-width: calc(var(--width) + 196px);
 }
 .lane {
   display: grid;
-  grid-template-columns: 170px minmax(690px, 1fr);
-  border-bottom: 1px solid var(--el-border-color);
+  grid-template-columns: 196px 1fr;
+  border-bottom: 1px solid var(--el-border-color-light);
 }
 .lane-title {
-  padding: 9px;
+  position: sticky;
+  left: 0;
+  z-index: 4;
+  background: var(--el-bg-color);
+  padding: 9px 12px;
+  border-right: 1px solid var(--el-border-color);
   font-size: 13px;
   overflow-wrap: anywhere;
+}
+.lane-title small,
+.slot small {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  opacity: 0.8;
+}
+.head {
+  position: sticky;
+  top: 0;
+  z-index: 6;
   background: var(--el-fill-color-light);
 }
-.axis,
+.axis {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), 1fr);
+}
+.axis button {
+  border: 0;
+  border-left: 1px solid var(--el-border-color-light);
+  color: var(--el-text-color-regular);
+  background: transparent;
+  cursor: pointer;
+  font-size: 13px;
+}
+.axis button:disabled {
+  cursor: default;
+}
+.axis .weekend {
+  color: #a76523;
+}
+.axis .today,
+.axis button:hover:enabled {
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  font-weight: 600;
+}
 .track {
   position: relative;
-  min-height: 35px;
-}
-.axis span {
-  position: absolute;
-  top: 8px;
-  padding-left: 3px;
-  white-space: nowrap;
-  font-size: 12px;
-}
-.track {
+  overflow: hidden;
+  user-select: none;
+  touch-action: pan-y;
   cursor: crosshair;
-  background: repeating-linear-gradient(
-    90deg,
-    transparent,
-    transparent calc(12.5% - 1px),
-    var(--el-border-color-lighter) calc(12.5% - 1px),
-    var(--el-border-color-lighter) 12.5%
-  );
+  background: linear-gradient(90deg, var(--el-border-color-lighter) 1px, transparent 1px);
+  background-size: calc(100% / var(--columns)) 100%;
 }
-.slot {
+.track:hover {
+  background-color: var(--el-color-primary-light-9);
+}
+.blocked {
+  background-color: var(--el-fill-color);
+  cursor: not-allowed;
+}
+.now {
   position: absolute;
-  height: 30px;
-  min-width: 3px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #ef6356;
+  pointer-events: none;
+  z-index: 2;
+}
+.slot,
+.preview {
+  position: absolute;
+  height: 46px;
+  min-width: 4px;
+  overflow: hidden;
+  text-align: left;
+  padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: 5px;
+  white-space: nowrap;
+  background: hsl(var(--booking-hue, 210) 65% 91%);
+  color: hsl(var(--booking-hue, 210) 64% 25%);
+  box-shadow: inset 3px 0 hsl(var(--booking-hue, 210) 52% 47%);
   cursor: pointer;
+}
+.slot strong,
+.slot small {
+  padding: 0 9px;
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--el-color-primary-dark-2);
-  background: hsl(var(--booking-hue, 210) 55% 86%);
-  color: #253146;
 }
-.recommend-button {
-  margin-left: 8px;
+.slot:has(.grip) {
+  cursor: grab;
 }
-.recommendations {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.slot[data-muted='true'] {
-  opacity: 0.48;
+.slot:hover {
+  outline: 1px solid currentColor;
+  z-index: 3;
 }
 .slot.downtime {
-  color: var(--el-text-color-primary);
-  background: var(--el-fill-color-dark);
+  background: repeating-linear-gradient(135deg, #edf1f5 0 6px, #dde3ea 6px 12px);
+  color: #475569;
 }
-.hint {
-  margin: 12px 0;
+.muted {
+  opacity: 0.35;
+}
+.grip {
+  position: absolute;
+  width: 7px;
+  max-width: 22%;
+  height: 100%;
+  top: 0;
+  cursor: ew-resize;
+}
+.left {
+  left: 0;
+}
+.right {
+  right: 0;
+}
+.grip:hover {
+  background: #33415555;
+}
+.preview {
+  top: 5px;
+  z-index: 3;
+  pointer-events: none;
+  background: #bae6fdaa;
+  outline: 1px dashed #0284c7;
+  line-height: 46px;
+}
+.dragInfo {
+  position: fixed;
+  z-index: 5000;
+  pointer-events: none;
+  background: #164269;
+  color: white;
+  padding: 8px 12px;
+  border-radius: 5px;
+  max-width: 280px;
+}
+.invalid {
+  background: #bc3838;
+  color: white;
+}
+.previous {
+  margin-bottom: 16px;
+}
+.recommendations {
+  display: grid;
+  gap: 5px;
+}
+.slot:hover .grip:after {
+  content: '';
+  position: absolute;
+  top: 13px;
+  bottom: 13px;
+  left: 2px;
+  border-left: 2px solid currentColor;
+  opacity: 0.6;
+}
+.track:has(.preview) {
+  background-size: calc(100% / var(--columns) / 4) 100%;
+}
+.axis button:disabled {
+  cursor: default;
 }
 </style>
