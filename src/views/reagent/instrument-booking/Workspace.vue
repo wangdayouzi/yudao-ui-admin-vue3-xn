@@ -67,13 +67,22 @@
       <el-select v-model="category" clearable placeholder="所有分类" style="width: 150px">
         <el-option v-for="option in categories" :key="option.value" v-bind="option" />
       </el-select>
-      <el-input
+      <el-autocomplete
+        :fetch-suggestions="suggestProjects"
+        :trigger-on-focus="false"
+        @select="chooseProject"
+        @input="selectedProject = undefined"
+        @clear="selectedProject = undefined"
         v-if="mode === 'schedule' || mode === 'bookings'"
         v-model="projectFilter"
         clearable
         placeholder="项目号或方案编号"
-        style="width: 180px"
-      />
+        style="width: 210px"
+        popper-class="booking-project-options"
+        ><template #default="{ item }"
+          ><strong>{{ item.baseId }}</strong> {{ item.clinicalNumber }}</template
+        ></el-autocomplete
+      >
       <el-select
         v-if="mode === 'schedule' || mode === 'bookings'"
         v-model="operatorFilter"
@@ -91,7 +100,9 @@
     <template v-if="mode === 'schedule'">
       <div class="legend"
         ><span
-          >{{ lanes.length }}
+          >{{
+            dimension === 'instrument' ? lanes.filter((l) => l.instrument).length : lanes.length
+          }}
           {{
             dimension === 'instrument'
               ? '台仪器'
@@ -106,6 +117,7 @@
         ><span v-else-if="dimension === 'project'">每行一个项目号，显示使用的仪器和实验员</span
         ><span v-else>点击日期查看当天时段</span>
         <el-button-group size="small"
+          ><el-button v-if="zoom > 1" @click="zoomBy(1 / zoom)">适应窗口</el-button
           ><el-button :disabled="zoom === 1" aria-label="缩小时间轴" @click="zoomBy(0.5)"
             >−</el-button
           ><el-button :disabled="zoom === 4" aria-label="放大时间轴" @click="zoomBy(2)"
@@ -124,7 +136,13 @@
         >{{ selection.instrument.code }} · {{ selectionText }} {{ selectionError }}</div
       >
       <div ref="calendar" class="calendar" v-loading="loading">
-        <div class="grid" :style="{ '--columns': ticks.length, '--width': gridWidth + 'px' }">
+        <div
+          class="grid"
+          :style="{
+            '--columns': ticks.length,
+            width: 'calc(' + zoom * 100 + '% - ' + (zoom - 1) * 196 + 'px)'
+          }"
+        >
           <div class="lane head"
             ><div class="lane-title">{{
               dimension === 'instrument'
@@ -133,33 +151,51 @@
                   ? '实验员'
                   : '项目号'
             }}</div>
-            <div class="axis"
+            <div class="axis" :class="{ hourly: days === 1 }"
               ><button
                 v-for="tick in ticks"
                 :key="tick.text"
                 :class="{ today: tick.today, weekend: tick.weekend }"
                 :disabled="days === 1 || tick.date.isBefore(now, 'day')"
                 @click="jump(tick.date, true)"
-                >{{ tick.text }}</button
+                :title="tick.text"
+                >{{
+                  zoom === 1 && days === 30
+                    ? tick.date.date()
+                    : zoom === 1 && days === 1
+                      ? tick.date.format('HH')
+                      : tick.text
+                }}</button
               ></div
             ></div
           >
-          <div v-for="lane in lanes" :key="lane.key" class="lane">
+          <div
+            v-for="lane in lanes"
+            :key="lane.key"
+            class="lane"
+            :class="{
+              highlighted: lane.highlighted,
+              personLane: lane.key === 'selectedOperator',
+              pinned: lane.key === 'selectedOperator' && lane.lineCount <= 2 && days === 1
+            }"
+          >
             <div class="lane-title"
               ><strong>{{ lane.label }}</strong
               ><small v-if="lane.instrument">{{
                 lane.instrument.enabled
                   ? [lane.instrument.site, lane.instrument.location].filter(Boolean).join(' · ')
                   : '已停用'
-              }}</small></div
-            >
+              }}</small>
+
+              <small v-else-if="!lane.instrument">{{ lane.rows.length }} 条预约</small>
+            </div>
             <div
               class="track"
               :class="{
                 blocked: lane.instrument && !lane.instrument.enabled,
                 readOnly: !lane.instrument || !writeAllowed
               }"
-              :style="{ height: Math.max(1, lane.lineCount) * 56 + 'px' }"
+              :style="{ height: Math.max(1, lane.lineCount) * 72 + 'px' }"
               @pointerdown="beginSelection($event, lane.instrument)"
               @pointermove="moveSelection"
               @pointerup="finishSelection"
@@ -203,7 +239,7 @@
                     downtime: bar.record.purpose === 'maintenance',
                     muted: !matches(bar.record)
                   }"
-                  :style="{ ...bar.style, top: bar.line * 56 + 5 + 'px' }"
+                  :style="{ ...bar.style, top: bar.line * 72 + 10 + 'px' }"
                   @pointerdown.stop="beginSelection($event, lane.instrument, bar.record)"
                   @click.stop="openBar($event, bar.record)"
                 >
@@ -226,15 +262,25 @@
                     class="grip right"
                     data-edge="end"
                   ></span>
-                  <strong>{{ bookingLabel(bar.record) }}</strong
+                  <strong>{{ shortLabel(bar.record, lane.key) }}</strong
                   ><small
                     >{{ dayjs(bar.record.starts_at).format('HH:mm') }} –
                     {{ dayjs(effectiveEnd(bar.record)).format('HH:mm') }}</small
                   >
                 </button></el-tooltip
               ></div
-            ></div
-          > </div
+            >
+            <div v-if="days !== 1 && lane.rows.length" class="rowSummary">
+              <button
+                v-for="bar in lane.rows"
+                :key="bar.record.id"
+                :class="{ muted: !matches(bar.record) }"
+                @click="edit(bar.record)"
+                :style="{ '--booking-hue': bar.style['--booking-hue'] }"
+                >{{ pretty(bar.record.starts_at) }} · {{ shortLabel(bar.record, lane.key) }}</button
+              >
+            </div>
+          </div> </div
         ><el-empty
           v-if="!lanes.length && !loading"
           :description="!instruments.length ? '请先在仪器管理中新增仪器' : '当前范围没有匹配记录'"
@@ -515,22 +561,6 @@
           /></el-select>
         </el-form-item>
 
-        <el-form-item v-if="!inProgress && (!original || canEdit(original))" label="找空档（分钟）">
-          <el-input-number v-model="searchMinutes" :min="1" :max="43200" />
-          <el-button class="recommend-button" @click="findSlots">查找空档</el-button>
-          <div v-if="recommendations.length" class="recommendations">
-            <el-button
-              v-for="slot in recommendations"
-              :key="slot.instrument.id + ':' + slot.start"
-              link
-              type="primary"
-              @click="applySlot(slot)"
-              >{{ slot.instrument.code }} · {{ pretty(slot.start) }} –
-              {{ pretty(slot.end) }}</el-button
-            >
-          </div>
-          <div v-if="searched && !recommendations.length">当前看板时间范围内没有满足条件的空档</div>
-        </el-form-item>
         <el-form-item label="备注"
           ><el-input v-model="form.notes" type="textarea" maxlength="500"
         /></el-form-item>
@@ -679,6 +709,23 @@ const site = ref('')
 const instrumentFilter = ref('')
 const category = ref('')
 const projectFilter = ref('')
+const selectedProject = ref<ReagentItemOptionVO>()
+let projectSearchId = 0
+async function suggestProjects(keyword: string, done: (values: any[]) => void) {
+  const id = ++projectSearchId
+  if (!keyword.trim() || !writeAllowed) return done([])
+  try {
+    const options = await getItemOptions({ keyword: keyword.trim() })
+    if (id === projectSearchId) done(options.map((item) => ({ ...item, value: item.baseId })))
+  } catch {
+    if (id === projectSearchId) done([])
+  }
+}
+function chooseProject(item: Record<string, any>) {
+  selectedProject.value = item as ReagentItemOptionVO
+  projectFilter.value = item.baseId
+}
+
 const operatorFilter = ref<number>()
 const dimension = ref('instrument')
 const tab = ref('all')
@@ -691,15 +738,6 @@ const downtime = ref<{ instrumentId?: number; startsAt?: string; endsAt?: string
   {}
 )
 
-const searchMinutes = ref(60)
-const searched = ref(false)
-interface Slot {
-  instrument: Instrument
-  start: string
-  end: string
-  remaining: number
-}
-const recommendations = ref<Slot[]>([])
 const now = ref(dayjs())
 let clockTimer: ReturnType<typeof setInterval> | undefined
 const instruments = ref<Instrument[]>([])
@@ -822,12 +860,37 @@ const ticks = computed(() =>
   })
 )
 
+function shortLabel(row: Booking, key: string) {
+  const project =
+    row.project_no ||
+    (row.purpose === 'maintenance' ? '停机' : dictLabel(purposes.value, row.purpose))
+  const code = instruments.value.find((i) => i.id === row.instrument_id)?.code
+  if (key === 'selectedOperator' || dimension.value === 'operator')
+    return [project, code].filter(Boolean).join(' · ')
+  if (dimension.value === 'project') return [code, row.operator_names].filter(Boolean).join(' · ')
+  return [project, row.operator_names].filter(Boolean).join(' · ')
+}
+
 const lanes = computed(() => {
   const result = new Map<
     string,
     { key: string; label: string; instrument?: Instrument; records: Booking[] }
   >()
   if (dimension.value === 'instrument') {
+    if (operatorFilter.value) {
+      const id = operatorFilter.value
+      result.set('selectedOperator', {
+        key: 'selectedOperator',
+        label: users.value.find((u) => u.id === id)?.nickname || String(id),
+        records: bookings.value.filter(
+          (b) =>
+            b.starts_at &&
+            !b.cancelled &&
+            dayjs(effectiveEnd(b)).isAfter(from.value) &&
+            names(b).includes(id)
+        )
+      })
+    }
     for (const i of filteredInstruments.value)
       result.set(String(i.id), {
         key: String(i.id),
@@ -838,6 +901,7 @@ const lanes = computed(() => {
   }
   for (const b of active.value) {
     if (b.purpose === 'maintenance' && dimension.value !== 'instrument') continue
+    if (dimension.value === 'instrument' && !result.has(String(b.instrument_id))) continue
     const groups =
       dimension.value === 'instrument'
         ? [[String(b.instrument_id), '']]
@@ -878,7 +942,13 @@ const lanes = computed(() => {
           }
         }
       })
-    return { ...lane, rows, lineCount: lineEnds.length }
+    return {
+      ...lane,
+      rows,
+      lineCount: lineEnds.length,
+      highlighted:
+        Boolean(projectFilter.value.trim() || operatorFilter.value) && lane.records.some(matches)
+    }
   })
 })
 const statistics = computed(() =>
@@ -956,68 +1026,11 @@ function changeItem(id?: number) {
     ]
   }
 }
-function findSlots() {
-  const requested = searchMinutes.value
-  if (!requested || requested < 1) return
-  const windowStart = Math.max(
-    from.value.valueOf(),
-    now.value.add(1, 'minute').startOf('minute').valueOf()
-  )
-  const windowEnd = to.value.valueOf()
-
-  const duration = requested * 60000
-  const result: Slot[] = []
-  for (const instrument of filteredInstruments.value) {
-    if (!instrument.enabled || (form.value.category && instrument.category !== form.value.category))
-      continue
-    const occupied = bookings.value
-      .filter(
-        (booking) =>
-          !booking.cancelled &&
-          !!booking.starts_at &&
-          booking.id !== form.value.id &&
-          (booking.instrument_id === instrument.id ||
-            names(booking).some((id) => form.value.operatorIds.includes(id)))
-      )
-      .map((booking) => [
-        dayjs(booking.starts_at).valueOf(),
-        dayjs(effectiveEnd(booking)).valueOf()
-      ])
-      .filter(([start, end]) => start < windowEnd && end > windowStart)
-      .sort((a, b) => a[0] - b[0])
-    let cursor = windowStart
-    for (const [start, end] of [...occupied, [windowEnd, windowEnd]]) {
-      if (start - cursor >= duration) {
-        result.push({
-          instrument,
-          start: timestamp(dayjs(cursor)),
-          end: timestamp(dayjs(cursor + duration)),
-          remaining: start - cursor - duration
-        })
-      }
-      cursor = Math.max(cursor, Math.ceil(end / 60000) * 60000)
-    }
-  }
-  recommendations.value = result
-    .sort((a, b) => a.end.localeCompare(b.end) || a.remaining - b.remaining)
-    .slice(0, 5)
-  searched.value = true
-}
-
-function applySlot(slot: Slot) {
-  Object.assign(form.value, {
-    instrumentId: slot.instrument.id,
-    startsAt: slot.start,
-    endsAt: slot.end
-  })
-}
 
 function edit(row?: Booking) {
   clinicalQuery++
   itemQuery++
-  recommendations.value = []
-  searched.value = false
-  searchMinutes.value = 60
+
   original.value = row
 
   clinicals.value = row?.clinical_id
@@ -1041,8 +1054,14 @@ function edit(row?: Booking) {
         endsAt: row.ends_at,
         notes: row.notes
       }
-    : { purpose: 'project', operatorIds: [me] }
+    : { purpose: 'project', operatorIds: [operatorFilter.value ?? me] }
   if (!row) {
+    const project = selectedProject.value
+    if (project && project.baseId === projectFilter.value) {
+      items.value = [project]
+      form.value.itemId = project.id
+      changeItem(project.id)
+    }
     const one = filteredInstruments.value.filter((i) => i.enabled)
     if (one.length === 1) form.value.instrumentId = one[0].id
     const start = from.value.isAfter(dayjs())
@@ -1108,18 +1127,14 @@ const writeAllowed = checkPermi(['reagent:instrument-booking:write'])
 const calendar = ref<HTMLElement>()
 
 const zoom = ref(1)
-const baseWidth = computed(() =>
-  days.value === 1 ? 24 * 96 : days.value === 7 ? 7 * 190 : ticks.value.length * 118
-)
-const gridWidth = computed(() => baseWidth.value * zoom.value)
 function zoomBy(factor: number) {
   const el = calendar.value
   if (!el) return
   const center = (el.clientWidth - 196) / 2
-  const fraction = (el.scrollLeft + center) / gridWidth.value
+  const fraction = (el.scrollLeft + center) / (2 * center * zoom.value)
   zoom.value = Math.min(4, Math.max(1, zoom.value * factor))
   nextTick(() => {
-    el.scrollLeft = fraction * gridWidth.value - center
+    el.scrollLeft = fraction * 2 * center * zoom.value - center
   })
 }
 function pastDate(date: Date) {
@@ -1146,6 +1161,7 @@ const inProgress = computed(() => original.value && status(original.value) === '
 function resetFilters() {
   site.value = category.value = instrumentFilter.value = projectFilter.value = ''
   operatorFilter.value = undefined
+  selectedProject.value = undefined
 }
 function focusTime(time = dayjs(), instrumentId?: number) {
   nextTick(() => {
@@ -1157,7 +1173,7 @@ function focusTime(time = dayjs(), instrumentId?: number) {
           ? 8
           : 0
         : time.diff(from.value, 'hour', true)
-    const width = el.querySelector<HTMLElement>('.axis')?.clientWidth || gridWidth.value
+    const width = el.querySelector<HTMLElement>('.axis')?.clientWidth || el.clientWidth - 196
     el.scrollLeft = Math.max(
       0,
       (offset / hours.value) * width - Math.max(0, (el.clientWidth - 196) / 3)
@@ -1204,15 +1220,9 @@ function setDuration(n: number) {
     form.value.endsAt = timestamp(dayjs(form.value.startsAt).add(n, 'minute'))
 }
 function shiftEnd() {
-  if (duration.value <= 0) setDuration(searchMinutes.value || 60)
+  if (duration.value <= 0) setDuration(60)
 }
-watch(
-  () => [form.value.instrumentId, form.value.operatorIds.join(','), searchMinutes.value],
-  () => {
-    recommendations.value = []
-    searched.value = false
-  }
-)
+
 function problem(id: number | undefined, start: dayjs.Dayjs, end: dayjs.Dayjs, except?: Booking) {
   if (!end.isAfter(start)) return '结束时间须晚于开始时间'
   if (start.isBefore(dayjs().startOf('minute')) && !start.isSame(except?.starts_at))
@@ -1362,6 +1372,7 @@ function finishSelection(event: PointerEvent) {
   const error = selectionError.value
   selection.value = undefined
   if (v.row && !v.moved) return
+
   if (v.moved && !document.elementFromPoint(event.clientX, event.clientY)?.closest('.track')) return
   ignoreClick = true
   setTimeout(() => {
@@ -1390,7 +1401,6 @@ function finishSelection(event: PointerEvent) {
     startsAt: timestamp(v.start),
     endsAt: timestamp(v.end)
   })
-  searchMinutes.value = v.end.diff(v.start, 'minute')
 }
 async function save() {
   const data = { ...form.value }
@@ -1409,6 +1419,7 @@ async function save() {
     message.success('预约已保存')
 
     day.value = dayjs(data.startsAt).format('YYYY-MM-DD')
+
     if (!filteredInstruments.value.some((i) => i.id === data.instrumentId)) resetFilters()
     if (
       tab.value === 'mine' &&
@@ -1546,6 +1557,12 @@ onUnmounted(() => {
 .key {
   margin-left: auto;
 }
+
+.axis.hourly button {
+  text-align: left;
+  padding-left: 3px;
+}
+
 .key:before,
 .legend span:last-child:before {
   content: '';
@@ -1560,7 +1577,7 @@ onUnmounted(() => {
   width: 2px;
 }
 .calendar {
-  max-height: calc(100vh - 295px);
+  max-height: max(320px, calc(100vh - 345px));
   min-height: 170px;
   overflow: auto;
   border: 1px solid var(--el-border-color);
@@ -1568,11 +1585,11 @@ onUnmounted(() => {
   position: relative;
 }
 .grid {
-  min-width: calc(var(--width) + 196px);
+  min-width: 0;
 }
 .lane {
   display: grid;
-  grid-template-columns: 196px 1fr;
+  grid-template-columns: 196px minmax(0, 1fr);
   border-bottom: 1px solid var(--el-border-color-light);
 }
 .lane-title {
@@ -1600,9 +1617,12 @@ onUnmounted(() => {
 }
 .axis {
   display: grid;
-  grid-template-columns: repeat(var(--columns), 1fr);
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
 }
 .axis button {
+  padding: 0;
+  min-width: 0;
+  overflow: hidden;
   border: 0;
   border-left: 1px solid var(--el-border-color-light);
   color: var(--el-text-color-regular);
@@ -1669,7 +1689,7 @@ onUnmounted(() => {
 .slot,
 .preview {
   position: absolute;
-  height: 46px;
+  height: 50px;
   min-width: 4px;
   overflow: hidden;
   text-align: left;
@@ -1745,10 +1765,7 @@ onUnmounted(() => {
 .previous {
   margin-bottom: 16px;
 }
-.recommendations {
-  display: grid;
-  gap: 5px;
-}
+
 .slot:hover .grip:after {
   content: '';
   position: absolute;
@@ -1763,5 +1780,48 @@ onUnmounted(() => {
 }
 .axis button:disabled {
   cursor: default;
+}
+
+.rowSummary button {
+  font: inherit;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+}
+
+.personLane.pinned {
+  position: sticky;
+  top: 36px;
+  z-index: 5;
+  background: var(--el-bg-color);
+  border-bottom: 2px solid var(--el-color-primary-light-5);
+}
+.personLane .lane-title {
+  background: var(--el-color-primary-light-9);
+}
+.head {
+  height: 36px;
+}
+.rowSummary {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 6px 6px;
+}
+.rowSummary button {
+  border-radius: 4px;
+  padding: 3px 6px;
+  font-size: 12px;
+  background: hsl(var(--booking-hue) 65% 94%);
+  color: hsl(var(--booking-hue) 64% 25%);
+}
+.rowSummary button:hover {
+  outline: 1px solid currentColor;
+}
+.highlighted .lane-title {
+  box-shadow: inset 3px 0 var(--el-color-primary);
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
 }
 </style>
