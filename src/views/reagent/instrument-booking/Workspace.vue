@@ -10,34 +10,22 @@
     </el-tabs>
     <div class="toolbar">
       <div class="dateNav">
-        <el-button @click="goToday">今天</el-button>
-        <el-button-group>
-          <el-button
-            :disabled="mode === 'schedule' && !from.isAfter(now, 'day')"
-            @click="navigate(-1)"
-            :aria-label="'上' + periodName"
-            :title="'上' + periodName"
-            >‹</el-button
-          >
-          <el-button @click="navigate(1)" :aria-label="'下' + periodName" :title="'下' + periodName"
-            >›</el-button
-          >
-        </el-button-group>
+        <span>{{ mode === 'schedule' ? '排期日期' : '查询日期' }}</span>
         <el-date-picker
           v-model="day"
-          class="periodPicker"
           :disabled-date="mode === 'schedule' ? pastDate : undefined"
           type="date"
           value-format="YYYY-MM-DD"
-          :format="'[' + periodTitle + ']'"
+          format="YYYY年M月D日"
           :editable="false"
           :clearable="false"
-          :style="{ width: days === 7 ? '258px' : days === 1 ? '210px' : '158px' }"
+          style="width: 166px"
           @change="changeRange"
         />
-        <el-radio-group v-model="days" aria-label="时间范围" @change="changeRange">
+        <strong v-if="mode === 'schedule'">星期{{ weekday(from) }}</strong>
+        <el-radio-group v-else v-model="days" aria-label="查询范围" @change="changeRange">
           <el-radio-button v-for="n in [1, 7, 30]" :key="n" :value="n">{{
-            n === 1 ? '日' : n === 7 ? '周' : '月'
+            n === 1 ? '当日' : n === 7 ? '所在周' : '所在月'
           }}</el-radio-button>
         </el-radio-group>
       </div>
@@ -96,7 +84,7 @@
       >
         <el-option v-for="user in users" :key="user.id" :label="user.nickname" :value="user.id" />
       </el-select>
-      <el-button text @click="resetFilters">重置</el-button
+      <el-button @click="resetFilters">清空筛选</el-button
       ><el-button text :loading="loading" @click="load">刷新</el-button>
     </div>
 
@@ -108,7 +96,13 @@
           }}
           {{ currentView.unit }}</span
         >
-        <span>{{ currentView.hint }}</span>
+        <span v-if="hasBookingFilter">{{ active.filter(matches).length }} 条匹配预约</span>
+        <span v-else>{{ currentView.hint }}</span>
+        <el-checkbox
+          v-if="hasBookingFilter && dimension === 'instrument'"
+          v-model="showAllEquipment"
+          >显示全部仪器</el-checkbox
+        >
         <el-button-group size="small"
           ><el-button v-if="zoom > 1" @click="zoomBy(1 / zoom)">适应窗口</el-button
           ><el-button :disabled="zoom === 1" aria-label="缩小时间轴" @click="zoomBy(0.5)"
@@ -131,37 +125,24 @@
       <div ref="calendar" class="calendar" v-loading="loading">
         <div
           class="grid"
-          :class="{ overview: days !== 1 }"
           :style="{
-            '--header-height': days === 1 ? '36px' : '50px',
-            '--columns': ticks.length,
-            width: 'calc(' + zoom * 100 + '% - ' + (zoom - 1) * 196 + 'px)'
+            '--columns': 24,
+            width: 'calc(' + zoom * 100 + '% - ' + (zoom - 1) * 248 + 'px)'
           }"
         >
           <div class="lane head"
             ><div class="lane-title">{{ currentView.heading }}</div>
-            <div class="axis" :class="{ hourly: days === 1 }"
-              ><button
+            <div class="axis hourly">
+              <button
                 v-for="tick in ticks"
                 :key="tick.text"
-                :class="{ today: tick.today, weekend: tick.weekend }"
-                :disabled="days === 1 || tick.date.isBefore(now, 'day')"
-                @click="jump(tick.date, true)"
+                :class="{ today: tick.today }"
+                disabled
                 :title="tick.text"
-                ><template v-if="days === 1">{{
-                  tick.date.format(zoom === 1 ? 'HH' : 'HH:mm')
-                }}</template>
-                <template v-else
-                  ><strong>{{ days === 7 ? tick.date.format('M月D日') : tick.date.date() }}</strong>
-                  <small>{{
-                    days === 7 && tick.today
-                      ? '今天'
-                      : (days === 7 ? '周' : '') + weekday(tick.date)
-                  }}</small></template
-                ></button
-              ></div
-            ></div
-          >
+                >{{ tick.date.format(zoom === 1 ? 'HH' : 'HH:mm') }}</button
+              >
+            </div>
+          </div>
           <div
             v-for="lane in lanes"
             :key="lane.key"
@@ -169,7 +150,7 @@
             :class="{
               highlighted: lane.highlighted,
               personLane: lane.key === 'selectedOperator',
-              pinned: lane.key === 'selectedOperator' && lane.lineCount <= 2 && days === 1
+              pinned: lane.key === 'selectedOperator' && lane.lineCount <= 2
             }"
           >
             <div class="lane-title"
@@ -180,7 +161,19 @@
                   : '已停用'
               }}</small>
 
-              <small v-else-if="!lane.instrument">{{ lane.rows.length }} 条预约</small>
+              <small v-else-if="!lane.instrument"
+                >{{ lane.rows.filter((b) => matches(b.record)).length }} 条匹配预约</small
+              >
+              <button
+                v-for="bar in lane.rows.filter((b) => matches(b.record))"
+                :key="bar.record.id"
+                class="entry"
+                :style="{ '--booking-hue': bar.style['--booking-hue'] }"
+                @click="edit(bar.record)"
+              >
+                <b>{{ rangeLabel(bar.record) }}</b
+                ><span>{{ shortLabel(bar.record, lane.key) }}</span>
+              </button>
             </div>
             <div
               class="track"
@@ -188,7 +181,7 @@
                 blocked: lane.instrument && !lane.instrument.enabled,
                 readOnly: !lane.instrument || !writeAllowed
               }"
-              :style="{ height: Math.max(1, lane.lineCount) * (days === 1 ? 72 : 36) + 'px' }"
+              :style="{ minHeight: Math.max(1, lane.lineCount) * 72 + 'px' }"
               @pointerdown="beginSelection($event, lane.instrument)"
               @pointermove="moveSelection"
               @pointerup="finishSelection"
@@ -234,7 +227,7 @@
                   }"
                   :style="{
                     ...bar.style,
-                    top: (days === 1 ? bar.line * 72 + 10 : bar.line * 36 + 5) + 'px'
+                    top: bar.line * 72 + 10 + 'px'
                   }"
                   @pointerdown.stop="beginSelection($event, lane.instrument, bar.record)"
                   @click.stop="openBar($event, bar.record)"
@@ -266,20 +259,16 @@
                 </button></el-tooltip
               ></div
             >
-            <div v-if="days !== 1 && lane.rows.length" class="rowSummary">
-              <button
-                v-for="bar in lane.rows"
-                :key="bar.record.id"
-                :class="{ muted: !matches(bar.record) }"
-                @click="edit(bar.record)"
-                :style="{ '--booking-hue': bar.style['--booking-hue'] }"
-                >{{ pretty(bar.record.starts_at) }} · {{ shortLabel(bar.record, lane.key) }}</button
-              >
-            </div>
           </div> </div
         ><el-empty
           v-if="!lanes.length && !loading"
-          :description="!instruments.length ? '请先在仪器管理中新增仪器' : '当前范围没有匹配记录'"
+          :description="
+            !instruments.length
+              ? '请先在仪器管理中新增仪器'
+              : hasBookingFilter
+                ? '该日期没有符合筛选条件的预约'
+                : '当前范围没有匹配记录'
+          "
         />
       </div>
     </template>
@@ -742,20 +731,6 @@ const currentView = computed(
   () => scheduleViews.find((view) => view.key === dimension.value) || scheduleViews[0]
 )
 const weekday = (date: dayjs.Dayjs) => '日一二三四五六'[date.day()]
-const periodName = computed(() => (days.value === 1 ? '一天' : days.value === 7 ? '一周' : '一月'))
-const periodTitle = computed(() => {
-  const start = from.value
-  const last = to.value.subtract(1, 'day')
-  if (days.value === 1) return start.format('YYYY年M月D日') + ' 周' + weekday(start)
-  if (days.value === 30) return start.format('YYYY年M月')
-  const endFormat =
-    last.year() !== start.year()
-      ? 'YYYY年M月D日'
-      : last.month() !== start.month()
-        ? 'M月D日'
-        : 'D日'
-  return start.format('YYYY年M月D日') + ' – ' + last.format(endFormat)
-})
 const tab = ref('all')
 const loading = ref(false)
 const saving = ref(false)
@@ -824,6 +799,12 @@ const visibleBookings = computed(() =>
 
 const matches = (row: Booking) => {
   const keyword = projectFilter.value.trim().toLowerCase()
+  if (
+    selectedProject.value &&
+    selectedProject.value.baseId === projectFilter.value &&
+    row.item_id !== selectedProject.value.id
+  )
+    return false
   return (
     (!keyword ||
       [row.project_no, row.clinical_number].some((value) =>
@@ -832,6 +813,11 @@ const matches = (row: Booking) => {
     (!operatorFilter.value || names(row).includes(operatorFilter.value))
   )
 }
+const showAllEquipment = ref(false)
+watch([projectFilter, operatorFilter], () => {
+  showAllEquipment.value = false
+})
+const hasBookingFilter = computed(() => Boolean(projectFilter.value.trim() || operatorFilter.value))
 const listed = computed(() =>
   visibleBookings.value
     .filter(matches)
@@ -871,20 +857,20 @@ const personOverlap = computed(() =>
 )
 const hours = computed(() => to.value.diff(from.value, 'hour'))
 const ticks = computed(() =>
-  Array.from({ length: days.value === 1 ? 24 : hours.value / 24 }, (_, i) => {
-    const date = from.value.add(i, days.value === 1 ? 'hour' : 'day')
-    return {
-      date,
-      text:
-        days.value === 1
-          ? date.format('HH:mm')
-          : date.format('MM/DD') + ' 周' + '日一二三四五六'[date.day()],
-      weekend: days.value !== 1 && [0, 6].includes(date.day()),
-      today: date.isSame(now.value, days.value === 1 ? 'hour' : 'day')
-    }
+  Array.from({ length: 24 }, (_, i) => {
+    const date = from.value.add(i, 'hour')
+    return { date, text: date.format('HH:mm'), today: date.isSame(now.value, 'hour') }
   })
 )
-
+function rangeLabel(row: Booking) {
+  const start = dayjs(row.starts_at)
+  const end = dayjs(effectiveEnd(row))
+  return (
+    (start.isBefore(from.value) ? '前日续' : start.format('HH:mm')) +
+    ' – ' +
+    (end.isAfter(to.value) ? '跨日' : end.isSame(to.value) ? '24:00' : end.format('HH:mm'))
+  )
+}
 function shortLabel(row: Booking, key: string) {
   const project =
     row.project_no ||
@@ -908,7 +894,7 @@ const lanes = computed(() => {
       result.set('selectedOperator', {
         key: 'selectedOperator',
         label: users.value.find((u) => u.id === id)?.nickname || String(id),
-        records: bookings.value.filter(
+        records: visibleBookings.value.filter(
           (b) =>
             b.starts_at &&
             !b.cancelled &&
@@ -927,6 +913,7 @@ const lanes = computed(() => {
   }
   for (const b of active.value) {
     if (b.purpose === 'maintenance' && dimension.value !== 'instrument') continue
+    if (dimension.value !== 'instrument' && !matches(b)) continue
     if (dimension.value === 'instrument' && !result.has(String(b.instrument_id))) continue
     const groups =
       dimension.value === 'instrument'
@@ -942,7 +929,16 @@ const lanes = computed(() => {
       result.get(key)!.records.push(b)
     }
   }
-  const groups = [...result.values()]
+  const groups = [...result.values()].filter((lane) => {
+    if (!hasBookingFilter.value || (showAllEquipment.value && !!lane.instrument)) return true
+    if (
+      dimension.value === 'operator' &&
+      operatorFilter.value &&
+      lane.key !== String(operatorFilter.value)
+    )
+      return false
+    return lane.records.some(matches)
+  })
 
   return groups.map((lane) => {
     const lineEnds: number[] = []
@@ -1158,7 +1154,7 @@ const zoom = ref(1)
 function zoomBy(factor: number) {
   const el = calendar.value
   if (!el) return
-  const center = (el.clientWidth - 196) / 2
+  const center = (el.clientWidth - 248) / 2
   const fraction = (el.scrollLeft + center) / (2 * center * zoom.value)
   zoom.value = Math.min(4, Math.max(1, zoom.value * factor))
   nextTick(() => {
@@ -1171,11 +1167,6 @@ function pastDate(date: Date) {
 function invalidEndDate(date: Date) {
   const earliest = inProgress.value ? original.value?.ends_at : form.value.startsAt
   return pastDate(date) || Boolean(earliest && dayjs(date).isBefore(earliest, 'day'))
-}
-async function goToday() {
-  now.value = dayjs()
-  selection.value = undefined
-  await jump(now.value, props.mode === 'schedule')
 }
 async function changeRange() {
   zoom.value = 1
@@ -1201,10 +1192,10 @@ function focusTime(time = dayjs(), instrumentId?: number) {
           ? 8
           : 0
         : time.diff(from.value, 'hour', true)
-    const width = el.querySelector<HTMLElement>('.axis')?.clientWidth || el.clientWidth - 196
+    const width = el.querySelector<HTMLElement>('.axis')?.clientWidth || el.clientWidth - 248
     el.scrollLeft = Math.max(
       0,
-      (offset / hours.value) * width - Math.max(0, (el.clientWidth - 196) / 3)
+      (offset / hours.value) * width - Math.max(0, (el.clientWidth - 248) / 3)
     )
     if (instrumentId)
       el.querySelector('[data-instrument="' + instrumentId + '"]')?.scrollIntoView({
@@ -1212,24 +1203,6 @@ function focusTime(time = dayjs(), instrumentId?: number) {
         inline: 'nearest'
       })
   })
-}
-async function jump(date: dayjs.Dayjs, detail = false) {
-  if (detail) {
-    days.value = 1
-    zoom.value = 1
-  }
-  const selected = props.mode === 'schedule' && date.isBefore(now.value, 'day') ? now.value : date
-  day.value = selected.format('YYYY-MM-DD')
-  focusTime()
-  await load()
-  focusTime()
-}
-function navigate(direction: number) {
-  void jump(
-    days.value === 30
-      ? from.value.add(direction, 'month')
-      : from.value.add(days.value * direction, 'day')
-  )
 }
 function selectInstrument(id: number) {
   form.value.category = instruments.value.find((i) => i.id === id)?.category
@@ -1372,7 +1345,7 @@ function moveSelection(event: PointerEvent) {
   if (viewport) {
     const bounds = viewport.getBoundingClientRect()
     if (event.clientX > bounds.right - 35) viewport.scrollLeft += 12
-    if (event.clientX < bounds.left + 214) viewport.scrollLeft -= 12
+    if (event.clientX < bounds.left + 260) viewport.scrollLeft -= 12
   }
   const rawPoint = snapped(event, v.edge === 'end' || v.edge === 'start')
   const earliest = dayjs().add(1, 'minute').startOf('minute')
@@ -1407,7 +1380,7 @@ function finishSelection(event: PointerEvent) {
     ignoreClick = false
   }, 0)
   if (!v.instrument.enabled) return message.warning('仪器已停用')
-  if (!v.moved && days.value !== 1) return void jump(v.start, true)
+
   if (!v.moved) {
     if (v.start.isBefore(dayjs().startOf('minute')) && v.start.add(15, 'minute').isAfter(dayjs()))
       v.start = dayjs().add(1, 'minute').startOf('minute')
@@ -1449,6 +1422,15 @@ async function save() {
     day.value = dayjs(data.startsAt).format('YYYY-MM-DD')
 
     if (!filteredInstruments.value.some((i) => i.id === data.instrumentId)) resetFilters()
+    if (operatorFilter.value && !data.operatorIds.includes(operatorFilter.value))
+      operatorFilter.value = undefined
+    if (
+      projectFilter.value &&
+      (!selectedProject.value || selectedProject.value.id !== data.itemId)
+    ) {
+      projectFilter.value = ''
+      selectedProject.value = undefined
+    }
     if (
       tab.value === 'mine' &&
       original.value &&
@@ -1554,7 +1536,7 @@ onUnmounted(() => {
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
 }
 
 .dateNav,
@@ -1612,10 +1594,11 @@ onUnmounted(() => {
 }
 .grid {
   min-width: 0;
+  --header-height: 40px;
 }
 .lane {
   display: grid;
-  grid-template-columns: 196px minmax(0, 1fr);
+  grid-template-columns: 248px minmax(0, 1fr);
   border-bottom: 1px solid var(--el-border-color-light);
 }
 .lane-title {
@@ -1760,7 +1743,7 @@ onUnmounted(() => {
   color: #475569;
 }
 .muted {
-  opacity: 0.35;
+  opacity: 0.6;
 }
 .grip {
   position: absolute;
@@ -1802,7 +1785,7 @@ onUnmounted(() => {
   color: white;
 }
 .previous {
-  margin-bottom: 16px;
+  margin-bottom: 12px;
 }
 
 .slot:hover .grip:after {
@@ -1821,13 +1804,6 @@ onUnmounted(() => {
   cursor: default;
 }
 
-.rowSummary button {
-  font: inherit;
-  border: none;
-  cursor: pointer;
-  text-align: left;
-}
-
 .personLane.pinned {
   position: sticky;
   top: var(--header-height);
@@ -1841,34 +1817,10 @@ onUnmounted(() => {
 .head {
   height: var(--header-height);
 }
-.rowSummary {
-  grid-column: 2;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 0 6px 6px;
-}
-.rowSummary button {
-  border-radius: 4px;
-  padding: 3px 6px;
-  font-size: 12px;
-  background: hsl(var(--booking-hue) 65% 94%);
-  color: hsl(var(--booking-hue) 64% 25%);
-}
-.rowSummary button:hover {
-  outline: 1px solid currentColor;
-}
 .highlighted .lane-title {
   box-shadow: inset 3px 0 var(--el-color-primary);
   color: var(--el-color-primary);
   background: var(--el-color-primary-light-9);
-}
-.overview .slot,
-.overview .preview {
-  height: 26px;
-}
-.overview .slot small {
-  display: none;
 }
 .slot {
   container-type: inline-size;
@@ -1878,5 +1830,48 @@ onUnmounted(() => {
   .slot small {
     visibility: hidden;
   }
+}
+.entry {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  width: 100%;
+  border: 0;
+  border-left: 3px solid hsl(var(--booking-hue) 58% 45%);
+  padding: 5px 6px;
+  margin-top: 6px;
+  background: hsl(var(--booking-hue) 60% 95%);
+  color: #243346;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+  border-radius: 3px;
+}
+.entry b {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.entry span {
+  overflow-wrap: anywhere;
+}
+.entry:hover {
+  outline: 1px solid currentColor;
+}
+.dateNav strong {
+  font-size: 15px;
+}
+.calendar {
+  min-height: 0;
+}
+.lane-title {
+  font-size: 14px;
+}
+.axis.hourly button:disabled {
+  color: var(--el-text-color-primary);
+  opacity: 1;
+}
+.axis.hourly button.today {
+  color: var(--el-color-primary);
 }
 </style>
