@@ -600,64 +600,111 @@
     </template>
     <el-drawer
       v-model="bookingOpen"
-      :title="original ? bookingLabel(original) + ' · ' + status(original) : '新建预约'"
-      size="min(560px, 96vw)"
+      size="min(630px, 98vw)"
+      class="bookingDrawer"
       :close-on-click-modal="false"
+      :close-on-press-escape="!saving"
+      :show-close="!saving"
       destroy-on-close
     >
-      <div v-if="original" class="previous"
-        >原预约 · {{ pretty(original.starts_at) }} — {{ pretty(original.ends_at) }}
-        <span v-if="original.released_at">已于 {{ pretty(original.released_at) }} 释放</span></div
+      <template #header>
+        <div class="bookingTitle"
+          ><strong>{{ original ? (readOnly ? '预约详情' : '调整预约') : '新建预约' }}</strong>
+          <el-tag v-if="original" size="small" effect="plain">{{ status(original) }}</el-tag>
+        </div>
+      </template>
+      <el-form
+        class="bookingForm"
+        :model="form"
+        label-position="top"
+        :disabled="readOnly || saving"
+        @submit.prevent
       >
-      <el-form :model="form" label-width="126px" :disabled="!!original && !canEdit(original)">
-        <el-form-item label="仪器" required>
-          <el-select
-            v-model="form.instrumentId"
-            placeholder="输入仪器编号或名称"
-            @change="selectInstrument"
-            :disabled="inProgress"
-            filterable
-            ><el-option
-              v-for="item in instruments"
-              :key="item.id"
-              :label="item.code + ' · ' + item.name"
-              :value="item.id"
-              :disabled="!item.enabled"
-          /></el-select>
-        </el-form-item>
-        <el-form-item label="开始时间" required
-          ><el-date-picker
-            v-model="form.startsAt"
-            :disabled-date="pastDate"
-            :disabled="inProgress"
-            @change="shiftEnd"
-            type="datetime"
-            format="YYYY-MM-DD HH:mm"
-            value-format="YYYY-MM-DDTHH:mm:00"
-        /></el-form-item>
-        <el-form-item label="结束时间" required
-          ><el-date-picker
-            v-model="form.endsAt"
-            :disabled-date="invalidEndDate"
-            type="datetime"
-            format="YYYY-MM-DD HH:mm"
-            value-format="YYYY-MM-DDTHH:mm:00"
-        /></el-form-item>
-
-        <el-form-item label="预约时长"
-          ><span>{{ durationText }}</span>
+        <div v-if="original" class="originalTime">
+          {{ bookingLabel(original) }}　{{ pretty(original.starts_at) }} —
+          {{ pretty(original.ends_at) }}
+          <span v-if="original.released_at"> · {{ pretty(original.released_at) }} 已释放</span>
+        </div>
+        <div class="formPair resourcePair">
+          <el-form-item label="仪器" required>
+            <el-select
+              v-model="form.instrumentId"
+              placeholder="输入仪器编号或名称"
+              @change="selectInstrument"
+              :disabled="inProgress"
+              filterable
+              ><el-option
+                v-for="item in instruments"
+                :key="item.id"
+                :label="item.code + ' · ' + item.name"
+                :value="item.id"
+                :disabled="!item.enabled"
+            /></el-select>
+          </el-form-item>
+          <el-form-item label="用途" required>
+            <el-select v-model="form.purpose" @change="changePurpose"
+              ><el-option v-for="option in purposes" :key="option.value" v-bind="option"
+            /></el-select>
+          </el-form-item>
+        </div>
+        <div class="formPair">
+          <el-form-item label="开始时间" required>
+            <el-date-picker
+              :model-value="form.startsAt"
+              style="width: 100%"
+              @update:model-value="moveStart"
+              :disabled-date="pastDate"
+              :disabled="inProgress"
+              :clearable="false"
+              type="datetime"
+              format="YYYY-MM-DD HH:mm"
+              value-format="YYYY-MM-DDTHH:mm:00"
+            />
+          </el-form-item>
+          <el-form-item label="结束时间" required>
+            <el-date-picker
+              v-model="form.endsAt"
+              style="width: 100%"
+              :disabled-date="invalidEndDate"
+              :clearable="false"
+              type="datetime"
+              format="YYYY-MM-DD HH:mm"
+              value-format="YYYY-MM-DDTHH:mm:00"
+            />
+          </el-form-item>
+        </div>
+        <div class="durationLine">
+          <div v-if="!readOnly" class="quickTimes">
+            <el-button
+              v-for="n in [30, 60, 120, 240]"
+              :key="n"
+              size="small"
+              :type="duration === n ? 'primary' : 'default'"
+              :disabled="inProgress && n < dayjs(original?.ends_at).diff(form.startsAt, 'minute')"
+              @click="setDuration(n)"
+              >{{ n === 30 ? '30 分钟' : n / 60 + ' 小时' }}</el-button
+            >
+          </div>
+          <span
+            >{{ crossDay ? '跨天 · ' : '' }}共 <b>{{ durationText }}</b></span
+          >
+        </div>
+        <div v-if="conflict" role="alert" class="notice danger">
+          <span>{{ conflict }}</span>
           <el-button
-            v-for="n in [30, 60, 120, 240]"
-            :key="n"
-            text
+            v-if="blockingRecord && !inProgress && duration > 0"
+            link
             type="primary"
-            @click="setDuration(n)"
-            >{{ n < 60 ? '30分钟' : n / 60 + '小时' }}</el-button
-          ></el-form-item
-        >
-        <el-alert v-if="conflict" :title="conflict" type="error" :closable="false" />
+            @click="moveStart(afterBooking(blockingRecord))"
+            >改为 {{ pretty(afterBooking(blockingRecord)) }} 开始</el-button
+          >
+        </div>
+        <div v-else-if="!readOnly && instrumentAgenda.length" class="agenda">
+          <span>{{ dayjs(form.startsAt).format('M月D日') }} 已占用</span>
+          <span v-for="row in instrumentAgenda" :key="row.id">{{ agendaTime(row) }}</span>
+        </div>
         <el-form-item label="实验员" required>
-          <el-select v-model="form.operatorIds" multiple filterable
+          <el-select v-model="form.operatorIds" multiple filterable placeholder="选择实验员，可多选"
             ><el-option
               v-for="user in users"
               :key="user.id"
@@ -665,81 +712,95 @@
               :value="user.id"
           /></el-select>
         </el-form-item>
-        <el-alert
-          v-if="personOverlap"
-          type="warning"
-          :closable="false"
-          title="所选实验员在同一时间还有其他预约。请核对能否同时安排。"
-        />
 
-        <el-form-item label="用途" required>
-          <el-select v-model="form.purpose"
-            ><el-option v-for="option in purposes" :key="option.value" v-bind="option"
-          /></el-select>
-        </el-form-item>
-        <el-form-item label="项目号" :required="form.purpose === 'project'">
-          <el-select
-            v-model="form.itemId"
-            placeholder="搜索项目号，自动带出方案"
-            @focus="searchItems()"
-            remote
-            filterable
-            clearable
-            :remote-method="searchItems"
-            @change="changeItem"
-          >
-            <el-option v-for="item in items" :key="item.id" :label="item.baseId" :value="item.id" />
-          </el-select>
-        </el-form-item>
+        <div v-if="!readOnly && !conflict && personOverlap" class="notice warning">
+          实验员另有预约 · {{ bookingLabel(personOverlap) }}（{{
+            agendaTime(personOverlap)
+          }}），可继续提交
+        </div>
+        <div v-if="form.purpose === 'project' || form.itemId || form.clinicalId" class="formPair">
+          <el-form-item label="项目号" :required="form.purpose === 'project'">
+            <el-select
+              v-model="form.itemId"
+              placeholder="输入项目号搜索"
+              @focus="searchItems()"
+              remote
+              filterable
+              clearable
+              :remote-method="searchItems"
+              @change="changeItem"
+            >
+              <el-option
+                v-for="item in items"
+                :key="item.id"
+                :label="item.baseId"
+                :value="item.id"
+              />
+            </el-select>
+          </el-form-item>
 
-        <el-form-item label="临床方案编号">
-          <el-select
-            v-model="form.clinicalId"
-            placeholder="输入编号或名称搜索，可留空"
-            @focus="searchClinical()"
-            remote
-            filterable
-            clearable
-            :remote-method="searchClinical"
-            @change="changeClinical"
-          >
-            <el-option
-              v-for="item in clinicals"
-              :key="item.id"
-              :label="[item.number, item.name].filter(Boolean).join(' · ')"
-              :value="item.id"
-            />
-          </el-select>
-        </el-form-item>
-
+          <el-form-item label="临床方案编号">
+            <el-select
+              v-model="form.clinicalId"
+              placeholder="可按方案编号或名称反查项目"
+              @focus="searchClinical()"
+              remote
+              filterable
+              clearable
+              :remote-method="searchClinical"
+              @change="changeClinical"
+            >
+              <el-option
+                v-for="item in clinicals"
+                :key="item.id"
+                :label="[item.number, item.name].filter(Boolean).join(' · ')"
+                :value="item.id"
+              />
+            </el-select>
+          </el-form-item>
+        </div>
         <el-form-item label="备注"
-          ><el-input v-model="form.notes" type="textarea" maxlength="500"
+          ><el-input
+            v-model="form.notes"
+            type="textarea"
+            :rows="2"
+            placeholder="选填，可记录清场、交接等安排"
+            maxlength="500"
+            show-word-limit
         /></el-form-item>
       </el-form>
       <template #footer>
-        <template v-if="!original || canEdit(original)">
+        <div class="bookingActions">
           <el-button
-            v-if="original && status(original) === '时段内'"
-            v-hasPermi="['reagent:instrument-booking:write']"
-            :loading="saving"
+            v-if="original && !readOnly && inProgress"
+            type="warning"
+            plain
+            :disabled="saving"
             @click="change('release')"
             >提前结束并释放</el-button
           >
           <el-button
-            v-if="original && ['已预约'].includes(status(original))"
-            v-hasPermi="['reagent:instrument-booking:write']"
-            :loading="saving"
+            v-if="original && !readOnly && !inProgress"
+            type="danger"
+            link
+            :disabled="saving"
             @click="change('cancel')"
             >取消预约</el-button
           >
+          <span class="actionSpacer"></span>
+          <el-button :disabled="saving" @click="bookingOpen = false">{{
+            readOnly ? '关闭' : '返回'
+          }}</el-button>
           <el-button
+            v-if="!readOnly"
             v-hasPermi="['reagent:instrument-booking:write']"
             type="primary"
             :loading="saving"
+            :disabled="!!conflict"
             @click="save"
-            >保存</el-button
+            >{{ original ? '保存调整' : '确认预约' }}</el-button
           >
-        </template>
+        </div>
       </template>
     </el-drawer>
 
@@ -1073,19 +1134,92 @@ const active = computed(() =>
     (b) => b.starts_at && dayjs(effectiveEnd(b)).isAfter(from.value) && !b.cancelled
   )
 )
-const personOverlap = computed(() =>
-  Boolean(
-    form.value.startsAt &&
-    form.value.endsAt &&
-    bookings.value.some(
+const readOnly = computed(() => !!original.value && !canEdit(original.value))
+const crossDay = computed(
+  () =>
+    !!form.value.startsAt &&
+    !!form.value.endsAt &&
+    !dayjs(form.value.startsAt).isSame(form.value.endsAt, 'day')
+)
+const extraBookings = ref<Booking[]>([])
+const drawerRecords = computed(() =>
+  [...bookings.value, ...extraBookings.value].filter((b) => !b.cancelled && b.id !== form.value.id)
+)
+const instrumentAgenda = computed(() => {
+  const start = dayjs(form.value.startsAt).startOf('day')
+  return drawerRecords.value
+    .filter(
       (b) =>
-        !b.cancelled &&
-        b.id !== form.value.id &&
-        names(b).some((id) => form.value.operatorIds.includes(id)) &&
-        dayjs(b.starts_at).isBefore(form.value.endsAt) &&
-        dayjs(effectiveEnd(b)).isAfter(form.value.startsAt)
+        b.instrument_id === form.value.instrumentId &&
+        dayjs(b.starts_at).isBefore(start.add(1, 'day')) &&
+        dayjs(effectiveEnd(b)).isAfter(start)
     )
+    .sort((a, b) => dayjs(a.starts_at).diff(b.starts_at))
+})
+function agendaTime(row: Booking) {
+  const format = (value?: string) =>
+    dayjs(value).format(dayjs(value).isSame(form.value.startsAt, 'day') ? 'HH:mm' : 'MM-DD HH:mm')
+  return format(row.starts_at) + '–' + format(effectiveEnd(row))
+}
+function overlapsForm(b: Booking) {
+  return (
+    !!form.value.startsAt &&
+    !!form.value.endsAt &&
+    dayjs(b.starts_at).isBefore(form.value.endsAt) &&
+    dayjs(effectiveEnd(b)).isAfter(form.value.startsAt)
   )
+}
+const personOverlap = computed(() =>
+  drawerRecords.value.find(
+    (b) =>
+      b.instrument_id !== form.value.instrumentId &&
+      overlapsForm(b) &&
+      names(b).some((id) => form.value.operatorIds.includes(id))
+  )
+)
+const blockingRecord = computed(() =>
+  drawerRecords.value.find((b) => b.instrument_id === form.value.instrumentId && overlapsForm(b))
+)
+function afterBooking(row: Booking) {
+  return timestamp(dayjs(Math.ceil(dayjs(effectiveEnd(row)).valueOf() / 60000) * 60000))
+}
+function defaultTimes(date: dayjs.Dayjs, id?: number) {
+  const minute = 15 * 60000
+  let start = date.startOf('day').hour(9)
+  if (start.isBefore(dayjs())) start = dayjs(Math.ceil((Date.now() + 1000) / minute) * minute)
+  const occupied = bookings.value
+    .filter((b) => id && b.instrument_id === id && !b.cancelled)
+    .sort((a, b) => dayjs(a.starts_at).diff(b.starts_at))
+  for (const b of occupied) {
+    if (!start.add(1, 'hour').isAfter(b.starts_at)) break
+    if (start.isBefore(effectiveEnd(b))) start = dayjs(afterBooking(b))
+  }
+  return { startsAt: timestamp(start), endsAt: timestamp(start.add(1, 'hour')) }
+}
+let drawerQuery = 0
+watch(
+  () => [bookingOpen.value, form.value.startsAt, form.value.endsAt],
+  async () => {
+    const query = ++drawerQuery
+    extraBookings.value = []
+    if (!bookingOpen.value || !form.value.startsAt || !form.value.endsAt) return
+    const start = dayjs(form.value.startsAt).startOf('day')
+    const end = dayjs(form.value.endsAt).startOf('day').add(1, 'day')
+    if (
+      !end.isAfter(start) ||
+      end.diff(start, 'day') > 93 ||
+      (!start.isBefore(from.value) && !end.isAfter(to.value))
+    )
+      return
+    const records = await request.get<Booking[]>({
+      url: api + '/schedule',
+      params: { from: timestamp(start), to: timestamp(end) }
+    })
+    if (query === drawerQuery)
+      extraBookings.value = records.filter(
+        (row) => !bookings.value.some((existing) => existing.id === row.id)
+      )
+  }
 )
 const hours = computed(() => to.value.diff(from.value, 'hour'))
 const ticks = computed(() =>
@@ -1206,13 +1340,10 @@ const lanes = computed(() => {
 function newOnDay(instrument: Instrument | undefined, date: dayjs.Dayjs) {
   if (!instrument?.enabled || !writeAllowed || loading.value) return
   edit()
-  const proposed = date.hour(9)
-  const start = proposed.isBefore(dayjs()) ? dayjs().add(1, 'minute').startOf('minute') : proposed
   Object.assign(form.value, {
     instrumentId: instrument.id,
     category: instrument.category,
-    startsAt: timestamp(start),
-    endsAt: timestamp(start.add(1, 'hour'))
+    ...defaultTimes(date, instrument.id)
   })
 }
 const dateBlocks = computed(() => {
@@ -1413,6 +1544,7 @@ function createCross(row: AxisMember, col: AxisMember) {
   if (instrument) {
     form.value.instrumentId = instrument.id
     selectInstrument(instrument.id)
+    Object.assign(form.value, defaultTimes(from.value, instrument.id))
   }
   if (operator) form.value.operatorIds = [operator]
   if (project) {
@@ -1486,16 +1618,41 @@ let itemQuery = 0
 async function searchClinical(keyword = '') {
   const seq = ++clinicalQuery
   const options = await getClinicalOptions(keyword)
-  if (seq === clinicalQuery) clinicals.value = options
+  if (seq === clinicalQuery) {
+    const selected = clinicals.value.find((item) => item.id === form.value.clinicalId)
+    clinicals.value =
+      selected && !options.some((item) => item.id === selected.id)
+        ? [selected, ...options]
+        : options
+  }
 }
 async function searchItems(keyword = '') {
   const seq = ++itemQuery
-  const options = await getItemOptions({ keyword, clinicalId: form.value.clinicalId })
-  if (seq === itemQuery) items.value = options
+  const options = await getItemOptions({
+    keyword,
+    clinicalId: form.value.itemId ? undefined : form.value.clinicalId
+  })
+  if (seq === itemQuery) {
+    const selected = items.value.find((item) => item.id === form.value.itemId)
+    items.value =
+      selected && !options.some((item) => item.id === selected.id)
+        ? [selected, ...options]
+        : options
+  }
 }
 async function changeClinical() {
   form.value.itemId = undefined
+  items.value = []
   await searchItems()
+}
+function changePurpose(value: string) {
+  if (value === 'project') return
+  itemQuery++
+  clinicalQuery++
+  form.value.itemId = undefined
+  form.value.clinicalId = undefined
+  items.value = []
+  clinicals.value = []
 }
 function changeItem(id?: number) {
   const item = items.value.find((option) => option.id === id)
@@ -1545,11 +1702,7 @@ function edit(row?: Booking) {
     }
     const one = filteredInstruments.value.filter((i) => i.enabled)
     if (one.length === 1) form.value.instrumentId = one[0].id
-    const start = from.value.isAfter(dayjs())
-      ? from.value.hour(9)
-      : dayjs().add(1, 'minute').startOf('minute')
-    form.value.startsAt = timestamp(start)
-    form.value.endsAt = timestamp(start.add(1, 'hour'))
+    Object.assign(form.value, defaultTimes(from.value, form.value.instrumentId))
   }
   bookingOpen.value = true
 }
@@ -1693,17 +1846,19 @@ function setDuration(n: number) {
   if (form.value.startsAt)
     form.value.endsAt = timestamp(dayjs(form.value.startsAt).add(n, 'minute'))
 }
-function shiftEnd() {
-  if (form.value.startsAt && (!form.value.endsAt || duration.value <= 0)) setDuration(60)
+function moveStart(value: string) {
+  if (!value) return
+  const length = duration.value > 0 ? duration.value : 60
+  form.value.startsAt = value
+  setDuration(length)
 }
-
 function problem(id: number | undefined, start: dayjs.Dayjs, end: dayjs.Dayjs, except?: Booking) {
   if (!end.isAfter(start)) return '结束时间须晚于开始时间'
   if (start.isBefore(dayjs().startOf('minute')) && !start.isSame(except?.starts_at))
     return '开始时间已过'
   if (except && status(except) === '时段内' && end.isBefore(except.ends_at))
     return '提前完成请使用提前释放'
-  const hit = bookings.value.find(
+  const hit = (bookingOpen.value ? drawerRecords.value : bookings.value).find(
     (b) =>
       b.instrument_id === id &&
       !b.cancelled &&
@@ -1712,13 +1867,13 @@ function problem(id: number | undefined, start: dayjs.Dayjs, end: dayjs.Dayjs, e
       end.isAfter(b.starts_at)
   )
   return hit
-    ? '与 ' +
-        bookingLabel(hit) +
-        ' ' +
+    ? (hit.purpose === 'maintenance'
+        ? '仪器停机'
+        : '仪器已被 ' + (hit.project_no || dictLabel(purposes.value, hit.purpose)) + ' 预约') +
+        ' · ' +
         pretty(hit.starts_at) +
-        '–' +
-        pretty(effectiveEnd(hit)) +
-        ' 冲突'
+        ' – ' +
+        pretty(effectiveEnd(hit))
     : ''
 }
 const conflict = computed(() =>
@@ -2538,5 +2693,107 @@ onUnmounted(() => {
 .crossRecord:hover,
 .addCross:hover {
   background: var(--el-color-primary-light-8);
+}
+
+:global(.bookingDrawer .el-drawer__header) {
+  margin-bottom: 0;
+  padding: 18px 24px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+:global(.bookingDrawer .el-drawer__body) {
+  padding: 20px 24px;
+}
+:global(.bookingDrawer .el-drawer__footer) {
+  padding: 14px 24px;
+  border-top: 1px solid var(--el-border-color-lighter);
+}
+.bookingTitle,
+.bookingActions,
+.durationLine,
+.quickTimes,
+.notice,
+.agenda {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.bookingTitle {
+  font-size: 18px;
+  color: var(--el-text-color-primary);
+}
+.actionSpacer {
+  flex: 1;
+}
+.formPair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+.resourcePair {
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+}
+.bookingForm :deep(.el-form-item) {
+  margin-bottom: 16px;
+  min-width: 0;
+}
+.bookingForm :deep(.el-form-item__label) {
+  font-weight: 500;
+  margin-bottom: 6px;
+  color: var(--el-text-color-primary);
+}
+.bookingForm :deep(.el-date-editor.el-input) {
+  width: 100%;
+}
+.bookingForm :deep(.el-select) {
+  width: 100%;
+}
+.bookingActions .el-button + .el-button,
+.quickTimes .el-button + .el-button {
+  margin: 0;
+}
+.durationLine {
+  justify-content: space-between;
+  margin: -2px 0 16px;
+  color: var(--el-text-color-regular);
+  font-size: 13px;
+}
+.quickTimes {
+  gap: 6px;
+}
+.durationLine b {
+  color: var(--el-color-primary);
+}
+.notice,
+.agenda,
+.originalTime {
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 0 0 16px;
+  padding: 9px 12px;
+  border-radius: 6px;
+}
+.notice.danger {
+  background: var(--el-color-danger-light-9);
+  color: var(--el-color-danger-dark-2);
+}
+.notice.warning {
+  background: var(--el-color-warning-light-9);
+  color: var(--el-color-warning-dark-2);
+}
+.agenda,
+.originalTime {
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-regular);
+}
+.agenda {
+  max-height: 76px;
+  overflow: auto;
+  gap: 4px 14px;
+}
+@media (max-width: 560px) {
+  .formPair {
+    grid-template-columns: 1fr;
+  }
 }
 </style>
