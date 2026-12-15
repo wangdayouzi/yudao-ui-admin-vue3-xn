@@ -209,6 +209,7 @@
                       :key="record.id"
                       class="crossRecord"
                       :style="{ '--booking-hue': bookingHue(record) }"
+                      @contextmenu.prevent.stop="openMenu($event, record)"
                       @click="edit(record)"
                     >
                       <b>{{ matrixTime(record) }}</b>
@@ -274,6 +275,7 @@
                 }"
                 :style="{ ...entry.style, gridRow: entry.level, gridColumn: entry.column }"
                 :title="bookingLabel(entry.record)"
+                @contextmenu.prevent.stop="openMenu($event, entry.record)"
                 @click="edit(entry.record)"
               >
                 <b>{{ shortLabel(entry.record, lane.key) }}</b>
@@ -327,6 +329,7 @@
                 :key="bar.record.id"
                 class="entry"
                 :style="{ '--booking-hue': bar.style['--booking-hue'] }"
+                @contextmenu.prevent.stop="openMenu($event, bar.record)"
                 @click="edit(bar.record)"
               >
                 <b>{{ rangeLabel(bar.record) }}</b
@@ -388,6 +391,7 @@
                     top: bar.line * 72 + 10 + 'px'
                   }"
                   @pointerdown.stop="beginSelection($event, lane.instrument, bar.record)"
+                  @contextmenu.prevent.stop="openMenu($event, bar.record)"
                   @click.stop="openBar($event, bar.record)"
                 >
                   <span
@@ -460,17 +464,11 @@
         <el-table-column label="状态" width="110"
           ><template #default="{ row }">{{ status(row) }}</template></el-table-column
         >
-        <el-table-column fixed="right" label="操作" width="120"
-          ><template #default="{ row }">
-            <el-button link type="primary" @click="edit(row)">查看</el-button>
-            <el-button
-              v-if="row.purpose !== 'maintenance'"
-              v-hasPermi="['reagent:instrument-booking:write']"
-              link
-              type="primary"
-              @click="copyBooking(row)"
-              >复制</el-button
-            >
+        <el-table-column fixed="right" label="操作" width="96">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="edit(row)">{{
+              canEdit(row) ? '编辑预约' : '查看详情'
+            }}</el-button>
           </template></el-table-column
         >
       </el-table>
@@ -598,6 +596,23 @@
         >
       </el-dialog>
     </template>
+    <Teleport to="body">
+      <div
+        v-if="menu"
+        ref="menuPanel"
+        class="bookingMenu"
+        :style="{ left: menu.x + 'px', top: menu.y + 'px' }"
+        @pointerdown.stop
+        @contextmenu.prevent
+        @keydown.esc="closeMenu"
+        @focusout="leaveMenu"
+      >
+        <button @click="menuEdit">{{ canEdit(menu.row) ? '编辑预约' : '查看详情' }}</button>
+        <button v-if="canEdit(menu.row)" class="bookingAction" @click="menuChange">
+          {{ status(menu.row) === '时段内' ? '提前释放' : '取消预约' }}
+        </button>
+      </div>
+    </Teleport>
     <el-drawer
       v-model="bookingOpen"
       size="min(630px, 98vw)"
@@ -1589,6 +1604,7 @@ const statistics = computed(() =>
 const loadFailed = ref(false)
 let requestId = 0
 async function load() {
+  closeMenu()
   const id = ++requestId
   loading.value = true
   try {
@@ -1705,24 +1721,6 @@ function edit(row?: Booking) {
     Object.assign(form.value, defaultTimes(from.value, form.value.instrumentId))
   }
   bookingOpen.value = true
-}
-
-function copyBooking(row: Booking) {
-  edit(row)
-  original.value = undefined
-  const originalStart = dayjs(row.starts_at)
-  const length = dayjs(row.ends_at).diff(originalStart, 'minute')
-  const next = originalStart.add(
-    Math.max(1, dayjs().startOf('day').diff(originalStart.startOf('day'), 'day')),
-    'day'
-  )
-  const start = next.isBefore(dayjs()) ? next.add(1, 'day') : next
-  Object.assign(form.value, {
-    id: undefined,
-    version: undefined,
-    startsAt: timestamp(start),
-    endsAt: timestamp(start.add(length, 'minute'))
-  })
 }
 
 function exportBookings() {
@@ -2073,13 +2071,48 @@ async function save() {
     saving.value = false
   }
 }
-async function change(action: 'cancel' | 'release') {
+const menu = ref<{ row: Booking; x: number; y: number }>()
+const menuPanel = ref<HTMLElement>()
+function closeMenu() {
+  menu.value = undefined
+}
+function leaveMenu(event: FocusEvent) {
+  if (!menuPanel.value?.contains(event.relatedTarget as Node | null)) closeMenu()
+}
+function openMenu(event: MouseEvent, row: Booking) {
+  if (saving.value || loading.value) return
+  now.value = dayjs()
+  menu.value = {
+    row,
+    x: Math.max(4, Math.min(event.clientX, window.innerWidth - 158)),
+    y: Math.max(4, Math.min(event.clientY, window.innerHeight - 100))
+  }
+  nextTick(() => menuPanel.value?.querySelector('button')?.focus({ preventScroll: true }))
+}
+function menuEdit() {
+  const row = menu.value?.row
+  closeMenu()
+  if (row) edit(row)
+}
+async function menuChange() {
+  const row = menu.value?.row
+  closeMenu()
+  if (row && canEdit(row)) await change(status(row) === '时段内' ? 'release' : 'cancel', row)
+}
+async function change(action: 'cancel' | 'release', row = original.value) {
+  if (!row || !canEdit(row) || saving.value) return
+
   await message.confirm(
-    action === 'release' ? '确认仪器已清场，并立即释放剩余时段？' : '确认取消该预约？'
+    [
+      bookingLabel(row),
+      pretty(row.starts_at) + ' — ' + pretty(row.ends_at),
+      action === 'release' ? '确认仪器已清场，并立即释放剩余时段？' : '确认取消这条预约？'
+    ].join('　')
   )
   saving.value = true
   try {
-    await request.post({ url: api + '/booking/' + form.value.id + '/' + action })
+    await request.post({ url: api + '/booking/' + row.id + '/' + action })
+    message.success(action === 'release' ? '已释放剩余时段' : '已取消预约')
     bookingOpen.value = false
     await load()
   } finally {
@@ -2160,6 +2193,9 @@ onMounted(() => {
     observer.observe(calendar.value)
   }
   window.addEventListener('keydown', cancelSelection)
+  window.addEventListener('pointerdown', closeMenu)
+  window.addEventListener('scroll', closeMenu, true)
+  window.addEventListener('resize', closeMenu)
   clockTimer = setInterval(() => {
     now.value = dayjs()
   }, 10000)
@@ -2173,6 +2209,9 @@ onUnmounted(() => {
   observer?.disconnect()
   clearInterval(clockTimer)
   window.removeEventListener('keydown', cancelSelection)
+  window.removeEventListener('pointerdown', closeMenu)
+  window.removeEventListener('scroll', closeMenu, true)
+  window.removeEventListener('resize', closeMenu)
 })
 </script>
 
@@ -2795,5 +2834,34 @@ onUnmounted(() => {
   .formPair {
     grid-template-columns: 1fr;
   }
+}
+.bookingMenu {
+  position: fixed;
+  z-index: 4000;
+  width: 146px;
+  padding: 5px;
+  background: var(--el-bg-color-overlay);
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 7px;
+  box-shadow: var(--el-box-shadow-light);
+}
+.bookingMenu button {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  border-radius: 4px;
+  text-align: left;
+  padding: 9px 14px;
+  cursor: pointer;
+  color: var(--el-text-color-primary);
+  font-size: 14px;
+}
+.bookingMenu button:hover,
+.bookingMenu button:focus-visible {
+  background: var(--el-fill-color-light);
+}
+.bookingMenu .bookingAction {
+  color: var(--el-color-danger);
 }
 </style>
