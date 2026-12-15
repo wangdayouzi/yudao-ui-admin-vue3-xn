@@ -3,12 +3,17 @@
     <div class="toolbar">
       <div class="dateNav">
         <el-button-group
-          ><el-button @click="navigate(-1)" aria-label="上一段">‹</el-button
-          ><el-button @click="jump(dayjs())">今天</el-button
+          ><el-button
+            :disabled="mode === 'schedule' && !from.isAfter(now, 'day')"
+            @click="navigate(-1)"
+            aria-label="上一段"
+            >‹</el-button
+          ><el-button @click="goToday">今天</el-button
           ><el-button @click="navigate(1)" aria-label="下一段">›</el-button></el-button-group
         >
         <el-date-picker
           v-model="day"
+          :disabled-date="mode === 'schedule' ? pastDate : undefined"
           type="date"
           value-format="YYYY-MM-DD"
           format="YYYY年MM月DD日"
@@ -25,11 +30,14 @@
           >{{ from.format('MM/DD') }} — {{ to.subtract(1, 'day').format('MM/DD') }}</span
         >
       </div>
-      <el-radio-group v-if="mode === 'schedule'" v-model="dimension">
-        <el-radio-button value="instrument">仪器</el-radio-button>
-        <el-radio-button value="operator">人员</el-radio-button>
-        <el-radio-button value="project">项目</el-radio-button>
-      </el-radio-group>
+      <div v-if="mode === 'schedule'" class="groupSwitch"
+        ><span>每行显示</span
+        ><el-radio-group v-model="dimension" aria-label="排期每行显示">
+          <el-radio-button value="instrument">仪器</el-radio-button>
+          <el-radio-button value="operator">实验员</el-radio-button>
+          <el-radio-button value="project">项目号</el-radio-button>
+        </el-radio-group></div
+      >
       <el-button
         v-if="mode === 'instruments'"
         v-hasPermi="['reagent:instrument-booking:maintain']"
@@ -94,7 +102,9 @@
         >
         <span v-if="days === 1 && dimension === 'instrument'"
           >拖选空白时段预约，拖动已有预约可改期</span
-        ><span v-else-if="days !== 1">点击日期查看当天时段</span>
+        ><span v-else-if="dimension === 'operator'">每行一位实验员，显示负责的项目和仪器</span
+        ><span v-else-if="dimension === 'project'">每行一个项目号，显示使用的仪器和实验员</span
+        ><span v-else>点击日期查看当天时段</span>
         <el-button-group size="small"
           ><el-button :disabled="zoom === 1" aria-label="缩小时间轴" @click="zoomBy(0.5)"
             >−</el-button
@@ -128,7 +138,7 @@
                 v-for="tick in ticks"
                 :key="tick.text"
                 :class="{ today: tick.today, weekend: tick.weekend }"
-                :disabled="days === 1"
+                :disabled="days === 1 || tick.date.isBefore(now, 'day')"
                 @click="jump(tick.date, true)"
                 >{{ tick.text }}</button
               ></div
@@ -145,7 +155,10 @@
             >
             <div
               class="track"
-              :class="{ blocked: lane.instrument && !lane.instrument.enabled }"
+              :class="{
+                blocked: lane.instrument && !lane.instrument.enabled,
+                readOnly: !lane.instrument || !writeAllowed
+              }"
               :style="{ height: Math.max(1, lane.lineCount) * 56 + 'px' }"
               @pointerdown="beginSelection($event, lane.instrument)"
               @pointermove="moveSelection"
@@ -153,6 +166,12 @@
               @pointercancel="selection = undefined"
               :data-instrument="lane.instrument?.id"
             >
+              <div
+                v-if="currentPercent > 0"
+                class="elapsed"
+                :style="{ width: Math.min(currentPercent, 100) + '%' }"
+                @pointerdown.stop
+              ></div>
               <div
                 v-if="currentPercent >= 0 && currentPercent < 100"
                 class="now"
@@ -403,6 +422,7 @@
         <el-form-item label="开始时间" required
           ><el-date-picker
             v-model="form.startsAt"
+            :disabled-date="pastDate"
             :disabled="inProgress"
             @change="shiftEnd"
             type="datetime"
@@ -412,6 +432,7 @@
         <el-form-item label="结束时间" required
           ><el-date-picker
             v-model="form.endsAt"
+            :disabled-date="invalidEndDate"
             type="datetime"
             format="YYYY-MM-DD HH:mm"
             value-format="YYYY-MM-DDTHH:mm:00"
@@ -1101,6 +1122,18 @@ function zoomBy(factor: number) {
     el.scrollLeft = fraction * gridWidth.value - center
   })
 }
+function pastDate(date: Date) {
+  return dayjs(date).isBefore(now.value, 'day')
+}
+function invalidEndDate(date: Date) {
+  const earliest = inProgress.value ? original.value?.ends_at : form.value.startsAt
+  return pastDate(date) || Boolean(earliest && dayjs(date).isBefore(earliest, 'day'))
+}
+async function goToday() {
+  now.value = dayjs()
+  selection.value = undefined
+  await jump(now.value, props.mode === 'schedule')
+}
 async function changeRange() {
   zoom.value = 1
   await load()
@@ -1124,7 +1157,11 @@ function focusTime(time = dayjs(), instrumentId?: number) {
           ? 8
           : 0
         : time.diff(from.value, 'hour', true)
-    el.scrollLeft = Math.max(0, (offset / hours.value) * gridWidth.value - 140)
+    const width = el.querySelector<HTMLElement>('.axis')?.clientWidth || gridWidth.value
+    el.scrollLeft = Math.max(
+      0,
+      (offset / hours.value) * width - Math.max(0, (el.clientWidth - 196) / 3)
+    )
     if (instrumentId)
       el.querySelector('[data-instrument="' + instrumentId + '"]')?.scrollIntoView({
         block: 'nearest',
@@ -1137,7 +1174,9 @@ async function jump(date: dayjs.Dayjs, detail = false) {
     days.value = 1
     zoom.value = 1
   }
-  day.value = date.format('YYYY-MM-DD')
+  const selected = props.mode === 'schedule' && date.isBefore(now.value, 'day') ? now.value : date
+  day.value = selected.format('YYYY-MM-DD')
+  focusTime()
   await load()
   focusTime()
 }
@@ -1265,7 +1304,11 @@ function beginSelection(event: PointerEvent, instrument?: Instrument, row?: Book
   if (row && (!canEdit(row) || (status(row) === '时段内' && edge !== 'end'))) return
   const target = event.currentTarget as HTMLElement
   target.setPointerCapture(event.pointerId)
-  const anchor = snapped(event)
+  const raw = snapped(event)
+  const anchor =
+    !row && raw.isBefore(dayjs().startOf('minute'))
+      ? dayjs().add(1, 'minute').startOf('minute')
+      : raw
   selection.value = {
     instrument,
     row,
@@ -1293,7 +1336,9 @@ function moveSelection(event: PointerEvent) {
     if (event.clientX > bounds.right - 35) viewport.scrollLeft += 12
     if (event.clientX < bounds.left + 214) viewport.scrollLeft -= 12
   }
-  const point = snapped(event, v.edge === 'end' || v.edge === 'start')
+  const rawPoint = snapped(event, v.edge === 'end' || v.edge === 'start')
+  const earliest = dayjs().add(1, 'minute').startOf('minute')
+  const point = rawPoint.isBefore(earliest) && v.edge !== 'end' ? earliest : rawPoint
   if (v.edge === 'new') {
     v.start = point.isBefore(v.anchor) ? point : v.anchor
     v.end = point.isAfter(v.anchor) ? point : v.anchor.add(15, 'minute')
@@ -1306,8 +1351,9 @@ function moveSelection(event: PointerEvent) {
     const dest = instruments.value.find((i) => i.id === Number(id))
     if (dest) v.instrument = dest
     const delta = point.diff(v.anchor, 'minute')
-    v.start = dayjs(v.row.starts_at).add(delta, 'minute')
-    v.end = dayjs(v.row.ends_at).add(delta, 'minute')
+    const proposed = dayjs(v.row.starts_at).add(delta, 'minute')
+    v.start = proposed.isBefore(earliest) ? earliest : proposed
+    v.end = v.start.add(dayjs(v.row.ends_at).diff(v.row.starts_at, 'minute'), 'minute')
   }
 }
 function finishSelection(event: PointerEvent) {
@@ -1584,6 +1630,25 @@ onUnmounted(() => {
   cursor: crosshair;
   background: linear-gradient(90deg, var(--el-border-color-lighter) 1px, transparent 1px);
   background-size: calc(100% / var(--columns)) 100%;
+}
+.groupSwitch {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+}
+.elapsed {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: repeating-linear-gradient(135deg, #94a3b81a 0 4px, #94a3b82b 4px 6px);
+  cursor: not-allowed;
+}
+.track.readOnly {
+  cursor: default;
+}
+.axis button:disabled:not(.today) {
+  opacity: 0.72;
 }
 .track:hover {
   background-color: var(--el-color-primary-light-9);
