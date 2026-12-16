@@ -113,6 +113,9 @@
         :selectable="(row: Application) => !row.pendingChange"
       />
       <el-table-column prop="documentNo" label="单据 ID" width="90" />
+      <el-table-column label="申请时间" min-width="165">
+        <template #default="{ row }">{{ formatDate(row.createdAt) }}</template>
+      </el-table-column>
       <el-table-column prop="basNo" label="BAS 项目号" min-width="160" />
       <el-table-column
         prop="details.studyTitle"
@@ -128,9 +131,6 @@
       <el-table-column prop="details.sponsorStudyNo" label="申办方项目号" min-width="150" />
       <el-table-column prop="details.studyDirector" label="专题负责人" min-width="120" />
       <el-table-column prop="applicantName" label="申请人" min-width="110" />
-      <el-table-column label="申请时间" min-width="165">
-        <template #default="{ row }">{{ formatDate(row.createdAt) }}</template>
-      </el-table-column>
       <el-table-column label="操作" width="310" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" @click="selected = row">查看</el-button>
@@ -270,7 +270,7 @@
     </el-table>
   </Dialog>
 
-  <Dialog v-model="inboxVisible" title="SOP 协调待办" width="min(1000px, 96vw)">
+  <Dialog v-if="canCoordinate" v-model="inboxVisible" title="SOP 协调待办" width="min(1000px, 96vw)">
     <el-table v-loading="inboxLoading" :data="inboxRows" empty-text="暂无待办">
       <el-table-column type="expand">
         <template #default="{ row }">
@@ -296,14 +296,14 @@
             <el-button
               link
               type="primary"
-              :disabled="handling || !isSopCoordinator"
+              :disabled="handlingIds.has(row.id)"
               @click="handleChange(row, 'APPROVE')"
               >同意</el-button
             >
             <el-button
               link
               type="danger"
-              :disabled="handling || !isSopCoordinator"
+              :disabled="handlingIds.has(row.id)"
               @click="handleChange(row, 'REJECT')"
               >拒绝</el-button
             >
@@ -312,7 +312,7 @@
             v-else
             link
             type="primary"
-            :disabled="handling"
+            :disabled="handlingIds.has(row.id)"
             @click="handleChange(row, 'ACK')"
             >标记已阅</el-button
           >
@@ -442,7 +442,6 @@ import download from '@/utils/download'
 import { formatDate } from '@/utils/formatTime'
 import { generateUUID } from '@/utils'
 import { checkPermi } from '@/utils/permission'
-import { useUserStore } from '@/store/modules/user'
 
 defineOptions({ name: 'BasApplication' })
 
@@ -523,8 +522,7 @@ interface Filters {
 const filters = ref<Filters>({ keyword: '' })
 const appliedFilters = ref<Filters>({ keyword: '' })
 const canBatchUpdate = checkPermi(['form:bas:batch-update'])
-const canCoordinate = checkPermi(['form:bas:coordinate'])
-const isSopCoordinator = computed(() => useUserStore().getRoles.includes('bas_sop_coordinator'))
+const canCoordinate = computed(() => checkPermi(['form:bas:coordinate']))
 const canConfigureMail = checkPermi(['form:bas:mail-config'])
 const mailVisible = ref(false)
 const mailLoading = ref(false)
@@ -541,7 +539,7 @@ const inboxRows = ref<Change[]>([])
 const inboxPage = ref(1)
 const inboxSize = ref(20)
 const inboxTotal = ref(0)
-const handling = ref(false)
+const handlingIds = ref(new Set<Change['id']>())
 const exporting = ref(false)
 const people = ref<{ id: number; name: string }[]>([])
 const directorNames = computed(() => [...new Set(people.value.map((person) => person.name))])
@@ -806,7 +804,7 @@ const loadInbox = async () => {
   }
 }
 
-const refreshInbox = () => (canCoordinate ? loadInbox() : Promise.resolve())
+const refreshInbox = () => (canCoordinate.value ? loadInbox() : Promise.resolve())
 const openInbox = () => {
   inboxPage.value = 1
   inboxVisible.value = true
@@ -814,31 +812,33 @@ const openInbox = () => {
 }
 
 const handleChange = async (row: Change, action: 'APPROVE' | 'REJECT' | 'ACK') => {
-  if (handling.value) return
-  handling.value = true
+  if (!canCoordinate.value || handlingIds.value.has(row.id)) return
+  let note: string | undefined
+  if (action === 'REJECT') {
+    const result = await ElMessageBox.prompt('请输入拒绝原因', '拒绝变更', {
+      inputValidator: (value) =>
+        (!!value?.trim() && value.trim().length <= 500) || '请填写 1 到 500 字的原因'
+    }).catch(() => undefined)
+    if (!result) return
+    note = result.value.trim()
+  } else if (action === 'APPROVE') {
+    const confirmed = await message.confirm('确认通过变更并更新任命书？').then(
+      () => true,
+      () => false
+    )
+    if (!confirmed) return
+  }
+  if (!canCoordinate.value || handlingIds.value.has(row.id)) return
+  handlingIds.value.add(row.id)
   try {
-    let note: string | undefined
-    if (action === 'REJECT') {
-      const result = await ElMessageBox.prompt('请输入拒绝原因', '拒绝变更', {
-        inputValidator: (value) =>
-          (!!value?.trim() && value.trim().length <= 500) || '请填写 1 到 500 字的原因'
-      }).catch(() => undefined)
-      if (!result) return
-      note = result.value.trim()
-    } else if (action === 'APPROVE') {
-      const confirmed = await message.confirm('确认通过变更并更新任命书？').then(
-        () => true,
-        () => false
-      )
-      if (!confirmed) return
-    }
     await BasApplicationApi.handleChange(row.id, action, note)
-    inboxPage.value = 1
-    await Promise.all([loadInbox(), load()])
+    inboxRows.value = inboxRows.value.filter((item) => item.id !== row.id)
     message.success('已处理')
   } finally {
-    handling.value = false
+    handlingIds.value.delete(row.id)
   }
+  inboxPage.value = 1
+  await Promise.all([loadInbox(), load()])
 }
 
 const downloadDesignation = async (row: Application) => {
