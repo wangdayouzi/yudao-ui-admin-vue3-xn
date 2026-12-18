@@ -1,4 +1,4 @@
-<template><BookingWorkspace mode="instruments" /></template>
+<template><InventoryWorkspace /></template>
 <script setup lang="ts">
-import BookingWorkspace from './Workspace.vue'
+import InventoryWorkspace from './InventoryWorkspace.vue'
 </script>
