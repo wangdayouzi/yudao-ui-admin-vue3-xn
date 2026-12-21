@@ -877,10 +877,10 @@
             /></el-form-item>
           </template>
           <el-form-item v-if="kind !== 'plan'" label="附件"
-            ><UploadFile
+            ><FileUpload
               v-model="form.attachment"
-              :limit="1"
-              :file-type="['pdf', 'jpg', 'png', 'docx', 'xlsx']"
+              :max-number="1"
+              :accept="['pdf', 'jpg', 'png', 'docx', 'xlsx']"
           /></el-form-item>
         </el-form>
         <template #footer
@@ -912,9 +912,9 @@ import BatchPlans from './BatchPlans.vue'
 
 import request from '@/config/axios'
 import { checkPermi } from '@/utils/permission'
-import { getSimpleUserList, type UserVO } from '@/api/system/user'
-import { getStrDictOptions } from '@/utils/dict'
-import { UploadFile } from '@/components/UploadFile'
+import { getSimpleUserList, type UserSimpleRespVO } from '@/api/system/user'
+import { getStringDictOptions } from '@/utils/dict'
+import { FileUpload } from '@/components/upload'
 import QRCode from 'qrcode'
 import dayjs from 'dayjs'
 import { useRoute } from 'vue-router'
@@ -980,7 +980,7 @@ const fields = [
   ['manufacturer', '生产厂家'],
   ['serialNo', '序列号']
 ]
-const categories = computed(() => getStrDictOptions('reagent_instrument_category'))
+const categories = computed(() => getStringDictOptions('reagent_instrument_category'))
 const label = (v: string) => categories.value.find((c) => c.value === v)?.label || v
 const { mode = 'list' } = defineProps<{ mode?: 'list' | 'care' | 'plans' }>()
 const recent = '近期待办'
@@ -1021,7 +1021,7 @@ const page = ref(1),
   picked = ref<Item[]>([])
 const devices = ref<Device[]>([]),
   plans = ref<Plan[]>([]),
-  users = ref<UserVO[]>([])
+  users = ref<UserSimpleRespVO[]>([])
 const names = computed(() => new Map(users.value.map((u) => [u.id, u.nickname])))
 const owner = (d: Device) => names.value.get(d.owner_id || 0) || d.primary_label || '未分配'
 const backup = (d: Device) => names.value.get(d.secondary_id || 0) || d.secondary_label || ''
@@ -1107,7 +1107,7 @@ const care = computed(() => {
 })
 const tasks = computed(() => [
   ...new Set([
-    ...getStrDictOptions('reagent_instrument_task').map((o) => o.label),
+    ...getStringDictOptions('reagent_instrument_task').map((o) => o.label),
     ...plans.value.map((p) => p.task)
   ])
 ])

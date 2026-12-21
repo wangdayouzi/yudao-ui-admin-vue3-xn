@@ -1,5 +1,5 @@
 import type { KnowledgeTreeNode } from './types'
-import { PmsKnowledgeDocumentType } from '@/views/pms/kb/utils/constants'
+import { PmsKnowledgeDocumentType } from '@/utils/constants/biz-pms-enum'
 import {
   canDeleteKnowledgeContent,
   canEditKnowledgeContent,

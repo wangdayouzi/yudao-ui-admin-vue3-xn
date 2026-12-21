@@ -38,12 +38,12 @@
         <el-input v-model="formData.platform" placeholder="请输入支持平台，如 Windows" />
       </el-form-item>
       <el-form-item label="安装包" prop="fileUrl">
-        <UploadFile
+        <FileUpload
           v-model="formData.fileUrl"
-          :file-type="['exe', 'zip', 'rar', '7z', 'msi', 'tar', 'gz']"
-          :file-size="100"
-          :limit="1"
-          :is-show-tip="false"
+          :accept="['exe', 'zip', 'rar', '7z', 'msi', 'tar', 'gz']"
+          :max-size="100"
+          :max-number="1"
+          :show-description="false"
         />
       </el-form-item>
       <el-form-item label="大小(MB)" prop="fileSize">
@@ -67,7 +67,8 @@
 </template>
 <script lang="ts" setup>
 import * as ToolboxToolApi from '@/api/infra/toolboxTool'
-import { DICT_TYPE, getDictOptions } from '@/utils/dict'
+import { DICT_TYPE } from '@/utils/constants'
+import { getDictOptions } from '@/utils/dict'
 
 defineOptions({ name: 'InfraToolboxToolForm' })
 
@@ -78,7 +79,7 @@ const dialogVisible = ref(false) // 弹窗的是否展示
 const dialogTitle = ref('') // 弹窗的标题
 const formLoading = ref(false) // 表单的加载中：1）修改时的数据加载；2）提交的按钮禁用
 const formType = ref('') // 表单的类型：create - 新增；update - 修改
-const formData = ref({
+const formData = ref<ToolboxToolApi.ToolboxToolVO>({
   id: undefined,
   name: '',
   category: '',
@@ -126,7 +127,7 @@ const submitForm = async () => {
   // 提交请求
   formLoading.value = true
   try {
-    const data = formData.value as ToolboxToolApi.ToolboxToolVO
+    const data = formData.value
     if (formType.value === 'create') {
       await ToolboxToolApi.createToolboxTool(data)
       message.success(t('common.createSuccess'))

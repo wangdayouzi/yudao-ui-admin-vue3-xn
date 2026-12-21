@@ -175,29 +175,30 @@ import KnowledgeNumberRuleConfigDialog from './KnowledgeNumberRuleConfigDialog.v
 import KnowledgeReviewConfigDialog from './KnowledgeReviewConfigDialog.vue'
 import * as KnowledgeDocumentLabelApi from '@/api/pms/kb/content/document/label'
 import * as KnowledgeFolderApi from '@/api/pms/kb/content/folder'
+import type { PmsKnowledgeInteractionItemRespVO } from '@/api/pms/kb/interaction/types'
 import * as KnowledgeFavoriteApi from '@/api/pms/kb/interaction/favorite'
 import * as KnowledgeDocumentLikeApi from '@/api/pms/kb/interaction/like'
 import * as KnowledgeLibraryApi from '@/api/pms/kb/library'
 import * as KnowledgeLibraryMemberApi from '@/api/pms/kb/library/member'
-import KnowledgeContentMoveDialog from './KnowledgeContentMoveDialog.vue'
-import KnowledgeContentPermissionForm from './KnowledgeContentPermissionForm.vue'
-import KnowledgeDocumentCreateForm from './KnowledgeDocumentCreateForm.vue'
-import KnowledgeFileUploadForm from './KnowledgeFileUploadForm.vue'
-import KnowledgeDocumentShareDialog from './KnowledgeDocumentShareDialog.vue'
-import KnowledgeDocumentUpdateForm from './KnowledgeDocumentUpdateForm.vue'
-import KnowledgeFolderForm from './KnowledgeFolderForm.vue'
-import KnowledgeMemberForm from '../library/KnowledgeMemberForm.vue'
-import KnowledgeDocumentDetail from './KnowledgeDocumentDetail.vue'
-import KnowledgeFolderDetail from './KnowledgeFolderDetail.vue'
-import KnowledgeLibraryHome from './KnowledgeLibraryHome.vue'
-import KnowledgeLibrarySidebar from './KnowledgeLibrarySidebar.vue'
-import KnowledgeRecyclePanel from './KnowledgeRecyclePanel.vue'
+import KnowledgeContentMoveDialog from './modules/move-dialog.vue'
+import KnowledgeContentPermissionForm from './modules/permission-form.vue'
+import KnowledgeDocumentCreateForm from './modules/create-form.vue'
+import KnowledgeFileUploadForm from './modules/upload-form.vue'
+import KnowledgeDocumentShareDialog from './modules/share-dialog.vue'
+import KnowledgeDocumentUpdateForm from './modules/update-form.vue'
+import KnowledgeFolderForm from './modules/folder-form.vue'
+import KnowledgeMemberForm from '../library/components/member-form.vue'
+import KnowledgeDocumentDetail from './modules/document-detail.vue'
+import KnowledgeFolderDetail from './modules/folder-detail.vue'
+import KnowledgeLibraryHome from './modules/library-home.vue'
+import KnowledgeLibrarySidebar from './modules/library-sidebar.vue'
+import KnowledgeRecyclePanel from './modules/recycle-panel.vue'
 import type { KnowledgeContentView, KnowledgeTreeNode } from './types'
 import {
   PmsKnowledgeDocumentType,
   PmsKnowledgeObjectType,
   PmsKnowledgeRootId
-} from '@/views/pms/kb/utils/constants'
+} from '@/utils/constants/biz-pms-enum'
 import { ElMessageBox } from 'element-plus'
 import { useTagsViewStore } from '@/store/modules/tagsView'
 
@@ -211,7 +212,7 @@ const libraryId = computed(() => parseId(route.params.libraryId) as number) // �
 const loading = ref(false) // 页面加载中
 const activeView = ref<KnowledgeContentView>('home') // 当前右侧内容
 const librarySearchKeyword = ref('')
-const library = ref<KnowledgeLibraryApi.PmsKnowledgeLibraryVO>() // 知识库详情
+const library = ref<KnowledgeLibraryApi.PmsKnowledgeLibraryRespVO>() // 知识库详情
 const savedSidebarState = localStorage.getItem('pms-kb-sidebar-visible')
 const sidebarVisible = ref(window.innerWidth > 900 && savedSidebarState !== 'false')
 const workspaceRef = ref<HTMLElement>()
@@ -252,11 +253,11 @@ watch(activeView, (view) => {
   if (window.innerWidth <= 900 && (view === 'document' || view === 'folder'))
     sidebarVisible.value = false
 })
-const tree = ref<KnowledgeFolderApi.PmsKnowledgeTreeVO>() // 目录树
-const selectedFolder = ref<KnowledgeFolderApi.PmsKnowledgeFolderVO>() // 当前文件夹
-const selectedDocument = ref<KnowledgeDocumentApi.PmsKnowledgeDocumentVO>() // 当前文档
-const labelList = ref<KnowledgeDocumentLabelApi.PmsKnowledgeDocumentLabelVO[]>([]) // 文档标签列表
-const favoriteItems = ref<KnowledgeFavoriteApi.PmsKnowledgeInteractionItemVO[]>([]) // 当前知识库关注内容
+const tree = ref<KnowledgeFolderApi.PmsKnowledgeTreeRespVO>() // 目录树
+const selectedFolder = ref<KnowledgeFolderApi.PmsKnowledgeFolderRespVO>() // 当前文件夹
+const selectedDocument = ref<KnowledgeDocumentApi.PmsKnowledgeDocumentRespVO>() // 当前文档
+const labelList = ref<KnowledgeDocumentLabelApi.PmsKnowledgeDocumentLabelRespVO[]>([]) // 文档标签列表
+const favoriteItems = ref<PmsKnowledgeInteractionItemRespVO[]>([]) // 当前知识库关注内容
 const favoriteLoading = ref(false) // 关注内容加载中
 const favoriteTabActive = ref(false) // 是否正在查看关注页签
 const folderFormRef = ref<InstanceType<typeof KnowledgeFolderForm>>() // 文件夹表单 Ref
@@ -424,7 +425,7 @@ async function handleLibraryTabChange(tab: 'all' | 'favorite') {
 }
 
 /** 构建文件夹树节点 */
-function buildFolderNode(folder: KnowledgeFolderApi.PmsKnowledgeFolderTreeNode): KnowledgeTreeNode {
+function buildFolderNode(folder: KnowledgeFolderApi.PmsKnowledgeTreeFolderNodeRespVO): KnowledgeTreeNode {
   return {
     key: `folder-${folder.id}`,
     entityId: folder.id,
@@ -437,7 +438,7 @@ function buildFolderNode(folder: KnowledgeFolderApi.PmsKnowledgeFolderTreeNode):
 
 /** 构建文档树节点 */
 function buildDocumentNode(
-  document: KnowledgeDocumentApi.PmsKnowledgeDocumentTreeNode
+  document: KnowledgeFolderApi.PmsKnowledgeTreeDocumentNodeRespVO
 ): KnowledgeTreeNode {
   return {
     key: `document-${document.id}`,
@@ -545,7 +546,7 @@ async function promptName(currentName: string, kind: string) {
 }
 
 /** 删除文件夹并刷新目录树 */
-async function deleteFolder(folder: KnowledgeFolderApi.PmsKnowledgeFolderVO) {
+async function deleteFolder(folder: KnowledgeFolderApi.PmsKnowledgeFolderRespVO) {
   try {
     await message.delConfirm(
       `确认将文件夹“${folder.title}”及其内容移入回收站吗？可在“最近删除”中恢复。`
@@ -558,7 +559,7 @@ async function deleteFolder(folder: KnowledgeFolderApi.PmsKnowledgeFolderVO) {
 }
 
 /** 删除文档并刷新目录树 */
-async function deleteDocument(document: KnowledgeDocumentApi.PmsKnowledgeDocumentVO) {
+async function deleteDocument(document: KnowledgeDocumentApi.PmsKnowledgeDocumentRespVO) {
   try {
     await message.delConfirm(
       `确认将“${document.title}”及其子文档移入回收站吗？可在“最近删除”中恢复。`
@@ -670,7 +671,7 @@ async function handleDocumentCollect() {
   selectedDocument.value.favoriteStatus = await toggleFavorite(
     selectedDocument.value.type,
     selectedDocument.value.id,
-    selectedDocument.value.favoriteStatus
+    Boolean(selectedDocument.value.favoriteStatus)
   )
 }
 

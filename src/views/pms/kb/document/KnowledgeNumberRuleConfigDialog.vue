@@ -52,9 +52,9 @@ const visible = ref(false)
 const loading = ref(false)
 const savingLibrary = ref(false)
 const savingFolderId = ref<number>()
-const library = ref<KnowledgeLibraryApi.PmsKnowledgeLibraryVO>()
+const library = ref<KnowledgeLibraryApi.PmsKnowledgeLibraryRespVO>()
 const libraryRuleId = ref<number>()
-const folders = ref<KnowledgeFolderApi.PmsKnowledgeFolderVO[]>([])
+const folders = ref<KnowledgeFolderApi.PmsKnowledgeFolderRespVO[]>([])
 const rules = ref<NumberRuleVO[]>([])
 const emit = defineEmits<{ (event: 'saved'): void }>()
 async function open(libraryId: number) {
@@ -82,7 +82,7 @@ async function saveLibraryRule() {
     emit('saved')
   } finally { savingLibrary.value = false }
 }
-async function saveFolderRule(folder: KnowledgeFolderApi.PmsKnowledgeFolderVO) {
+async function saveFolderRule(folder: KnowledgeFolderApi.PmsKnowledgeFolderRespVO) {
   savingFolderId.value = folder.id
   try {
     await KnowledgeFolderApi.updateKnowledgeFolder(folder)

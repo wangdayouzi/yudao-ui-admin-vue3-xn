@@ -84,7 +84,6 @@ const loadOnlyOfficeScript = (config: any): Promise<void> => {
   })
 }
 
-const goBack = () => { destroyEditor(); router.back() }
 const closeTab = () => { destroyEditor(); window.close() }
 const destroyEditor = () => { if (docEditor) { try { docEditor.destroyEditor() } catch (e) {}; docEditor = null } }
 onBeforeUnmount(() => { destroyEditor(); document.title = '芋道快速开发平台' })

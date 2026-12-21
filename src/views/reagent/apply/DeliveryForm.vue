@@ -40,7 +40,7 @@
                 style="width: 100%"
               >
                 <el-option
-                  v-for="dict in getStrDictOptions(DICT_TYPE.REAGENT_STORAGE_CONDITION)"
+                  v-for="dict in getStringDictOptions(DICT_TYPE.REAGENT_STORAGE_CONDITION)"
                   :key="dict.value"
                   :label="dict.label"
                   :value="dict.value"
@@ -201,7 +201,7 @@
               style="width: 100%"
             >
               <el-option
-                v-for="dict in getStrDictOptions(DICT_TYPE.REAGENT_STORAGE_CONDITION)"
+                v-for="dict in getStringDictOptions(DICT_TYPE.REAGENT_STORAGE_CONDITION)"
                 :key="dict.value"
                 :label="dict.label"
                 :value="dict.value"
@@ -286,7 +286,7 @@
           size="small"
           empty-text="暂无发货记录"
           @expand-change="onShipmentExpand"
-          @selection-change="(rows) => selectedShipments = rows.map(r => r.id)"
+          @selection-change="(rows) => selectedShipments = rows.map(r => r.id).filter(id => id != null)"
         >
           <el-table-column type="selection" width="45" />
           <el-table-column type="expand">
@@ -370,7 +370,7 @@
           size="small"
           empty-text="暂无发货记录"
           @expand-change="onShipmentExpand"
-          @selection-change="(rows) => selectedShipments = rows.map(r => r.id)"
+          @selection-change="(rows) => selectedShipments = rows.map(r => r.id).filter(id => id != null)"
         >
           <el-table-column type="selection" width="45" />
           <el-table-column type="expand">
@@ -656,8 +656,9 @@
 
 <script lang="ts" setup>
 import * as ReagentApi from '@/api/reagent/index'
-import { formatDate } from '@/utils/formatTime'
-import { DICT_TYPE, getStrDictOptions } from '@/utils/dict'
+import { formatDate } from '@/utils/date'
+import { DICT_TYPE } from '@/utils/constants'
+import { getStringDictOptions } from '@/utils/dict'
 import { nextTick } from 'vue'
 
 defineOptions({ name: 'ReagentDeliveryForm' })
@@ -1017,8 +1018,8 @@ const loadShipmentHistory = async () => {
 }
 
 // 展开发货单 → 加载发货明细
-const onShipmentExpand = async (row: any, expandedRows: any[]) => {
-  if (expandedRows.includes(row) && (!row._items || row._items.length === 0)) {
+const onShipmentExpand = async (row: any, expandedRows: any[] | boolean) => {
+  if (Array.isArray(expandedRows) && expandedRows.includes(row) && (!row._items || row._items.length === 0)) {
     row._loading = true
     try {
       const detail = await ReagentApi.getShipmentDetail(row.id)

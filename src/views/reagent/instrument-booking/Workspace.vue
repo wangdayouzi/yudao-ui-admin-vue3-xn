@@ -847,9 +847,9 @@ import {
   type ReagentClinicalOptionVO,
   type ReagentItemOptionVO
 } from '@/api/reagent/basicData'
-import { getSimpleUserList, type UserVO } from '@/api/system/user'
+import { getSimpleUserList, type UserSimpleRespVO } from '@/api/system/user'
 import { useUserStore } from '@/store/modules/user'
-import { getStrDictOptions } from '@/utils/dict'
+import { getStringDictOptions } from '@/utils/dict'
 
 const props = defineProps<{ mode: 'schedule' | 'bookings' | 'instruments' | 'statistics' }>()
 interface Instrument {
@@ -994,13 +994,13 @@ const now = ref(dayjs())
 let clockTimer: ReturnType<typeof setInterval> | undefined
 const instruments = ref<Instrument[]>([])
 const bookings = ref<Booking[]>([])
-const users = ref<UserVO[]>([])
+const users = ref<UserSimpleRespVO[]>([])
 const clinicals = ref<ReagentClinicalOptionVO[]>([])
 const items = ref<ReagentItemOptionVO[]>([])
 const original = ref<Booking>()
 const form = ref<BookingForm>({ purpose: 'project', operatorIds: [me] })
-const categories = computed(() => getStrDictOptions('reagent_instrument_category'))
-const purposes = computed(() => getStrDictOptions('reagent_instrument_purpose'))
+const categories = computed(() => getStringDictOptions('reagent_instrument_category'))
+const purposes = computed(() => getStringDictOptions('reagent_instrument_purpose'))
 
 const from = computed(() => dayjs(day.value).startOf('day'))
 const to = computed(() =>

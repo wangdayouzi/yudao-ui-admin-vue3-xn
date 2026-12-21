@@ -85,9 +85,9 @@
 
 <script lang="ts" setup>
 import * as DocumentApi from '@/api/pms/kb/content/document'
-import { formatDate } from '@/utils/formatTime'
-import { isPmsKnowledgeOfficeFile, PmsKnowledgeDocumentType } from '@/views/pms/kb/utils/constants'
-import { FilePreview } from '@/components/FilePreview'
+import { formatDate } from '@/utils/date'
+import { isPmsKnowledgeOfficeFile, PmsKnowledgeDocumentType } from '@/utils/constants/biz-pms-enum'
+import { FilePreview } from '@/components/file-preview'
 import KnowledgeOfficePreview from './KnowledgeOfficePreview.vue'
 import KnowledgeMarkdownPreview from './KnowledgeMarkdownPreview.vue'
 

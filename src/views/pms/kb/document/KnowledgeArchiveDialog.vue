@@ -134,7 +134,7 @@ async function open() {
   busy.value = true
   try {
     const tree = await FolderApi.getKnowledgeTree(props.libraryId)
-    const convert = (folder: FolderApi.PmsKnowledgeFolderTreeNode): FolderOption => ({
+    const convert = (folder: FolderApi.PmsKnowledgeTreeFolderNodeRespVO): FolderOption => ({
       value: folder.id,
       label: folder.title,
       children: (folder.children || []).map(convert)

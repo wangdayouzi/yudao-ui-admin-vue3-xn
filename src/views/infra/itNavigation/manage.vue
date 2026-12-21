@@ -681,8 +681,8 @@ import { useRouter } from 'vue-router'
 import type { UploadProps, UploadUserFile } from 'element-plus'
 import download from '@/utils/download'
 import { checkPermi } from '@/utils/permission'
-import { useUpload } from '@/components/UploadFile/src/useUpload'
-import { IconSelect } from '@/components/Icon'
+import { useUpload } from '@/components/upload/use-upload'
+import { IconSelect } from '@/components/icon'
 import NavigationIcon from './NavigationIcon.vue'
 import { getWebsiteIcon } from './websiteIcon'
 import {
@@ -824,17 +824,12 @@ const uploadIcon: UploadProps['httpRequest'] = async (options) => {
   const draft = systemDraft.value
   uploadingIcon.value = true
   try {
-    const response = await uploadFile(options)
-    if (
-      !response ||
-      typeof response !== 'object' ||
-      !('data' in response) ||
-      typeof response.data !== 'string'
-    ) {
+    const response = await uploadFile(options.file)
+    if (!response) {
       throw new Error('Missing image URL')
     }
     if (draft === systemDraft.value && systemVisible.value) {
-      draft.iconUrl = response.data
+      draft.iconUrl = response
       message.success('图片已上传，保存后生效')
     }
     return response

@@ -56,7 +56,7 @@
       <template v-if="documentDetail">
         <KnowledgeMarkdownPreview v-if="documentDetail.type === 3" :content="documentDetail.content" />
         <KnowledgeOfficePreview v-else-if="documentDetail.previewUrl && isPmsKnowledgeOfficeFile(documentDetail.fileType)" :document-id="documentDetail.id" :version-no="documentDetail.versionNo" />
-        <FilePreview v-else-if="documentDetail.previewUrl || documentDetail.content" :downloadable="documentDetail.downloadStatus" :file-name="documentDetail.title" :file-type="documentDetail.fileType" :url="documentDetail.previewUrl || documentDetail.content" />
+        <FilePreview v-else-if="documentDetail.previewUrl || documentDetail.content" :downloadable="documentDetail.downloadStatus" :file-name="documentDetail.title" :file-type="documentDetail.fileType" :url="documentDetail.previewUrl || documentDetail.content || ''" />
         <el-empty v-else description="文件暂无可用预览" />
       </template>
     </div>
@@ -91,8 +91,8 @@ import { getAllPageItems } from '@/utils/page'
 import { canEditKnowledgeContent } from '@/views/pms/kb/utils/permission'
 import KnowledgeMarkdownPreview from '../document/KnowledgeMarkdownPreview.vue'
 import KnowledgeOfficePreview from '../document/KnowledgeOfficePreview.vue'
-import FilePreview from '@/components/FilePreview/src/FilePreview.vue'
-import { isPmsKnowledgeOfficeFile } from '@/views/pms/kb/utils/constants'
+import FilePreview from '@/components/file-preview/file-preview.vue'
+import { isPmsKnowledgeOfficeFile } from '@/utils/constants/biz-pms-enum'
 
 defineOptions({ name: 'PmsKnowledgeReviewWorkbench' })
 const route = useRoute()
@@ -100,7 +100,7 @@ const message = useMessage()
 const loading = ref(false)
 const historyLoading = ref(false)
 const submitting = ref(false)
-const libraries = ref<KnowledgeLibraryApi.PmsKnowledgeLibraryVO[]>([])
+const libraries = ref<KnowledgeLibraryApi.PmsKnowledgeLibraryRespVO[]>([])
 const libraryId = ref<number | undefined>(route.query.libraryId ? Number(route.query.libraryId) : undefined)
 const stage = ref('all')
 const result = ref('all')
@@ -110,7 +110,7 @@ const pageSize = ref(10)
 const drawerVisible = ref(false)
 const selected = ref<KnowledgeReviewWorkbenchVO>()
 const history = ref<KnowledgeReviewRecordVO[]>([])
-const documentDetail = ref<KnowledgeDocumentApi.PmsKnowledgeDocumentVO>()
+const documentDetail = ref<KnowledgeDocumentApi.PmsKnowledgeDocumentRespVO>()
 const nextRow = computed(() => {
   const index = filteredRows.value.findIndex(row => row.documentId === selected.value?.documentId)
   return index < 0 ? filteredRows.value[0] : filteredRows.value[index + 1]
@@ -179,7 +179,7 @@ async function saveReview() {
 }
 watch(drawerVisible, (visible) => { if (!visible) ++historyRequest })
 onMounted(async () => {
-  libraries.value = await getAllPageItems<KnowledgeLibraryApi.PmsKnowledgeLibraryVO>(
+  libraries.value = await getAllPageItems<KnowledgeLibraryApi.PmsKnowledgeLibraryRespVO>(
     (pageNo, pageSize) => KnowledgeLibraryApi.getKnowledgeLibraryPage({ pageNo, pageSize }))
   await loadRows()
 })

@@ -116,7 +116,7 @@
             style="width: 100%"
           >
             <el-option
-              v-for="dict in getStrDictOptions(DICT_TYPE.REAGENT_STORAGE_CONDITION)"
+              v-for="dict in getStringDictOptions(DICT_TYPE.REAGENT_STORAGE_CONDITION)"
               :key="dict.value"
               :label="dict.label"
               :value="dict.value"
@@ -201,7 +201,8 @@
 
 <script lang="ts" setup>
 import * as ReagentApi from '@/api/reagent/index'
-import { DICT_TYPE, getStrDictOptions } from '@/utils/dict'
+import { DICT_TYPE } from '@/utils/constants'
+import { getStringDictOptions } from '@/utils/dict'
 import { useUserStoreWithOut } from '@/store/modules/user'
 import dayjs from 'dayjs'
 
@@ -399,7 +400,7 @@ const jobStatusText = (status?: number) => {
   return map[status ?? -1] || '未知'
 }
 const jobStatusTagType = (status?: number) => {
-  const map: Record<number, string> = { 0: 'info', 1: 'warning', 2: 'warning', 3: 'success', 4: 'danger', 5: 'info' }
+  const map: Record<number, 'info' | 'warning' | 'success' | 'danger'> = { 0: 'info', 1: 'warning', 2: 'warning', 3: 'success', 4: 'danger', 5: 'info' }
   return map[status ?? -1] || 'info'
 }
 

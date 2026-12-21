@@ -204,7 +204,7 @@
 <script setup lang="ts">
 import { ref, reactive } from 'vue'
 import { PmInboundApi, PmInboundVO } from '@/api/mes/pm/inbound'
-import { formatDate } from '@/utils/formatTime'
+import { formatDate } from '@/utils/date'
 
 defineOptions({ name: 'MesPmInbound' })
 
@@ -222,7 +222,7 @@ const queryParams = reactive({
   warehouseName: undefined,
   itemCategory: undefined,
   batchNo: undefined,
-  receiptDate: undefined
+  receiptDate: undefined as string[] | undefined
 })
 
 /** 查询列表 */

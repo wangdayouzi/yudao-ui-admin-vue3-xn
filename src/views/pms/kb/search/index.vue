@@ -137,7 +137,7 @@
       </el-table-column>
       <el-table-column label="创建人" prop="creatorUserName" width="130" />
       <el-table-column
-        :formatter="dateFormatter"
+        :formatter="dateTimeColumnFormatter"
         align="center"
         label="更新时间"
         prop="updateTime"
@@ -206,15 +206,15 @@ import * as KnowledgeDocumentApi from '@/api/pms/kb/content/document'
 import * as KnowledgeLibraryApi from '@/api/pms/kb/library'
 import * as KnowledgeFolderApi from '@/api/pms/kb/content/folder'
 import { getKnowledgeAttributes, type KnowledgeAttributeVO } from '@/api/pms/kb/attribute'
-import KnowledgeDocumentCreateForm from '../document/KnowledgeDocumentCreateForm.vue'
-import KnowledgeFileUploadForm from '../document/KnowledgeFileUploadForm.vue'
-import { PmsKnowledgeRootId } from '@/views/pms/kb/utils/constants'
+import KnowledgeDocumentCreateForm from '../document/modules/create-form.vue'
+import KnowledgeFileUploadForm from '../document/modules/upload-form.vue'
+import { PmsKnowledgeRootId } from '@/utils/constants/biz-pms-enum'
 import { canEditKnowledgeContent } from '@/views/pms/kb/utils/permission'
 import { getAllPageItems } from '@/utils/page'
-import { DICT_TYPE } from '@/utils/dict'
-import { dateFormatter, defaultShortcuts } from '@/utils/formatTime'
-import KnowledgeLibrarySelect from '@/views/pms/kb/library/components/KnowledgeLibrarySelect.vue'
-import UserSelect from '@/views/system/user/components/UserSelect.vue'
+import { DICT_TYPE } from '@/utils/constants'
+import { dateTimeColumnFormatter, defaultShortcuts } from '@/utils/date'
+import KnowledgeLibrarySelect from '@/views/pms/kb/library/components/knowledge-library-select.vue'
+import UserSelect from '@/views/system/user/components/user-select.vue'
 import { formatKnowledgeFileSize } from '@/views/pms/kb/utils/format'
 
 defineOptions({ name: 'PmsKnowledgeSearch' })
@@ -223,7 +223,7 @@ const route = useRoute() // 当前路由
 const router = useRouter() // 路由对象
 const loading = ref(true) // 列表加载中
 const total = ref(0) // 列表总数
-const list = ref<KnowledgeDocumentApi.PmsKnowledgeDocumentVO[]>([]) // 文档列表
+const list = ref<KnowledgeDocumentApi.PmsKnowledgeDocumentRespVO[]>([]) // 文档列表
 const searchAttributeFields = ref<KnowledgeAttributeVO[]>([])
 const attributeKeywords = ref<Record<string, string>>({})
 let resultLibraryId: number | undefined
@@ -243,8 +243,8 @@ const createVisible = ref(false)
 const createLibraryId = ref<number>()
 const createFolderId = ref(PmsKnowledgeRootId)
 const createType = ref<'document' | 'upload'>('document')
-const writableLibraries = ref<KnowledgeLibraryApi.PmsKnowledgeLibraryVO[]>([])
-const createTree = ref<KnowledgeFolderApi.PmsKnowledgeTreeVO>()
+const writableLibraries = ref<KnowledgeLibraryApi.PmsKnowledgeLibraryRespVO[]>([])
+const createTree = ref<KnowledgeFolderApi.PmsKnowledgeTreeRespVO>()
 interface CreateFolderOption {
   value: number
   label: string
@@ -258,8 +258,8 @@ const uploadFormRef = ref<InstanceType<typeof KnowledgeFileUploadForm>>()
 const createLocationWritable = computed(() => {
   if (createFolderId.value === PmsKnowledgeRootId) return Boolean(createTree.value?.writeStatus)
   const findFolder = (
-    nodes: KnowledgeFolderApi.PmsKnowledgeFolderTreeNode[]
-  ): KnowledgeFolderApi.PmsKnowledgeFolderTreeNode | undefined => {
+    nodes: KnowledgeFolderApi.PmsKnowledgeTreeFolderNodeRespVO[]
+  ): KnowledgeFolderApi.PmsKnowledgeTreeFolderNodeRespVO | undefined => {
     for (const node of nodes) {
       if (node.id === createFolderId.value) return node
       const found = findFolder(node.children || [])
@@ -281,7 +281,7 @@ const createRuleHint = computed(() => {
 const canStartCreate = computed(() => Boolean(createLibraryId.value && !createRuleHint.value))
 
 async function openCreate() {
-  writableLibraries.value = await getAllPageItems<KnowledgeLibraryApi.PmsKnowledgeLibraryVO>(
+  writableLibraries.value = await getAllPageItems<KnowledgeLibraryApi.PmsKnowledgeLibraryRespVO>(
     (pageNo, pageSize) => KnowledgeLibraryApi.getKnowledgeLibraryPage({ pageNo, pageSize })
   )
   createVisible.value = true
@@ -299,7 +299,7 @@ async function loadCreateTree() {
     ? await KnowledgeFolderApi.getKnowledgeTree(createLibraryId.value)
     : undefined
   const folderOption = (
-    folder: KnowledgeFolderApi.PmsKnowledgeFolderTreeNode
+    folder: KnowledgeFolderApi.PmsKnowledgeTreeFolderNodeRespVO
   ): CreateFolderOption => ({
     value: folder.id,
     label: folder.title,
@@ -319,7 +319,7 @@ async function loadRootRule() {
   selectedRootRuleId.value = undefined
   if (!createFolderId.value) return
   const findRoot = (
-    nodes: KnowledgeFolderApi.PmsKnowledgeFolderTreeNode[],
+    nodes: KnowledgeFolderApi.PmsKnowledgeTreeFolderNodeRespVO[],
     rootId?: number
   ): number | undefined => {
     for (const node of nodes) {
@@ -413,7 +413,7 @@ function resetQuery() {
 }
 
 /** 打开文档详情 */
-function openDocumentDetail(document: KnowledgeDocumentApi.PmsKnowledgeDocumentVO) {
+function openDocumentDetail(document: KnowledgeDocumentApi.PmsKnowledgeDocumentRespVO) {
   router.push(`/pms/kb/library/${document.libraryId}/document/${document.id}`)
 }
 

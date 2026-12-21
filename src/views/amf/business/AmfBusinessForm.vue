@@ -97,10 +97,10 @@
 <script lang="ts" setup>
 import * as AmfApi from '@/api/amf/index'
 import type { UserVO } from '@/api/system/user'
-import UserSelectV2 from '@/views/system/user/components/UserSelectV2.vue'
+import UserSelectV2 from '@/views/system/user/components/user-select-v2.vue'
 import type { UploadRawFile } from 'element-plus'
 import { CommonStatusEnum } from '@/utils/constants'
-import { dateShortcuts } from '@/utils/formatTime'
+import { dateShortcuts } from '@/utils/date'
 
 defineOptions({ name: 'AmfBusinessForm' })
 

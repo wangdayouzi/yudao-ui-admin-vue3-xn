@@ -59,7 +59,7 @@
             <span v-else>-</span>
           </template>
         </el-table-column>
-        <el-table-column :formatter="dateFormatter" align="center" label="创建时间" prop="createTime" width="170" />
+        <el-table-column :formatter="dateTimeColumnFormatter" align="center" label="创建时间" prop="createTime" width="170" />
         <el-table-column label="创建人" prop="creatorName" width="100" />
         <el-table-column label="操作" width="280" fixed="right">
           <template #default="scope">
@@ -104,7 +104,7 @@
 
 <script lang="ts" setup>
 import * as ReagentApi from '@/api/reagent/index'
-import { dateFormatter } from '@/utils/formatTime'
+import { dateTimeColumnFormatter } from '@/utils/date'
 import DeliveryForm from './DeliveryForm.vue'
 
 defineOptions({ name: 'ReagentApply' })
@@ -157,7 +157,7 @@ const statusText = (status: number) => {
 }
 
 const statusTagType = (status: number) => {
-  const map: Record<number, string> = { 0: 'info', 1: 'warning', 2: '', 3: 'success', 4: 'danger' }
+  const map: Record<number, 'info' | 'warning' | 'success' | 'danger'> = { 0: 'info', 1: 'warning', 2: 'info', 3: 'success', 4: 'danger' }
   return map[status] || 'info'
 }
 

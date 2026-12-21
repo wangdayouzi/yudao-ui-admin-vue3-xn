@@ -5,7 +5,7 @@
 <script setup lang="ts">
 import Vditor from 'vditor'
 import 'vditor/dist/index.css'
-import { useUpload } from '@/components/UploadFile/src/useUpload'
+import { useUpload } from '@/components/upload/use-upload'
 import { isLegacyKnowledgeHtml } from './knowledgeMarkdown'
 
 const props = defineProps<{

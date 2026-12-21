@@ -140,7 +140,7 @@
             style="width: 100%"
           >
             <el-option
-              v-for="dict in getStrDictOptions(DICT_TYPE.REAGENT_STORAGE_CONDITION)"
+              v-for="dict in getStringDictOptions(DICT_TYPE.REAGENT_STORAGE_CONDITION)"
               :key="dict.value"
               :label="dict.label"
               :value="dict.value"
@@ -233,7 +233,7 @@
                 style="width: 100%"
               >
                 <el-option
-                  v-for="dict in getStrDictOptions(DICT_TYPE.REAGENT_STORAGE_CONDITION)"
+                  v-for="dict in getStringDictOptions(DICT_TYPE.REAGENT_STORAGE_CONDITION)"
                   :key="dict.value"
                   :label="dict.label"
                   :value="dict.value"
@@ -263,7 +263,8 @@
 
 <script lang="ts" setup>
 import * as ReagentApi from '@/api/reagent/index'
-import { DICT_TYPE, getStrDictOptions } from '@/utils/dict'
+import { DICT_TYPE } from '@/utils/constants'
+import { getStringDictOptions } from '@/utils/dict'
 import dayjs from 'dayjs'
 
 defineOptions({ name: 'ReagentBase' })

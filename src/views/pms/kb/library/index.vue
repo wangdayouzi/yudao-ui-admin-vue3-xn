@@ -27,7 +27,7 @@
           v-hasPermi="['pms:kb:library:update']"
           plain
           type="primary"
-          @click="groupFormRef?.open('create')"
+          @click="groupFormRef?.open()"
         >
           新建分组
         </el-button>
@@ -84,7 +84,7 @@
       <el-table-column align="center" label="文档数" prop="documentCount" width="90" />
       <el-table-column align="center" label="文件数" prop="fileCount" width="90" />
       <el-table-column label="创建人" prop="creatorUserName" width="120" />
-      <el-table-column :formatter="dateFormatter" label="创建时间" prop="createTime" width="180" />
+      <el-table-column :formatter="dateTimeColumnFormatter" label="创建时间" prop="createTime" width="180" />
       <el-table-column align="center" fixed="right" label="是否关注" width="100">
         <template #default="scope">
           <el-switch
@@ -186,11 +186,11 @@ import * as KnowledgeLibraryApi from '@/api/pms/kb/library'
 import * as KnowledgeGroupApi from '@/api/pms/kb/library/group'
 import * as KnowledgeLibraryMemberApi from '@/api/pms/kb/library/member'
 import { getCurrentUserId } from '@/utils/auth'
-import { dateFormatter } from '@/utils/formatTime'
-import KnowledgeLibraryForm from './KnowledgeLibraryForm.vue'
-import KnowledgeGroupForm from './KnowledgeGroupForm.vue'
-import KnowledgeGroupManageDialog from './KnowledgeGroupManageDialog.vue'
-import { PmsKnowledgeGroupType, PmsKnowledgeObjectType } from '@/views/pms/kb/utils/constants'
+import { dateTimeColumnFormatter } from '@/utils/date'
+import KnowledgeLibraryForm from './modules/form.vue'
+import KnowledgeGroupForm from './modules/group-form.vue'
+import KnowledgeGroupManageDialog from './modules/group-manage.vue'
+import { PmsKnowledgeGroupType, PmsKnowledgeObjectType } from '@/utils/constants/biz-pms-enum'
 
 defineOptions({ name: 'PmsKnowledgeLibrary' })
 
@@ -199,8 +199,8 @@ const router = useRouter() // 路由
 const currentUserId = getCurrentUserId() // 当前登录用户，用于判断创建人级操作
 const loading = ref(true) // 数据加载中
 const total = ref(0) // 数据总数
-const list = ref<KnowledgeLibraryApi.PmsKnowledgeLibraryVO[]>([]) // 知识库列表
-const groupList = ref<KnowledgeGroupApi.PmsKnowledgeGroupVO[]>([]) // 知识库分组列表
+const list = ref<KnowledgeLibraryApi.PmsKnowledgeLibraryRespVO[]>([]) // 知识库列表
+const groupList = ref<KnowledgeGroupApi.PmsKnowledgeGroupRespVO[]>([]) // 知识库分组列表
 const queryParams = reactive({
   pageNo: 1,
   pageSize: 10,
@@ -256,7 +256,7 @@ function openDetail(id: number) {
 }
 
 /** 删除按钮操作 */
-async function handleDelete(library: KnowledgeLibraryApi.PmsKnowledgeLibraryVO) {
+async function handleDelete(library: KnowledgeLibraryApi.PmsKnowledgeLibraryRespVO) {
   try {
     // 删除的二次确认
     await message.delConfirm(`确认删除知识库“${library.name}”吗？`)
@@ -269,7 +269,7 @@ async function handleDelete(library: KnowledgeLibraryApi.PmsKnowledgeLibraryVO) 
 }
 
 /** 退出按钮操作 */
-async function handleExit(library: KnowledgeLibraryApi.PmsKnowledgeLibraryVO) {
+async function handleExit(library: KnowledgeLibraryApi.PmsKnowledgeLibraryRespVO) {
   try {
     // 退出的二次确认
     await message.confirm(`确认退出知识库“${library.name}”吗？退出后将无法访问私有内容。`)
@@ -283,7 +283,7 @@ async function handleExit(library: KnowledgeLibraryApi.PmsKnowledgeLibraryVO) {
 }
 
 /** 修改知识库关注状态 */
-async function handleFavoriteStatusChange(library: KnowledgeLibraryApi.PmsKnowledgeLibraryVO) {
+async function handleFavoriteStatusChange(library: KnowledgeLibraryApi.PmsKnowledgeLibraryRespVO) {
   try {
     // 修改关注状态的二次确认
     const text = library.favoriteStatus ? '关注' : '取消关注'

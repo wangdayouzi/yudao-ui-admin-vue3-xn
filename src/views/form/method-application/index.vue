@@ -124,7 +124,8 @@
     </el-table>
   </Dialog>
 </template>
-<script setup lang="ts">
+<script setup lang="ts">
+
 import { checkPermi } from '@/utils/permission'
 import type { FormInstance, FormRules } from 'element-plus'
 import { getSimpleUserList } from '@/api/system/user'
@@ -135,7 +136,7 @@ import type {
   MethodApplicationHistory
 } from '@/api/form/method-application'
 import download from '@/utils/download'
-import { formatDate } from '@/utils/formatTime'
+import { formatDate } from '@/utils/date'
 import { generateUUID } from '@/utils'
 
 defineOptions({ name: 'MethodApplication' })

@@ -172,7 +172,7 @@
 <script setup lang="ts">
 import { ref, reactive } from 'vue'
 import { PmPoApi, PmPoVO } from '@/api/mes/pm/po'
-import { formatDate } from '@/utils/formatTime'
+import { formatDate } from '@/utils/date'
 
 defineOptions({ name: 'MesPmPo' })
 

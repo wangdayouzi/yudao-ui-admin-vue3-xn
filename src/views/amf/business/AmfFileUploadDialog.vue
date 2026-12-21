@@ -1,7 +1,6 @@
 <template>
   <Dialog v-model="dialogVisible" title="上传文件（新版本）">
     <el-form
-      ref="formRef"
       v-loading="formLoading"
       :model="formData"
       :rules="formRules"
@@ -77,8 +76,6 @@ const formRules = reactive({
   file: [{ required: true, message: '请选择文件', trigger: 'change' }]
 })
 
-const formRef = ref()
-
 // 文件校验
 const handleFileChange: UploadProps['onChange'] = (uploadFile) => {
   const file = uploadFile.raw as UploadRawFile
@@ -130,7 +127,7 @@ const submitUpload = async () => {
   formLoading.value = true
   try {
     await AmfApi.uploadFile(formData.businessId, formData.file, formData.changeDescription)
-    message.success('文件上传成功，新版本为 v' + ((currentBusiness.value?.fileVersion || 0) + 1))
+    message.success('文件上传成功')
     dialogVisible.value = false
     emit('success')
   } finally {

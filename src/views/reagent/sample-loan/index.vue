@@ -313,7 +313,7 @@
 import { getSharedReagentPeople } from '@/api/reagent'
 import * as ReagentApi from '@/api/reagent'
 import * as BasicDataApi from '@/api/reagent/basicData'
-import { formatDate } from '@/utils/formatTime'
+import { formatDate } from '@/utils/date'
 import { createPersonSearch, normalizePersonKeyword } from '@/utils/personSearch'
 import router from '@/router'
 import { useUserStoreWithOut } from '@/store/modules/user'

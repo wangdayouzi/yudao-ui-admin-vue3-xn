@@ -81,7 +81,7 @@ v-model="remark" type="textarea" :rows="3" maxlength="2000" show-word-limit
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ElDrawer } from 'element-plus'
-import { Dialog } from '@/components/Dialog'
+import { Dialog } from '@/components/dialog'
 import { getAttachment, type KbDocument } from '@/api/kb/document'
 import KbMarkdownBody from './KbMarkdownBody.vue'
 import KbOfficeViewer from './KbOfficeViewer.vue'

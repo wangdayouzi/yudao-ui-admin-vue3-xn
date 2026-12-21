@@ -116,7 +116,7 @@
 
 <script setup lang="ts">
 import { getNumberRules, saveNumberRule, type NumberResetCycle, type NumberRuleVO } from '@/api/infra/number-rule'
-import { getTenantList } from '@/api/system/tenant'
+import { getSimpleTenantList } from '@/api/system/tenant'
 import { getTenantId, getVisitTenantId } from '@/utils/auth'
 import { checkPermi, checkRole } from '@/utils/permission'
 
@@ -229,6 +229,6 @@ async function save() {
 }
 onMounted(load)
 onMounted(async () => {
-  if (canSelectTenant) tenants.value = await getTenantList()
+  if (canSelectTenant) tenants.value = await getSimpleTenantList()
 })
 </script>

@@ -1,7 +1,8 @@
 import type { NumberRuleVO } from '@/api/infra/number-rule'
-import { DICT_TYPE, getDictLabel } from '@/utils/dict'
+import { DICT_TYPE } from '@/utils/constants'
+import { getDictLabel } from '@/utils/dict'
 import { formatFileSize } from '@/utils/file'
-import { PmsKnowledgeDocumentStatus, PmsKnowledgeObjectType } from './constants'
+import { PmsKnowledgeDocumentStatus, PmsKnowledgeObjectType } from '@/utils/constants'
 
 /** 格式化编号规则的选项标签 */
 export function formatKnowledgeNumberRuleLabel(rule: NumberRuleVO) {

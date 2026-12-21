@@ -8,11 +8,11 @@ export interface ToolboxToolVO {
   description: string
   version: string
   fileUrl: string
-  fileSize: number
+  fileSize?: number
   platform: string
   sort: number
   status: number
-  downloadCount: number
+  downloadCount?: number
   createTime?: Date
 }
 

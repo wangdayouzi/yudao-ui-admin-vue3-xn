@@ -140,7 +140,7 @@
 <script setup lang="ts">
 import * as Api from '@/api/system/dingtalk'
 import MessagePreview from '../components/MessagePreview.vue'
-import UserSelectV2 from '@/views/system/user/components/UserSelectV2.vue'
+import UserSelectV2 from '@/views/system/user/components/user-select-v2.vue'
 import { handleTree } from '@/utils/tree'
 const props = defineProps<{ types: Api.MessageType[] }>()
 const emit = defineEmits(['success'])

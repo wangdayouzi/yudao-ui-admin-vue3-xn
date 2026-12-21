@@ -1,7 +1,7 @@
 import * as KnowledgeDocumentApi from '@/api/pms/kb/content/document'
 import * as KnowledgeFolderApi from '@/api/pms/kb/content/folder'
 import * as KnowledgeLibraryApi from '@/api/pms/kb/library'
-import { PmsKnowledgeRootId } from '@/views/pms/kb/utils/constants'
+import { PmsKnowledgeRootId } from '@/utils/constants/biz-pms-enum'
 import { getEnabledNumberRules, getKnowledgeNumberRules } from '@/api/infra/number-rule'
 
 /** 按文档所在的一级目录覆盖规则、知识库默认规则依次判断。 */

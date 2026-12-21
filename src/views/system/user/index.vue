@@ -175,7 +175,7 @@
             label="创建时间"
             align="center"
             prop="createTime"
-            :formatter="dateFormatter"
+            :formatter="dateTimeColumnFormatter"
             width="180"
           />
           <el-table-column label="操作" align="center" width="160">
@@ -253,19 +253,20 @@
 </template>
 <script lang="ts" setup>
 import { ElMessageBox } from 'element-plus'
-import { DICT_TYPE, getIntDictOptions } from '@/utils/dict'
+import { DICT_TYPE } from '@/utils/constants'
+import { getIntDictOptions } from '@/utils/dict'
 import { checkPermi, checkRole } from '@/utils/permission'
 import { getTenantId, getVisitTenantId } from '@/utils/auth'
-import { dateFormatter } from '@/utils/formatTime'
+import { dateTimeColumnFormatter } from '@/utils/date'
 import download from '@/utils/download'
 import { CommonStatusEnum } from '@/utils/constants'
 import * as UserApi from '@/api/system/user'
-import UserForm from './UserForm.vue'
+import UserForm from './modules/form.vue'
 import UserTenantTransferForm from './UserTenantTransferForm.vue'
-import UserImportForm from './UserImportForm.vue'
-import UserAssignRoleForm from './UserAssignRoleForm.vue'
+import UserImportForm from './modules/import-form.vue'
+import UserAssignRoleForm from './modules/assign-role-form.vue'
 import UserAssignRoleBatchForm from './UserAssignRoleBatchForm.vue'
-import DeptTreeSelect from '@/views/system/dept/components/DeptTreeSelect.vue'
+import DeptTreeSelect from '@/views/system/dept/components/dept-tree-select.vue'
 
 defineOptions({ name: 'SystemUser' })
 

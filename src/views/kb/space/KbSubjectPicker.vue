@@ -112,7 +112,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Dialog } from '@/components/Dialog'
+import { Dialog } from '@/components/dialog'
 import request from '@/config/axios'
 import type { KbGrant, KbOrganization } from '@/api/kb/space'
 

@@ -60,7 +60,7 @@
         <el-tab-pane label="文件夹" name="FOLDER" />
         <el-tab-pane label="文档" name="DOCUMENT" />
       </el-tabs>
-      <el-table v-loading="loading" :data="kind === 'review' ? pageReviews : nodes">
+      <el-table v-loading="loading" :data="tableRows">
         <el-table-column label="名称" min-width="220">
           <template #default="{ row }">
             <el-button link type="primary" @click="showRow(row)">{{ row.title }}</el-button>
@@ -215,6 +215,9 @@ const filteredReviews = computed(() => {
     (!keyword || row.title.toLowerCase().includes(keyword) || row.number?.toLowerCase().includes(keyword))
   )
 })
+const tableRows = computed<(ReviewSummary | PersonalItem)[]>(() =>
+  kind.value === 'review' ? pageReviews.value : nodes.value
+)
 const pageReviews = computed(() =>
   filteredReviews.value.slice((pageNo.value - 1) * pageSize.value, pageNo.value * pageSize.value)
 )

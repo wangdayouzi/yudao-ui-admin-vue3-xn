@@ -16,7 +16,7 @@
           <span v-else>-</span>
         </template>
       </el-table-column>
-      <el-table-column :formatter="dateFormatter" align="center" label="创建时间" prop="createTime" width="160" />
+      <el-table-column :formatter="dateTimeColumnFormatter" align="center" label="创建时间" prop="createTime" width="160" />
     </el-table>
     <div v-if="fileList.length === 0 && !loading" class="text-center py-20px text-gray-400">暂无文件</div>
 
@@ -34,7 +34,7 @@
           <template #default="scope">{{ formatFileSize(scope.row.fileSize) }}</template>
         </el-table-column>
         <el-table-column align="center" label="变更说明" prop="changeDescription" show-overflow-tooltip min-width="120" />
-        <el-table-column :formatter="dateFormatter" align="center" label="上传时间" prop="createTime" width="160" />
+        <el-table-column :formatter="dateTimeColumnFormatter" align="center" label="上传时间" prop="createTime" width="160" />
         <el-table-column align="center" label="操作" width="180">
           <template #default="scope">
             <el-button link type="primary" @click="openEditor(scope.row)">在线编辑</el-button>
@@ -47,7 +47,7 @@
 </template>
 
 <script lang="ts" setup>
-import { dateFormatter } from '@/utils/formatTime'
+import { dateTimeColumnFormatter } from '@/utils/date'
 import { useRouter } from 'vue-router'
 import * as AmfApi from '@/api/amf/index'
 

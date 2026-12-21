@@ -42,7 +42,7 @@
               <el-table-column label="变更说明" show-overflow-tooltip min-width="100">
                 <template #default="{ row: v }">{{ v.changeDescription || '-' }}</template>
               </el-table-column>
-              <el-table-column :formatter="dateFormatter" label="上传时间" width="160" />
+              <el-table-column :formatter="dateTimeColumnFormatter" label="上传时间" width="160" />
               <el-table-column label="操作" width="110" align="center">
                 <template #default="{ row: v }">
                   <el-button link type="primary" size="small" @click="openVersionEditor(v)">编辑</el-button>
@@ -61,7 +61,7 @@
           <span v-else class="text-gray-400 text-12px">-</span>
         </template>
       </el-table-column>
-      <el-table-column :formatter="dateFormatter" label="创建时间" width="160" align="center" />
+      <el-table-column :formatter="dateTimeColumnFormatter" label="创建时间" width="160" align="center" />
       <el-table-column label="操作" width="240" align="center" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" size="small" @click="scrollToUpload">上传新版本</el-button>
@@ -78,7 +78,7 @@
 </template>
 
 <script lang="ts" setup>
-import { dateFormatter } from '@/utils/formatTime'
+import { dateTimeColumnFormatter } from '@/utils/date'
 import { useRouter } from 'vue-router'
 import * as AmfApi from '@/api/amf/index'
 import type { UploadProps, UploadRawFile, UploadUserFile } from 'element-plus'
@@ -113,8 +113,8 @@ const loadFiles = async () => {
 }
 
 // load versions on expand
-const onExpand = async (row: any, expandedRows: any[]) => {
-  if (expandedRows.includes(row) && !row._versions?.length) {
+const onExpand = async (row: any, expandedRows: any[] | boolean) => {
+  if (Array.isArray(expandedRows) && expandedRows.includes(row) && !row._versions?.length) {
     row._loading = true
     try { row._versions = await AmfApi.getFileVersionList(row.id) }
     finally { row._loading = false }

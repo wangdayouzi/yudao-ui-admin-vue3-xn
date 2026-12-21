@@ -439,7 +439,7 @@ import type {
   BasMailRecipient
 } from '@/api/form/bas-application'
 import download from '@/utils/download'
-import { formatDate } from '@/utils/formatTime'
+import { formatDate } from '@/utils/date'
 import { generateUUID } from '@/utils'
 import { checkPermi } from '@/utils/permission'
 

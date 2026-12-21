@@ -47,16 +47,16 @@
 
 <script lang="ts" setup>
 import * as KnowledgeDocumentShareApi from '@/api/pms/kb/interaction/share'
-import { FilePreview } from '@/components/FilePreview'
+import { FilePreview } from '@/components/file-preview'
 import KnowledgeOfficePreview from '../KnowledgeOfficePreview.vue'
 import KnowledgeMarkdownPreview from '../KnowledgeMarkdownPreview.vue'
-import { isPmsKnowledgeOfficeFile, PmsKnowledgeDocumentType } from '@/views/pms/kb/utils/constants'
+import { isPmsKnowledgeOfficeFile, PmsKnowledgeDocumentType } from '@/utils/constants/biz-pms-enum'
 
 defineOptions({ name: 'PmsKnowledgeDocumentShare' })
 
 const route = useRoute() // 当前路由
 const loading = ref(false) // 数据加载中
-const document = ref<KnowledgeDocumentShareApi.PmsKnowledgeDocumentSharePublicVO>() // 共享文档详情
+const document = ref<KnowledgeDocumentShareApi.PmsKnowledgeDocumentSharePublicRespVO>() // 共享文档详情
 const accessCode = ref('')
 const accessError = ref('')
 const isOfficeFile = computed(() => isPmsKnowledgeOfficeFile(document.value?.fileType))

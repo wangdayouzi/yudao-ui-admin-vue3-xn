@@ -394,7 +394,7 @@
 <script setup lang="ts">
 import download from '@/utils/download'
 import type { FormInstance, FormRules } from 'element-plus'
-import { formatDate } from '@/utils/formatTime'
+import { formatDate } from '@/utils/date'
 import { permissionLabel, permissionName } from './permissions'
 import FieldHelp from './FieldHelp.vue'
 import { generateUUID } from '@/utils'

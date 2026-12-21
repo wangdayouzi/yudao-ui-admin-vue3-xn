@@ -46,7 +46,7 @@
                         <el-table-column label="变更说明" show-overflow-tooltip min-width="120">
                           <template #default="{ row: v }">{{ v.changeDescription || '-' }}</template>
                         </el-table-column>
-                        <el-table-column :formatter="dateFormatter" label="上传时间" prop="createTime" width="150" align="center" />
+                        <el-table-column :formatter="dateTimeColumnFormatter" label="上传时间" prop="createTime" width="150" align="center" />
                         <el-table-column label="操作" width="160" align="center">
                           <template #default="{ row: v }">
                             <el-button link size="small" type="primary" @click="previewVersion(v)">预览</el-button>
@@ -62,8 +62,8 @@
                 <el-table-column label="最新版本" width="120" align="center">
                   <template #default="{ row: f }"><el-tag v-if="f.fileVersion" size="small" type="success">{{ f.fileVersion }}</el-tag></template>
                 </el-table-column>
-                <el-table-column :formatter="dateFormatter2" label="签字生效日期" prop="effectiveDate" width="120" align="center" />
-                <el-table-column :formatter="dateFormatter" label="上传时间" prop="createTime" width="150" align="center" />
+                <el-table-column :formatter="dateColumnFormatter" label="签字生效日期" prop="effectiveDate" width="120" align="center" />
+                <el-table-column :formatter="dateTimeColumnFormatter" label="上传时间" prop="createTime" width="150" align="center" />
                 <el-table-column label="操作" width="260" align="center">
                   <template #default="{ row: f }">
                     <el-button link size="small" type="primary" @click="uploadNewFileVersion(row, f)">上传新版本</el-button>
@@ -87,8 +87,8 @@
         <el-table-column align="center" label="基质类型" prop="matrixType" show-overflow-tooltip />
         <el-table-column align="center" label="SD" prop="sd" show-overflow-tooltip width="80" />
         <el-table-column align="center" label="申办方" prop="sponsor" show-overflow-tooltip min-width="120" />
-        <el-table-column :formatter="dateFormatter2" align="center" label="签字生效日期" prop="effectiveDate" width="120" />
-        <el-table-column :formatter="dateFormatter" align="center" label="创建时间" prop="createTime" width="170" />
+        <el-table-column :formatter="dateColumnFormatter" align="center" label="签字生效日期" prop="effectiveDate" width="120" />
+        <el-table-column :formatter="dateTimeColumnFormatter" align="center" label="创建时间" prop="createTime" width="170" />
         <el-table-column align="center" label="操作" width="200" fixed="right">
           <template #default="scope">
             <el-button v-hasPermi="['amf:business:update']" link type="primary" @click="openForm('update', scope.row.id)">修改</el-button>
@@ -171,12 +171,12 @@
 </template>
 
 <script lang="ts" setup>
-import { dateFormatter, dateFormatter2 } from '@/utils/formatTime'
+import { dateTimeColumnFormatter, dateColumnFormatter } from '@/utils/date'
 import * as AmfApi from '@/api/amf/index'
 import AmfBusinessForm from './AmfBusinessForm.vue'
 import { useRouter } from 'vue-router'
 import type { UploadRawFile, UploadProps } from 'element-plus'
-import { dateShortcuts } from '@/utils/formatTime'
+import { dateShortcuts } from '@/utils/date'
 
 defineOptions({ name: 'AmfBusiness' })
 
@@ -221,16 +221,16 @@ const resetQuery = () => { queryFormRef.value.resetFields(); handleQuery() }
 const toggleRowExpand = (row: any) => tableRef.value?.toggleRowExpansion(row)
 const collapseAll = () => list.value.forEach(row => tableRef.value?.toggleRowExpansion(row, false))
 
-const onExpand = async (row: any, expandedRows: any[]) => {
-  if (expandedRows.includes(row) && (!row._files || row._files.length === 0)) {
+const onExpand = async (row: any, expandedRows: any[] | boolean) => {
+  if (Array.isArray(expandedRows) && expandedRows.includes(row) && (!row._files || row._files.length === 0)) {
     row._fileLoading = true
     try { row._files = (await AmfApi.getFileList(row.id!)).map((f: any) => ({ ...f, _verLoading: false, _versions: [] })) }
     finally { row._fileLoading = false }
   }
 }
 
-const onFileExpand = async (fileRow: any, expandedRows: any[]) => {
-  if (expandedRows.includes(fileRow) && (!fileRow._versions || fileRow._versions.length === 0)) {
+const onFileExpand = async (fileRow: any, expandedRows: any[] | boolean) => {
+  if (Array.isArray(expandedRows) && expandedRows.includes(fileRow) && (!fileRow._versions || fileRow._versions.length === 0)) {
     fileRow._verLoading = true
     try { fileRow._versions = await AmfApi.getFileVersionList(fileRow.id) }
     finally { fileRow._verLoading = false }
@@ -316,9 +316,10 @@ const refreshFiles = async () => {
     try {
       biz._files = (await AmfApi.getFileList(biz.id!)).map((f: any) => ({ ...f, _verLoading: false, _versions: [] }))
       // 如果上传新版本时对应文件已展开版本列表，自动刷新版本数据
-      if (uploadTargetFile.value) {
-        const targetFile = biz._files.find((f: any) => f.id === uploadTargetFile.value.id)
-        if (targetFile) {
+      const fileId = uploadTargetFile.value?.id
+      if (fileId != null) {
+        const targetFile = biz._files.find((f: any) => f.id === fileId)
+        if (targetFile?.id != null) {
           targetFile._versions = await AmfApi.getFileVersionList(targetFile.id)
         }
       }

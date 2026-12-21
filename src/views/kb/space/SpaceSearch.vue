@@ -313,7 +313,7 @@ import {
   type AttributeDefinition,
   type ReviewResult
 } from '@/api/kb/metadata'
-import UserSelect from '@/views/system/user/components/UserSelect.vue'
+import UserSelect from '@/views/system/user/components/user-select.vue'
 import type { KbSpace } from '@/api/kb/space'
 import { kbTime } from './kbTime'
 import { multiText } from './kbAttributes'

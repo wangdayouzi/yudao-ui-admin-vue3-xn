@@ -54,7 +54,7 @@
         ></el-table-column
       >
       <el-table-column prop="errorMessage" label="失败原因" min-width="240" show-overflow-tooltip />
-      <el-table-column prop="createTime" label="创建时间" :formatter="dateFormatter" width="180" />
+      <el-table-column prop="createTime" label="创建时间" :formatter="dateTimeColumnFormatter" width="180" />
       <el-table-column label="操作" width="110" fixed="right"
         ><template #default="scope"
           ><el-button link type="primary" @click="detail(scope.row.id)">查看消息</el-button></template
@@ -106,10 +106,10 @@
 <script setup lang="ts">
 import * as Api from '@/api/system/dingtalk'
 import * as UserApi from '@/api/system/user'
-import { dateFormatter } from '@/utils/formatTime'
+import { dateTimeColumnFormatter } from '@/utils/date'
 import MessagePreview from '../components/MessagePreview.vue'
 defineOptions({ name: 'SystemDingTalkLog' })
-const users = ref<UserApi.UserVO[]>([])
+const users = ref<UserApi.UserSimpleRespVO[]>([])
 const list = ref<Api.MessageLog[]>([])
 const total = ref(0)
 const loading = ref(false)

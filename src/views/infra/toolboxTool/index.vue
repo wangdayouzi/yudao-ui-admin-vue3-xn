@@ -97,7 +97,7 @@
         align="center"
         prop="createTime"
         width="180"
-        :formatter="dateFormatter"
+        :formatter="dateTimeColumnFormatter"
       />
       <el-table-column label="操作" align="center" width="150">
         <template #default="scope">
@@ -133,8 +133,9 @@
   <ToolboxToolForm ref="formRef" @success="getList" />
 </template>
 <script lang="ts" setup>
-import { dateFormatter } from '@/utils/formatTime'
-import { DICT_TYPE, getDictOptions } from '@/utils/dict'
+import { dateTimeColumnFormatter } from '@/utils/date'
+import { DICT_TYPE } from '@/utils/constants'
+import { getDictOptions } from '@/utils/dict'
 import * as ToolboxToolApi from '@/api/infra/toolboxTool'
 import ToolboxToolForm from './ToolboxToolForm.vue'
 

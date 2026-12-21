@@ -545,7 +545,7 @@ const reset = () => {
   tableRef.value?.clearSort()
   return search()
 }
-const sortDate = ({ prop, order }: { prop: string; order: string | null }) => {
+const sortDate = ({ prop, order }: { prop: string | null; order: string | null }) => {
   filter.dateOrder =
     prop === 'appointmentDate' && order ? (order === 'ascending' ? 'asc' : 'desc') : ''
   return search()

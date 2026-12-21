@@ -58,7 +58,7 @@ const dialogVisible = ref(false) // 弹窗的是否展示
 const formLoading = ref(false) // 表单的加载中：1）打开时的数据加载；2）提交的按钮禁用
 const formRef = ref() // 表单 Ref
 const users = ref<UserApi.UserVO[]>([]) // 选中的用户
-const roleList = ref([] as RoleApi.RoleVO[]) // 角色列表
+const roleList = ref([] as RoleApi.RoleRespVO[]) // 角色列表
 const formData = ref({
   // 操作方式：add - 追加；replace - 覆盖；remove - 移除
   mode: 'add',

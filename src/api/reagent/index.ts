@@ -152,7 +152,7 @@ export const syncReagentChain = (param?: string) => {
 
 // ==================== 领用台账 API ====================
 
-export const getSampleLoanPage = (params: any): Promise<PageResult<SampleLoanVO[]>> => {
+export const getSampleLoanPage = (params: any): Promise<PageResult<SampleLoanVO>> => {
   return request.get({ url: '/reagent/sample-loan/page', params })
 }
 
@@ -330,7 +330,7 @@ export interface ReagentLabelPrintVO {
 export const getLabelPrintByBasId = (params: {
   basId: string
   pageNo: number
-}): Promise<PageResult<ReagentLabelPrintVO[]>> => {
+}): Promise<PageResult<ReagentLabelPrintVO>> => {
   return request.get({ url: '/reagent/label-print/query', params })
 }
 

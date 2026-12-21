@@ -48,7 +48,7 @@
       <el-table-column
         prop="sendAfter"
         label="计划发送时间"
-        :formatter="dateFormatter"
+        :formatter="dateTimeColumnFormatter"
         width="180"
       />
       <el-table-column prop="errorMessage" label="说明" min-width="220" show-overflow-tooltip />
@@ -186,7 +186,7 @@
 <script setup lang="ts">
 import * as Api from '@/api/system/dingtalk'
 import MessagePreview from '../components/MessagePreview.vue'
-import { dateFormatter, formatDate } from '@/utils/formatTime'
+import { dateTimeColumnFormatter, formatDate } from '@/utils/date'
 import type { FormInstance } from 'element-plus'
 
 defineOptions({ name: 'SystemDingTalkNotification' })

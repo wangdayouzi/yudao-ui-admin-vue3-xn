@@ -818,7 +818,7 @@ const search = () => {
   query.pageNo = 1
   getList()
 }
-const changeSort = ({ prop, order }: { prop: string; order: string | null }) => {
+const changeSort = ({ prop, order }: { prop: string | null; order: string | null }) => {
   query.sortField = order && (prop === 'deadline' || prop === 'createTime') ? prop : undefined
   query.sortOrder = query.sortField ? (order === 'ascending' ? 'asc' : 'desc') : undefined
   search()

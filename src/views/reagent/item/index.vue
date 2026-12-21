@@ -158,7 +158,7 @@
 
 <script lang="ts" setup>
 import * as BasicDataApi from '@/api/reagent/basicData'
-import { formatDate } from '@/utils/formatTime'
+import { formatDate } from '@/utils/date'
 
 defineOptions({ name: 'ReagentItem' })
 
