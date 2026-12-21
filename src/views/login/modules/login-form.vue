@@ -167,6 +167,7 @@ import LoginFormTitle from '../components/login-form-title.vue'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
 
 import { useIcon } from '@/hooks/web/useIcon'
+import { useValidator } from '@/hooks/web/useValidator'
 
 import * as authUtil from '@/utils/auth'
 import { buildSocialRedirectUri } from '@/utils/social'
@@ -176,6 +177,7 @@ import { LoginStateEnum, resolveLoginRedirect, useLoginState } from '../use-logi
 defineOptions({ name: 'LoginForm' })
 
 const { t } = useI18n()
+const { required } = useValidator()
 const message = useMessage()
 const iconAvatar = useIcon({ icon: 'ep:avatar' })
 const iconLock = useIcon({ icon: 'ep:lock' })
@@ -199,9 +201,9 @@ const passwordSetupForm = reactive({
 const getShow = computed(() => unref(getLoginState) === LoginStateEnum.LOGIN)
 
 const LoginRules = {
-  tenantName: [required],
-  username: [required],
-  password: [required]
+  tenantName: [required()],
+  username: [required()],
+  password: [required()]
 }
 const loginData = reactive({
   isShowPassword: false,
