@@ -1,5 +1,7 @@
 <!-- 工作台页 -->
 <script lang="ts" setup>
+import { checkPermi } from '@/utils/permission'
+import { useUserStore } from '@/store/modules/user'
 import { ElMessageBox } from 'element-plus'
 import type { PmsProjectMemberRespVO } from '@/api/pms/pm/project/member'
 import type {
@@ -217,20 +219,30 @@ async function getMemberOptions(projectId: number, visible: boolean) {
 }
 
 /** 修改工作项状态 */
-async function handleStatusChange(item: PmsWorkbenchWorkItemRespVO) {
+const savingStatus = ref<number>()
+const currentUser = useUserStore()
+function statusLock(item: PmsWorkbenchWorkItemRespVO) {
+  if (!item.writeStatus || !checkPermi(['pms:pm:work-item:update'])) return '只读'
+  if (item.submittedBy && item.reviewerId !== currentUser.getUser.id) return '等待验收人处理'
+  return ''
+}
+async function handleStatusChange(item: PmsWorkbenchWorkItemRespVO, next: number) {
+  if (savingStatus.value || next === item.statusId) return
+  savingStatus.value = item.id
   cancelQuickEdit()
   try {
-    const target = statusOptionMap.value[getWorkItemOptionKey(item)]?.find(
-      (x) => x.id === item.statusId
-    )
+    const target = statusOptionMap.value[getWorkItemOptionKey(item)]?.find((x) => x.id === next)
     const reason =
       (item.submittedBy || item.status === 3) && target?.statusType !== 3
         ? (await ElMessageBox.prompt('请填写退回或重开原因', '任务变更', { inputPattern: /\S/ }))
             .value
         : undefined
-    await updateWorkItemStatus(item.id, item.statusId, item.revision, undefined, reason)
+    await updateWorkItemStatus(item.id, next, item.revision, undefined, reason)
     message.success('状态已更新')
+  } catch (err) {
+    if (err !== 'cancel' && err !== 'close') throw err
   } finally {
+    savingStatus.value = undefined
     await handleRefresh()
   }
 }
@@ -307,8 +319,6 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <DocAlert title="PMS 手册（功能开启）" url="https://doc.iocoder.cn/pms/build/" />
-
   <!-- 搜索 -->
   <ContentWrap>
     <el-form
@@ -321,7 +331,7 @@ onBeforeUnmount(() => {
       <el-form-item label="项目" prop="projectId">
         <ProjectSelect v-model="queryParams.projectId" @change="handleProjectChange" />
       </el-form-item>
-      <el-form-item label="事项" prop="name">
+      <el-form-item label="任务" prop="name">
         <el-input
           v-model="queryParams.name"
           class="!w-240px"
@@ -352,7 +362,7 @@ onBeforeUnmount(() => {
           />
         </el-select>
       </el-form-item>
-      <el-form-item v-if="queryParams.projectId" label="迭代" prop="iterationId">
+      <el-form-item v-if="queryParams.projectId" label="阶段" prop="iterationId">
         <IterationSelect
           v-model="queryParams.iterationId"
           :project-id="queryParams.projectId"
@@ -410,14 +420,46 @@ onBeforeUnmount(() => {
       :data="workItemList"
       :show-overflow-tooltip="true"
     >
-      <el-table-column align="center" label="ID" width="90">
-        <template #default="scope">#{{ scope.row.serialNumber }}</template>
+      <el-table-column fixed="left" label="任务 / 所属项目" min-width="235">
+        <template #default="{ row }">
+          <el-button link type="primary" @click="handleDetail(row)">{{ row.name }}</el-button>
+          <div class="mt-4px text-12px text-[var(--el-text-color-secondary)]"
+            >{{ row.projectName }} · #{{ row.serialNumber }}</div
+          >
+        </template>
       </el-table-column>
-      <el-table-column label="标题" min-width="240">
-        <template #default="scope">
-          <el-button link type="primary" @click="handleDetail(scope.row)">
-            {{ scope.row.name }}
-          </el-button>
+      <el-table-column fixed="left" label="修改状态" width="168">
+        <template #default="{ row }">
+          <div v-if="statusLock(row)"
+            >{{ row.statusName }}<small class="block">{{ statusLock(row) }}</small></div
+          >
+          <el-select
+            v-else
+            :aria-label="'修改状态 ' + row.name"
+            :model-value="row.statusId"
+            :disabled="!!savingStatus"
+            :loading="savingStatus === row.id"
+            @visible-change="getStatusOptions(row, $event)"
+            @change="handleStatusChange(row, $event)"
+          >
+            <el-option
+              v-for="option in getStatusOptionList(row)"
+              :key="option.id"
+              :value="option.id"
+              :disabled="
+                option.id === row.statusId ||
+                (option.systemCode === 'REVIEW' &&
+                  (!row.reviewerId ||
+                    row.status === 3 ||
+                    row.assigneeUserId !== currentUser.getUser.id)) ||
+                (option.statusType === 3 &&
+                  !!row.reviewerId &&
+                  !row.submittedBy &&
+                  row.status !== 3)
+              "
+              :label="option.name"
+            />
+          </el-select>
         </template>
       </el-table-column>
       <el-table-column align="center" label="优先级" width="120">
@@ -446,33 +488,6 @@ onBeforeUnmount(() => {
           <span v-else>
             {{ getDictLabel(DICT_TYPE.PMS_WORK_ITEM_PRIORITY, scope.row.priority) }}
           </span>
-        </template>
-      </el-table-column>
-      <el-table-column align="center" label="状态" width="140">
-        <template #default="scope">
-          <el-select
-            v-if="isQuickEditing(scope.row, 'statusId')"
-            v-model="scope.row.statusId"
-            @blur="cancelQuickEdit"
-            @visible-change="getStatusOptions(scope.row, $event)"
-            @change="handleStatusChange(scope.row)"
-            @keyup.esc.stop="cancelQuickEdit"
-          >
-            <el-option
-              v-for="status in getStatusOptionList(scope.row)"
-              :key="status.id"
-              :label="status.name"
-              :value="status.id"
-            />
-          </el-select>
-          <el-button
-            v-else-if="scope.row.writeStatus"
-            link
-            @click="startQuickEdit(scope.row, 'statusId')"
-          >
-            {{ scope.row.statusName }}
-          </el-button>
-          <span v-else>{{ scope.row.statusName }}</span>
         </template>
       </el-table-column>
       <el-table-column label="处理人" min-width="150">
@@ -505,7 +520,7 @@ onBeforeUnmount(() => {
         </template>
       </el-table-column>
       <el-table-column label="创建人" min-width="120" prop="creatorUserName" />
-      <el-table-column label="所属项目" min-width="180" prop="projectName" />
+
       <el-table-column align="center" label="截止日期" width="190">
         <template #default="scope">
           <el-date-picker

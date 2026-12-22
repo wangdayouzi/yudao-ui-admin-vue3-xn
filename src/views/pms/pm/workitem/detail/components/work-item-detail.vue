@@ -243,6 +243,24 @@ defineExpose({ open })
               #{{ workItem?.serialNumber }} {{ workItem?.name }}
             </h2>
           </div>
+          <div v-if="workItem" class="mt-12px flex flex-wrap items-center gap-12px">
+            <strong>{{ canUpdate ? '修改状态' : '任务状态' }}</strong>
+            <WorkItemStatusSelect
+              v-if="canUpdate"
+              :model-value="workItem.statusId"
+              class="!w-148px"
+              :project-id="workItem.projectId"
+              :work-item-type="workItem.type"
+              @change="handleQuickStatusChange"
+            />
+            <el-tag v-else :type="getWorkItemStatusTagType(workItem.status)">{{
+              workItem.statusName
+            }}</el-tag>
+            <span>负责人 {{ workItem.assigneeUserName || '未分配' }}</span>
+            <span>截止 {{ workItem.endTime ? formatDateTime(workItem.endTime) : '未设置' }}</span>
+            <el-tag v-if="workItem.milestone" type="warning">里程碑</el-tag>
+            <el-tag v-if="workItem.requireFile" type="info">需上传成果</el-tag>
+          </div>
           <div class="mt-10px flex flex-wrap items-center gap-8px">
             <el-tag
               v-for="label in workItem?.labels || []"
@@ -380,32 +398,6 @@ defineExpose({ open })
           <el-collapse v-model="expandedPanels">
             <el-collapse-item name="basic" title="基础信息">
               <div class="flex flex-col gap-2px">
-                <div
-                  class="grid min-h-42px grid-cols-[86px_minmax(0,1fr)] items-center gap-12px text-13px"
-                >
-                  <span class="text-[var(--el-text-color-secondary)]">状态</span>
-                  <WorkItemStatusSelect
-                    v-if="workItem && canUpdate && isInlineEditing('statusId')"
-                    v-model="workItem.statusId"
-                    class="!w-100%"
-                    :project-id="workItem.projectId"
-                    :work-item-type="workItem.type"
-                    @change="handleQuickStatusChange"
-                    @blur="cancelInlineEditing"
-                    @keyup.esc.stop="cancelInlineEditing"
-                  />
-                  <el-button
-                    v-else-if="workItem && canUpdate"
-                    class="min-w-0 !justify-start !px-0 font-500"
-                    link
-                    @click="startInlineEditing('statusId')"
-                  >
-                    {{ workItem.statusName }}
-                  </el-button>
-                  <el-tag v-else class="w-fit" :type="getWorkItemStatusTagType(workItem?.status)">
-                    {{ workItem?.statusName }}
-                  </el-tag>
-                </div>
                 <div
                   class="grid min-h-42px grid-cols-[86px_minmax(0,1fr)] items-center gap-12px text-13px"
                 >

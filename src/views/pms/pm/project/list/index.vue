@@ -1,6 +1,5 @@
 <!-- 项目列表页 -->
 <script lang="ts" setup>
-import type { EChartsOption } from 'echarts'
 import type { FormInstance } from 'element-plus'
 
 import type {
@@ -13,7 +12,6 @@ import type { PmsProjectGroupRespVO } from '@/api/pms/pm/project/group'
 import {
   archiveProject,
   getFavoriteProjectList,
-  getProjectOverview,
   getProjectPage,
   recycleProject
 } from '@/api/pms/pm/project'
@@ -22,21 +20,15 @@ import { getProjectGroupList, moveProjectToGroup } from '@/api/pms/pm/project/gr
 import { exitProject } from '@/api/pms/pm/project/member'
 import { Echart } from '@/components/echart'
 import { parseId } from '@/utils'
-import { formatDate, dateTimeColumnFormatter } from '@/utils/date'
+import { formatDate } from '@/utils/date'
 import { checkPermi } from '@/utils/permission'
 import {
-  DICT_TYPE,
   PmsProjectGroupType,
   PmsProjectSceneType,
   PmsProjectSortType,
   PmsProjectStatus
 } from '@/utils/constants'
-import { getDictLabel } from '@/utils/dict'
-import {
-  formatProjectCompletionRate,
-  formatProjectTypeShort,
-  formatProjectWorkItemCounts
-} from '@/views/pms/pm/utils'
+import { formatProjectCompletionRate } from '@/views/pms/pm/utils'
 
 import { ProjectForm } from '../components'
 import ProjectGroupList from './modules/group/project-group-list.vue'
@@ -84,27 +76,6 @@ const movableGroupList = computed(() =>
   groupList.value.filter((group) => group.type !== PmsProjectGroupType.ALL)
 )
 
-/** 生成星标项目近十四日完成趋势图配置 */
-function getFavoriteTrendChartOptions(project: FavoriteProject): EChartsOption {
-  const trends = project.completedTrends || []
-  return {
-    animation: false,
-    grid: { top: 8, right: 8, bottom: 8, left: 8 },
-    xAxis: { type: 'category', show: false, data: trends.map((item) => item.date.slice(5)) },
-    yAxis: { type: 'value', show: false, minInterval: 1 },
-    series: [
-      {
-        type: 'line',
-        smooth: true,
-        symbol: 'none',
-        data: trends.map((item) => item.count),
-        lineStyle: { width: 2, color: '#409eff' },
-        areaStyle: { color: 'rgba(64, 158, 255, 0.12)' }
-      }
-    ]
-  }
-}
-
 /** 根据路由页签参数获得项目范围 */
 function getProjectSceneByRoute() {
   const tabs = typeof route.query.tabs === 'string' ? route.query.tabs : undefined
@@ -128,13 +99,7 @@ async function handleRefresh() {
 async function getFavoriteList() {
   favoriteLoading.value = true
   try {
-    const projects = await getFavoriteProjectList()
-    favoriteProjectList.value = await Promise.all(
-      projects.map(async (project) => ({
-        ...project,
-        completedTrends: (await getProjectOverview(project.id)).completedTrends
-      }))
-    )
+    favoriteProjectList.value = await getFavoriteProjectList()
   } finally {
     favoriteLoading.value = false
   }
@@ -313,15 +278,16 @@ onMounted(async () => {
   await Promise.all([handleRefresh(), getFavoriteList()])
   initialized.value = true
 })
+const stateNames: Record<string, string> = {
+  ACTIVE: '进行中',
+  PAUSED: '已暂停',
+  FINISHED: '已完成',
+  STOPPED: '已终止'
+}
 </script>
 
 <template>
-  <DocAlert
-    title="【PMS】项目中心、工作台与项目管理"
-    url="https://doc.iocoder.cn/pms/pm/project/"
-  />
-
-  <ContentWrap v-loading="favoriteLoading">
+  <ContentWrap v-if="favoriteProjectList.length" v-loading="favoriteLoading">
     <!-- 星标项目 -->
     <div class="mb-16px flex items-baseline gap-12px">
       <span class="text-16px font-600">星标项目</span>
@@ -346,23 +312,14 @@ onMounted(async () => {
           <div class="truncate font-500 text-[var(--el-color-primary)]">
             {{ project.name }}
           </div>
-          <div class="mt-4px truncate text-12px text-[var(--el-text-color-secondary)]">
-            {{
-              project.description ||
-              `${getDictLabel(DICT_TYPE.PMS_PROJECT_TYPE, project.type)} · 暂无项目描述`
-            }}
+          <div class="mt-4px truncate text-12px text-[var(--el-text-color-secondary)]"
+            >{{ project.description || '点击进入项目' }}
           </div>
           <el-progress
             class="mt-10px"
             :percentage="formatProjectCompletionRate(project)"
             :stroke-width="5"
             :show-text="false"
-          />
-          <Echart
-            v-if="project.completedTrends"
-            class="mt-6px"
-            :height="56"
-            :options="getFavoriteTrendChartOptions(project)"
           />
         </div>
         <el-tooltip content="取消星标" placement="top">
@@ -425,7 +382,6 @@ onMounted(async () => {
         </div>
       </div>
     </div>
-    <el-empty v-else :image-size="72" description="暂无星标项目" />
   </ContentWrap>
 
   <ContentWrap>
@@ -515,30 +471,41 @@ onMounted(async () => {
               >
                 {{ scope.row.name }}
               </div>
-              <el-tag effect="plain" size="small" type="info">
-                {{ formatProjectTypeShort(scope.row.type) }}
-              </el-tag>
             </div>
           </div>
         </template>
       </el-table-column>
       <el-table-column label="项目状态" width="100">
-        <template #default="{row}">{{({ACTIVE:'进行中',PAUSED:'已暂停',FINISHED:'已完成',STOPPED:'已终止'} as Record<string,string>)[row.projectState]}}</template>
+        <template #default="{ row }"
+          ><el-tag :type="row.projectState === 'ACTIVE' ? 'primary' : 'info'">{{
+            stateNames[row.projectState] || '进行中'
+          }}</el-tag></template
+        >
       </el-table-column>
-      <el-table-column label="完成度" min-width="200">
-        <template #default="scope">
-          <div class="flex items-center gap-12px">
+      <el-table-column label="任务进度" min-width="190">
+        <template #default="{ row }">
+          <div
+            v-if="
+              row.pendingWorkItemCount + row.processingWorkItemCount + row.completedWorkItemCount
+            "
+          >
+            <div class="mb-6px flex justify-between text-12px"
+              ><span
+                >已完成 {{ row.completedWorkItemCount }} /
+                {{
+                  row.pendingWorkItemCount +
+                  row.processingWorkItemCount +
+                  row.completedWorkItemCount
+                }}</span
+              ><span>{{ formatProjectCompletionRate(row) }}%</span></div
+            >
             <el-progress
-              class="flex-1"
-              :percentage="formatProjectCompletionRate(scope.row)"
+              :percentage="formatProjectCompletionRate(row)"
               :show-text="false"
+              :stroke-width="6"
             />
-            <el-tooltip content="已完成 / 未开始 / 进行中" placement="top">
-              <span class="whitespace-nowrap text-12px text-[var(--el-text-color-secondary)]">
-                {{ formatProjectWorkItemCounts(scope.row) }}
-              </span>
-            </el-tooltip>
           </div>
+          <span v-else class="text-12px text-[var(--el-text-color-secondary)]">暂无可见任务</span>
         </template>
       </el-table-column>
       <el-table-column align="center" label="截止时间" prop="endTime" width="140">
@@ -548,13 +515,6 @@ onMounted(async () => {
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column
-        :formatter="dateTimeColumnFormatter"
-        align="center"
-        label="创建时间"
-        prop="createTime"
-        width="170"
-      />
       <el-table-column label="管理员" min-width="140">
         <template #default="scope">{{ scope.row.adminNames.join('、') }}</template>
       </el-table-column>
@@ -572,8 +532,27 @@ onMounted(async () => {
           <el-switch :model-value="scope.row.favoriteStatus" @change="handleCollect(scope.row)" />
         </template>
       </el-table-column>
-      <el-table-column align="center" fixed="right" label="操作" width="76">
+      <el-table-column align="center" fixed="right" label="操作" width="182">
         <template #default="scope">
+          <el-button
+            link
+            type="primary"
+            @click="
+              push({
+                name: 'PmsProjectDetail',
+                params: { id: scope.row.id },
+                query: { tabs: 'task' }
+              })
+            "
+            >任务看板</el-button
+          >
+          <el-button
+            v-if="scope.row.adminStatus && checkPermi(['pms:pm:project:update'])"
+            link
+            @click="handleConfig(scope.row.id)"
+            >设置</el-button
+          >
+
           <el-dropdown @command="(command) => handleProjectCommand(command, scope.row)">
             <el-button link type="primary">更多</el-button>
             <template #dropdown>
