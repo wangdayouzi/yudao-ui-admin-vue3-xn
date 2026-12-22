@@ -2,6 +2,7 @@ import request from '@/config/axios'
 
 /** 工作台分页 Request VO */
 export interface PmsWorkbenchPageReqVO extends PageParam {
+  scope?: string
   projectId?: number // 项目编号
   type?: number // 工作项类型，参见 PmsWorkItemTypeEnum 枚举
   name?: string // 名称
@@ -21,6 +22,15 @@ export interface PmsWorkbenchCountRespVO {
 
 /** 工作台工作项 Response VO */
 export interface PmsWorkbenchWorkItemRespVO {
+  revision?: number
+  requireFile?: boolean
+  milestone?: boolean
+  reviewerId?: number
+  submittedBy?: number
+  originalEndTime?: Date
+  completedAt?: Date
+  reason?: string
+  initialStatusId?: number
   id: number // 工作项编号
   projectId: number // 项目编号
   projectName: string // 项目名称

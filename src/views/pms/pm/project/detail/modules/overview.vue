@@ -28,7 +28,7 @@ const { push } = useRouter()
 
 const loading = ref(false)
 const announcements = ref<PmsProjectAnnouncementRespVO[]>([])
-const iterations = ref<PmsIterationRespVO[]>([]) // 敏捷项目未完成迭代
+const iterations = ref<PmsIterationRespVO[]>([]) // 敏捷项目未完成阶段
 const overview = ref<PmsProjectOverviewRespVO>({
   totalCount: 0,
   pendingCount: 0,
@@ -110,7 +110,7 @@ function handleAssignedWorkItems() {
     name: 'PmsProjectDetail',
     params: { id: props.project.id },
     query: {
-      tabs: isAgileProject.value ? 'all' : 'task',
+      tabs: 'task',
       assigneeUserId: String(useUserStore().getUser.id)
     }
   })
@@ -121,16 +121,16 @@ function handleDetail(id: number) {
   workItemDetailRef.value?.open(id)
 }
 
-/** 进入项目迭代列表 */
+/** 进入项目阶段列表 */
 function handleIterationList() {
   push({
     name: 'PmsProjectDetail',
     params: { id: props.project.id },
-    query: { tabs: 'iteration' }
+    query: { tabs: 'task' }
   })
 }
 
-/** 查看迭代详情 */
+/** 查看阶段详情 */
 function handleIterationDetail(iteration: PmsIterationRespVO) {
   if (!iteration.id) {
     return
@@ -179,20 +179,20 @@ onMounted(loadOverview)
       </template>
     </el-card>
 
-    <!-- 敏捷项目迭代；通用项目展示工作项趋势 -->
+    <!-- 敏捷项目阶段；通用项目展示工作项趋势 -->
     <el-card v-if="isAgileProject" class="min-h-300px" shadow="never">
       <template #header>
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-8px">
-            <span class="font-600">项目迭代</span>
+            <span class="font-600">项目阶段</span>
             <span class="text-12px text-[var(--el-text-color-secondary)]">
-              共 {{ iterations.length }} 个未完成迭代
+              共 {{ iterations.length }} 个未完成阶段
             </span>
           </div>
           <el-button link type="primary" @click="handleIterationList">查看更多</el-button>
         </div>
       </template>
-      <el-empty v-if="iterations.length === 0" :image-size="64" description="暂无未完成迭代" />
+      <el-empty v-if="iterations.length === 0" :image-size="64" description="暂无未完成阶段" />
       <div v-else class="max-h-220px overflow-y-auto">
         <div
           v-for="iteration in iterations"
@@ -240,6 +240,15 @@ onMounted(loadOverview)
         <span class="font-600">项目基本信息</span>
       </template>
       <el-descriptions :column="2">
+        <el-descriptions-item label="下一个里程碑" :span="2">{{
+          overview.nextMilestone || '暂无'
+        }}</el-descriptions-item>
+        <el-descriptions-item label="逾期任务">{{
+          overview.overdueCount || 0
+        }}</el-descriptions-item>
+        <el-descriptions-item label="统计范围">{{
+          project.restrictedTasks && !project.adminStatus ? '本人相关任务' : '项目任务'
+        }}</el-descriptions-item>
         <el-descriptions-item label="项目名称" :span="2">
           {{ project.name }}
         </el-descriptions-item>

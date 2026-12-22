@@ -1,5 +1,12 @@
 <!-- 项目新增和编辑表单 -->
 <script lang="ts" setup>
+import PlanEditor from '../template/modules/plan-editor.vue'
+import type { PlanRow } from '../template/modules/plan'
+import {
+  getProjectTemplatePage,
+  type PmsProjectTemplateRespVO
+} from '@/api/pms/pm/project/template'
+import { checkPermi } from '@/utils/permission'
 import type { FormInstance, FormRules } from 'element-plus'
 
 import type { PmsProjectSaveReqVO } from '@/api/pms/pm/project'
@@ -27,12 +34,12 @@ const formRules = reactive<FormRules<PmsProjectSaveReqVO>>({
   endTime: [{ validator: validateProjectTimeRange, trigger: 'change' }]
 })
 const formRef = ref<FormInstance>()
-const projectTypeTip = computed(() =>
-  formData.value.type === PmsProjectType.AGILE
-    ? '适合敏捷研发协作，提供需求、迭代、任务、缺陷和甘特图。'
-    : '适合日常任务协作，提供项目概况、任务和甘特图。'
-)
-
+const templates = ref<PmsProjectTemplateRespVO[]>([])
+const plan = ref<PlanRow[]>([])
+function chooseTemplate(id?: number) {
+  const selected = templates.value.find((t) => t.id === id)
+  plan.value = JSON.parse(selected?.taskPlan || '[]')
+}
 /** 校验项目时间范围 */
 function validateProjectTimeRange(
   _rule: unknown,
@@ -54,7 +61,13 @@ function validateProjectTimeRange(
 async function open(id?: number) {
   dialogVisible.value = true
   resetForm()
+  plan.value = []
   if (!id) {
+    if (checkPermi(['pms:pm:project-template:query'])) {
+      templates.value = (
+        await getProjectTemplatePage({ pageNo: 1, pageSize: 100, status: 0 })
+      ).list.filter((t) => t.itemTypes.includes(3))
+    }
     return
   }
   formData.value.id = id
@@ -80,7 +93,16 @@ async function submitForm() {
   try {
     // 提交请求
     if (!formData.value.id) {
-      await createProject(formData.value)
+      const members = new Set(formData.value.memberUserIds || [])
+      for (const row of plan.value) {
+        if (row.assignee) members.add(row.assignee)
+        if (row.reviewer) members.add(row.reviewer)
+      }
+      await createProject({
+        ...formData.value,
+        memberUserIds: [...members],
+        taskPlan: JSON.stringify(plan.value)
+      })
       message.success(t('common.createSuccess'))
     } else {
       await updateProject(formData.value)
@@ -130,16 +152,29 @@ defineExpose({ open })
       label-width="96px"
     >
       <!-- 项目基本信息 -->
-      <el-form-item v-if="!formData.id" label="项目类型" prop="type">
-        <div class="w-100%">
-          <el-radio-group v-model="formData.type">
-            <el-radio-button :value="PmsProjectType.GENERAL">通用项目</el-radio-button>
-            <el-radio-button :value="PmsProjectType.AGILE">敏捷开发项目</el-radio-button>
-          </el-radio-group>
-          <div class="mt-8px text-13px text-[var(--el-text-color-secondary)]">
-            {{ projectTypeTip }}
-          </div>
-        </div>
+      <el-form-item v-if="!formData.id" label="项目模板">
+        <el-select
+          v-model="formData.templateId"
+          filterable
+          clearable
+          placeholder="空白项目"
+          @change="chooseTemplate"
+        >
+          <el-option v-for="t in templates" :key="t.id" :label="t.name" :value="t.id" />
+        </el-select>
+      </el-form-item>
+      <PlanEditor v-if="!formData.id && plan.length" v-model="plan" preview />
+      <el-form-item label="项目选项">
+        <el-checkbox v-model="formData.worklogEnabled">启用工时</el-checkbox>
+        <el-checkbox
+          v-model="formData.restrictedTasks"
+          @change="
+            (val) => {
+              if (val) formData.openStatus = false
+            }
+          "
+          >成员仅看相关任务</el-checkbox
+        >
       </el-form-item>
       <el-row :gutter="20">
         <el-col :span="12">

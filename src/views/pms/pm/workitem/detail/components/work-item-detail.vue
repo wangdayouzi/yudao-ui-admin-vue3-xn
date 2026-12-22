@@ -1,4 +1,8 @@
 <script lang="ts" setup>
+import ProjectFiles from '../../../project/detail/modules/project-files.vue'
+import { ElMessageBox } from 'element-plus'
+const worklogEnabled = ref(false)
+const admin = ref(false)
 import type { PmsWorkItemRespVO } from '@/api/pms/pm/workitem'
 
 import { getProject } from '@/api/pms/pm/project'
@@ -95,8 +99,11 @@ async function loadWorkItem(id: number) {
     const currentWorkItem = await getWorkItem(id)
     const project = await getProject(currentWorkItem.projectId)
     workItem.value = currentWorkItem
+    worklogEnabled.value = !!project.worklogEnabled
+    admin.value = !!project.adminStatus
     projectType.value = project.type
     editable.value = Boolean(
+      project.projectState === 'ACTIVE' &&
       project.writeStatus &&
       project.status === PmsProjectStatus.ACTIVE &&
       currentWorkItem.lifecycleStatus === PmsWorkItemLifecycleStatus.ACTIVE
@@ -119,7 +126,17 @@ async function handleQuickStatusChange(statusId: number) {
     return
   }
   cancelInlineEditing()
-  await updateWorkItemStatus(workItem.value.id, statusId)
+  const current = workItem.value
+  const options = await import('@/api/pms/pm/workitem/status').then((api) =>
+    api.getWorkItemStatusList(current.projectId, current.type)
+  )
+  const needReason =
+    (current.submittedBy || current.status === 3) &&
+    options.find((x) => x.id === statusId)?.statusType !== 3
+  const reason = needReason
+    ? (await ElMessageBox.prompt('请输入退回或重开原因', '任务变更', { inputPattern: /\S/ })).value
+    : undefined
+  await updateWorkItemStatus(current.id!, statusId, current.revision, undefined, reason)
   await loadWorkItem(workItem.value.id)
   message.success('状态已更新')
   workItemActivityRef.value?.getWorkItemActivityList()
@@ -312,6 +329,7 @@ defineExpose({ open })
             <el-tabs v-model="activeTab">
               <el-tab-pane label="评论" name="comment">
                 <WorkItemComment
+                  :project-id="workItem.projectId"
                   :editable="editable"
                   :show-title="false"
                   :work-item-id="workItem.id"
@@ -333,7 +351,17 @@ defineExpose({ open })
                   @changed="handleExtensionChanged"
                 />
               </el-tab-pane>
-              <el-tab-pane label="工时记录" name="worklog">
+              <el-tab-pane label="文件" name="files" lazy>
+                <ProjectFiles
+                  v-if="workItem && activeTab === 'files'"
+                  :key="workItem.id"
+                  :project-id="workItem.projectId"
+                  :item-id="workItem.id"
+                  :editable="editable && !workItem.submittedBy && workItem.status !== 3"
+                  :admin="admin"
+                />
+              </el-tab-pane>
+              <el-tab-pane v-if="worklogEnabled" label="工时记录" name="worklog">
                 <WorkItemWorkLogList
                   :editable="editable"
                   :show-title="false"

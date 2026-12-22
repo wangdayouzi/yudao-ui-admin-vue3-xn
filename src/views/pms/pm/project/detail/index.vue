@@ -7,20 +7,20 @@ import { createProjectFavorite, deleteProjectFavorite } from '@/api/pms/pm/proje
 import { exitProject } from '@/api/pms/pm/project/member'
 import { useTagsViewStore } from '@/store/modules/tagsView'
 import { parseId } from '@/utils'
-import { IterationList } from '@/views/pms/pm/iteration/components'
-import { PmsProjectStatus, PmsProjectType, PmsWorkItemType } from '@/utils/constants'
-import { WorkItemAllList, WorkItemList } from '@/views/pms/pm/workitem/list/components'
+import ProjectFiles from './modules/project-files.vue'
+import { PmsProjectStatus, PmsWorkItemType } from '@/utils/constants'
+import { WorkItemList } from '@/views/pms/pm/workitem/list/components'
 
 import ProjectGantt from './modules/gantt.vue'
 import ProjectOverview from './modules/overview.vue'
-import PlanningBoard from './modules/planning-board.vue'
+import { WorkItemDetail } from '@/views/pms/pm/workitem/detail/components'
 import ProjectWorkLog from './modules/work-log.vue'
 
 defineOptions({ name: 'PmsProjectDetail' })
 
 type ProjectDetailTab =
   | 'overview'
-  | 'planning'
+  | 'files'
   | 'iteration'
   | 'all'
   | 'requirement'
@@ -32,28 +32,31 @@ type ProjectDetailTab =
 const message = useMessage()
 const route = useRoute()
 const { push, replace, currentRoute } = useRouter()
-const { delView } = useTagsViewStore()
+const { delView, setTitle } = useTagsViewStore()
+const deepDetail = ref<InstanceType<typeof WorkItemDetail>>()
 
 const loading = ref(true)
 const project = ref<PmsProjectRespVO>({} as PmsProjectRespVO)
 const activeTab = ref<ProjectDetailTab>('task')
-const agileProject = computed(() => project.value.type === PmsProjectType.AGILE)
 const editable = computed(
-  () => project.value.writeStatus && project.value.status === PmsProjectStatus.ACTIVE
+  () =>
+    project.value.projectState === 'ACTIVE' &&
+    project.value.writeStatus &&
+    project.value.status === PmsProjectStatus.ACTIVE
 ) // 当前用户是否可以编辑项目业务数据
-const agileTabs: ProjectDetailTab[] = [
-  'overview',
-  'planning',
-  'iteration',
-  'all',
-  'requirement',
-  'task',
-  'defect',
-  'gantt',
-  'worklog'
-]
-const generalTabs: ProjectDetailTab[] = ['overview', 'task', 'gantt']
-
+const generalTabs: ProjectDetailTab[] = ['overview', 'task', 'gantt', 'files']
+watch(
+  () => route.params.id,
+  (id) => {
+    if (route.name === 'PmsProjectDetail' && id) loadProject()
+  }
+)
+watch(
+  () => route.query.workItemId,
+  (id) => {
+    if (parseId(id)) deepDetail.value?.open(parseId(id)!)
+  }
+)
 /** 加载项目详情 */
 async function loadProject() {
   const id = parseId(route.params.id)
@@ -63,6 +66,10 @@ async function loadProject() {
   loading.value = true
   try {
     project.value = await getProject(id)
+    await nextTick()
+    setTitle(project.value.name, route.path)
+    const itemId = parseId(route.query.workItemId)
+    if (itemId) deepDetail.value?.open(itemId)
     initActiveTab()
   } finally {
     loading.value = false
@@ -71,7 +78,7 @@ async function loadProject() {
 
 /** 初始化当前业务页签 */
 function initActiveTab() {
-  const availableTabs = agileProject.value ? agileTabs : generalTabs
+  const availableTabs = project.value.worklogEnabled ? [...generalTabs, 'worklog'] : generalTabs
   const requestedTab =
     typeof route.query.tabs === 'string' ? (route.query.tabs as ProjectDetailTab) : undefined
   activeTab.value = requestedTab && availableTabs.includes(requestedTab) ? requestedTab : 'task'
@@ -144,6 +151,7 @@ watch(
   () => route.query.tabs,
   () => {
     if (project.value.id) {
+      nextTick(() => setTitle(project.value.name, route.path))
       initActiveTab()
     }
   }
@@ -205,56 +213,30 @@ onMounted(() => {
       <el-tab-pane label="项目概况" lazy name="overview">
         <ProjectOverview v-if="activeTab === 'overview'" :editable="editable" :project="project" />
       </el-tab-pane>
-      <el-tab-pane v-if="agileProject" label="待规划" lazy name="planning">
-        <PlanningBoard :editable="editable" :project-id="project.id" :project-type="project.type" />
-      </el-tab-pane>
-      <el-tab-pane v-if="agileProject" label="迭代" lazy name="iteration">
-        <IterationList
-          :active="activeTab === 'iteration'"
-          :editable="editable"
-          :project-id="project.id"
-        />
-      </el-tab-pane>
-      <el-tab-pane v-if="agileProject" label="全部事项" lazy name="all">
-        <WorkItemAllList
-          :active="activeTab === 'all'"
-          :editable="editable"
-          :project-id="project.id"
-          :project-type="project.type"
-        />
-      </el-tab-pane>
-      <el-tab-pane v-if="agileProject" label="需求" lazy name="requirement">
-        <WorkItemList
-          :active="activeTab === 'requirement'"
-          :editable="editable"
-          :project-id="project.id"
-          :project-type="project.type"
-          :type="PmsWorkItemType.REQUIREMENT"
-        />
-      </el-tab-pane>
       <el-tab-pane label="任务" lazy name="task">
         <WorkItemList
+          :key="project.id + '-' + PmsWorkItemType.TASK"
           :active="activeTab === 'task'"
           default-view-mode="board"
+          :restricted="project.restrictedTasks && !project.adminStatus"
           :editable="editable"
           :project-id="project.id"
           :project-type="project.type"
           :type="PmsWorkItemType.TASK"
         />
       </el-tab-pane>
-      <el-tab-pane v-if="agileProject" label="缺陷" lazy name="defect">
-        <WorkItemList
-          :active="activeTab === 'defect'"
-          :editable="editable"
-          :project-id="project.id"
-          :project-type="project.type"
-          :type="PmsWorkItemType.DEFECT"
-        />
-      </el-tab-pane>
       <el-tab-pane label="甘特图" lazy name="gantt">
         <ProjectGantt :editable="editable" :project-id="project.id" :project-type="project.type" />
       </el-tab-pane>
-      <el-tab-pane v-if="agileProject" label="工时" lazy name="worklog">
+      <el-tab-pane label="文件" lazy name="files">
+        <ProjectFiles
+          v-if="activeTab === 'files'"
+          :project-id="project.id"
+          :admin="project.adminStatus"
+          :editable="editable"
+        />
+      </el-tab-pane>
+      <el-tab-pane v-if="project.worklogEnabled" label="工时" lazy name="worklog">
         <ProjectWorkLog
           :editable="editable"
           :project-id="project.id"
@@ -262,5 +244,6 @@ onMounted(() => {
         />
       </el-tab-pane>
     </el-tabs>
+    <WorkItemDetail ref="deepDetail" @success="loadProject" />
   </ContentWrap>
 </template>

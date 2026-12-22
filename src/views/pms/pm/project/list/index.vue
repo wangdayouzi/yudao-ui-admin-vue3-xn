@@ -29,8 +29,7 @@ import {
   PmsProjectGroupType,
   PmsProjectSceneType,
   PmsProjectSortType,
-  PmsProjectStatus,
-  PmsProjectType
+  PmsProjectStatus
 } from '@/utils/constants'
 import { getDictLabel } from '@/utils/dict'
 import {
@@ -193,13 +192,7 @@ function handleDetail(project: PmsProjectRespVO) {
     name: 'PmsProjectDetail',
     params: {
       id: project.id
-    },
-    query:
-      project.type === PmsProjectType.AGILE
-        ? {
-            tabs: 'planning'
-          }
-        : undefined
+    }
   })
 }
 
@@ -528,6 +521,9 @@ onMounted(async () => {
             </div>
           </div>
         </template>
+      </el-table-column>
+      <el-table-column label="项目状态" width="100">
+        <template #default="{row}">{{({ACTIVE:'进行中',PAUSED:'已暂停',FINISHED:'已完成',STOPPED:'已终止'} as Record<string,string>)[row.projectState]}}</template>
       </el-table-column>
       <el-table-column label="完成度" min-width="200">
         <template #default="scope">

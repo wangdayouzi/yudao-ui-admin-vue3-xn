@@ -151,7 +151,37 @@ function getDefaultFormData(): PmsWorkItemSaveReqVO {
 }
 
 /** 供父组件打开表单弹窗 */
-defineExpose({ open })
+async function copy(id: number) {
+  const task = await getWorkItem(id)
+  await open(undefined, {
+    projectId: task.projectId,
+    projectType: (await getProject(task.projectId)).type,
+    type: task.type,
+    iterationId: task.iterationId
+  })
+  const {
+    priority,
+    description,
+    labelIds,
+    defectType,
+    milestone,
+    requireFile,
+    reviewerId,
+    assigneeUserId
+  } = task
+  Object.assign(formData.value, {
+    name: task.name,
+    priority,
+    description,
+    labelIds,
+    defectType,
+    milestone,
+    requireFile,
+    reviewerId,
+    assigneeUserId
+  })
+}
+defineExpose({ open, copy })
 </script>
 
 <template>
@@ -220,8 +250,8 @@ defineExpose({ open })
         </el-col>
       </el-row>
       <el-row :gutter="20">
-        <el-col v-if="projectType === PmsProjectType.AGILE" :span="12">
-          <el-form-item label="所属迭代" prop="iterationId">
+        <el-col :span="12">
+          <el-form-item label="项目阶段" prop="iterationId">
             <IterationSelect
               v-model="formData.iterationId"
               class="!w-100%"
@@ -229,7 +259,7 @@ defineExpose({ open })
             />
           </el-form-item>
         </el-col>
-        <el-col :span="projectType === PmsProjectType.AGILE ? 12 : 24">
+        <el-col :span="12">
           <el-form-item label="父级工作项" prop="parentId">
             <WorkItemSelect
               v-model="formData.parentId"
@@ -304,8 +334,26 @@ defineExpose({ open })
       <el-form-item :label="`${workItemTypeName}描述`" prop="description">
         <Editor v-model="formData.description" height="320px" />
       </el-form-item>
-      <el-form-item label="附件" prop="fileUrls">
-        <FileUpload v-model="formData.fileUrls" :max-number="5" />
+      <el-form-item label="更多选项">
+        <el-checkbox v-model="formData.milestone">设为里程碑（需截止日期）</el-checkbox>
+        <el-checkbox v-model="formData.requireFile">必须上传成果</el-checkbox>
+      </el-form-item>
+      <el-form-item label="验收人">
+        <ProjectMemberSelect
+          v-model="formData.reviewerId"
+          :project-id="projectId"
+          placeholder="可选，留空则直接完成"
+        />
+      </el-form-item>
+      <el-form-item v-if="formData.id" label="改期原因">
+        <el-input
+          v-model="formData.reason"
+          maxlength="500"
+          placeholder="延后或取消截止日期时必填"
+        />
+      </el-form-item>
+      <el-form-item label="任务文件">
+        请在保存后打开任务详情，进入「文件」上传及查看版本。
       </el-form-item>
       <template v-if="!formData.id">
         <el-form-item label="子工作项">

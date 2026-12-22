@@ -8,13 +8,14 @@ import { parseId } from '@/utils'
 import { PmsProjectStatus } from '@/utils/constants'
 
 import ProjectAnnouncementList from './modules/announcement-list.vue'
+import ProjectOperations from './modules/project-operations.vue'
 import ProjectBasicInfo from './modules/basic-info.vue'
 import ProjectCollaborationConfig from './modules/collaboration-config.vue'
 import ProjectMemberList from './modules/member-list.vue'
 
 defineOptions({ name: 'PmsProjectConfig' })
 
-type ProjectConfigTab = 'basic' | 'member' | 'announcement' | 'configuration'
+type ProjectConfigTab = 'operations' | 'basic' | 'member' | 'announcement' | 'configuration'
 
 const message = useMessage()
 const route = useRoute()
@@ -121,6 +122,14 @@ onMounted(() => {
           :project-id="project.id"
           :project-type="project.type"
         />
+      </el-tab-pane>
+      <el-tab-pane
+        v-if="project.adminStatus && project.status === 1"
+        label="项目管理与通知"
+        name="operations"
+        lazy
+      >
+        <ProjectOperations :project="project" @success="loadProject" />
       </el-tab-pane>
     </el-tabs>
   </ContentWrap>

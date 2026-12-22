@@ -11,6 +11,12 @@ export interface PmsProjectPageReqVO extends PageParam {
 
 /** 项目新增/修改 Request VO */
 export interface PmsProjectSaveReqVO {
+  worklogEnabled?: boolean
+  restrictedTasks?: boolean
+  noticePolicy?: string
+  projectState?: string
+  taskPlan?: string
+  templateId?: number
   id?: number // 项目编号
   name: string // 项目名称
   type: number // 项目类型，参见 PmsProjectTypeEnum 枚举
@@ -25,6 +31,12 @@ export interface PmsProjectSaveReqVO {
 
 /** 项目 Response VO */
 export interface PmsProjectRespVO {
+  worklogEnabled?: boolean
+  restrictedTasks?: boolean
+  noticePolicy?: string
+  projectState?: string
+  taskPlan?: string
+  templateId?: number
   id: number // 项目编号
   name: string // 项目名称
   status: number // 项目状态，参见 PmsProjectStatusEnum 枚举
@@ -73,6 +85,8 @@ export interface PmsProjectOverviewAssignedWorkItemRespVO {
 
 /** 项目概况 Response VO */
 export interface PmsProjectOverviewRespVO {
+  nextMilestone?: string
+  overdueCount?: number
   totalCount: number // 工作项总数
   pendingCount: number // 未开始工作项数量
   processingCount: number // 进行中工作项数量

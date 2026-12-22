@@ -29,6 +29,7 @@ export interface PmsProjectTemplateSaveBoardTemplateReqVO {
 
 /** 项目模板新增/修改 Request VO */
 export interface PmsProjectTemplateSaveReqVO {
+  taskPlan?: string
   id?: number // 模板编号
   name: string // 模板名称
   description?: string // 模板描述
@@ -42,6 +43,7 @@ export interface PmsProjectTemplateSaveReqVO {
 
 /** 项目模板 Response VO */
 export interface PmsProjectTemplateRespVO {
+  taskPlan?: string
   id: number // 模板编号
   name: string // 模板名称
   description?: string // 模板描述

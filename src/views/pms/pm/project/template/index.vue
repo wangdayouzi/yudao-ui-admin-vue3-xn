@@ -106,7 +106,6 @@ onMounted(handleRefresh)
           placeholder="请选择项目类型"
         >
           <el-option label="通用项目" :value="PmsProjectType.GENERAL" />
-          <el-option label="敏捷开发项目" :value="PmsProjectType.AGILE" />
         </el-select>
       </el-form-item>
       <el-form-item label="状态" prop="status">

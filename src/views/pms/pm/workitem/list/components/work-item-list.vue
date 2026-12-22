@@ -5,6 +5,9 @@ import type { PmsProjectMemberRespVO } from '@/api/pms/pm/project/member'
 import type { PmsWorkItemBoardRespVO, PmsWorkItemRespVO } from '@/api/pms/pm/workitem'
 import type { PmsWorkItemStatusRespVO } from '@/api/pms/pm/workitem/status'
 
+import { getWorkItem, createWorkItem, updateWorkItem } from '@/api/pms/pm/workitem'
+import { useUserStore } from '@/store/modules/user'
+import { ElMessageBox } from 'element-plus'
 import dayjs from 'dayjs'
 import draggable from 'vuedraggable'
 
@@ -20,12 +23,7 @@ import {
   updateWorkItemStatus
 } from '@/api/pms/pm/workitem'
 import { getWorkItemStatusList } from '@/api/pms/pm/workitem/status'
-import {
-  DICT_TYPE,
-  PmsProjectType,
-  PmsWorkItemLifecycleStatus,
-  PmsWorkItemStatusType
-} from '@/utils/constants'
+import { DICT_TYPE, PmsWorkItemLifecycleStatus, PmsWorkItemStatusType } from '@/utils/constants'
 import { getDictLabel, getIntDictOptions } from '@/utils/dict'
 import download from '@/utils/download'
 import { formatDate, dateTimeColumnFormatter } from '@/utils/date'
@@ -53,6 +51,7 @@ const props = defineProps<{
   projectType: number
   type: number
   editable: boolean
+  restricted?: boolean
   defaultViewMode?: 'list' | 'board'
   iterationId?: number
 }>()
@@ -70,9 +69,117 @@ const route = useRoute()
 const message = useMessage()
 
 const loading = ref(true)
+import { getIterationPage, createIteration, type PmsIterationRespVO } from '@/api/pms/pm/iteration'
+import { updateWorkItemIteration } from '@/api/pms/pm/workitem'
+const grouping = ref<'none' | 'phase' | 'status' | 'user'>('none')
+const phases = ref<PmsIterationRespVO[]>([])
+const groups = computed(() => {
+  const map = new Map<string, { id?: number; name: string; items: PmsWorkItemRespVO[] }>()
+  if (grouping.value === 'phase') {
+    for (const p of phases.value) map.set(String(p.id), { id: p.id, name: p.name, items: [] })
+    map.set('0', { name: '未分组', items: [] })
+  }
+  for (const task of searchableWorkItemList.value.filter((task) => matchSearchKeyword(task))) {
+    const byPhase = grouping.value === 'phase',
+      byUser = grouping.value === 'user'
+    const key = String(
+      (byPhase ? task.iterationId : byUser ? task.assigneeUserId : task.statusId) || 0
+    )
+    const label = byPhase ? task.iterationName : byUser ? task.assigneeUserName : task.statusName
+    if (!map.has(key))
+      map.set(key, {
+        id: byPhase ? task.iterationId : undefined,
+        name: label || '未分配',
+        items: []
+      })
+    map.get(key)!.items.push(task)
+  }
+  return Array.from(map.values())
+})
+async function reloadPhases() {
+  if (checkPermi(['pms:pm:iteration:query']))
+    phases.value = await getAllPageItems((pageNo, pageSize) =>
+      getIterationPage({ projectId: props.projectId, pageNo, pageSize })
+    )
+}
+async function createPhase() {
+  const { value } = await ElMessageBox.prompt('请输入阶段名称', '新建阶段', { inputPattern: /\S/ })
+  await createIteration({ name: value.trim(), projectId: props.projectId })
+  await reloadPhases()
+}
+async function dropPhase(event: { added?: { element: PmsWorkItemRespVO } }, phaseId?: number) {
+  const task = event.added?.element
+  if (!task) return
+  try {
+    await updateWorkItemIteration(task.id!, phaseId)
+  } finally {
+    await handleDataChanged()
+  }
+}
+watch(grouping, (g) => {
+  if (g === 'phase') reloadPhases()
+})
 const boardSaving = ref(false)
 const showFilterPopover = ref(false)
-const viewMode = ref<'list' | 'board'>(props.defaultViewMode || 'list')
+const me = useUserStore().getUser.id
+const viewKey = 'pms-view-' + me + '-' + props.projectId + '-' + props.type
+const remembered = localStorage.getItem(viewKey)
+const viewMode = ref<'list' | 'board'>(
+  remembered === 'board' || remembered === 'list' ? remembered : props.defaultViewMode || 'list'
+)
+watch(viewMode, (value) => {
+  if (isActiveLifecycle.value) localStorage.setItem(viewKey, value)
+})
+const folded = ref<number[]>([])
+const editCard = ref<PmsWorkItemRespVO>()
+const quickField = ref<'assignee' | 'date'>('assignee')
+const creating = ref<number>()
+const draft = ref('')
+async function addCard(status: PmsWorkItemStatusRespVO) {
+  if (!draft.value.trim() || boardSaving.value) return
+  boardSaving.value = true
+  try {
+    await createWorkItem({
+      projectId: props.projectId,
+      type: props.type,
+      initialStatusId: status.id,
+      iterationId: props.iterationId,
+      name: draft.value.trim(),
+      priority: 2,
+      progress: 0,
+      assigneeUserId: me
+    })
+    creating.value = undefined
+    draft.value = ''
+    await handleDataChanged()
+  } finally {
+    boardSaving.value = false
+  }
+}
+async function startQuick(item: PmsWorkItemRespVO, field: 'assignee' | 'date') {
+  if (!props.editable || item.submittedBy) return
+  quickField.value = field
+  editCard.value = await getWorkItem(item.id!)
+}
+async function saveQuick() {
+  if (!editCard.value) return
+  await updateWorkItem(editCard.value)
+  editCard.value = undefined
+  await handleDataChanged()
+}
+async function move(item: PmsWorkItemRespVO, target: number, ids?: number[]) {
+  const status = statusOptions.value.find((s) => s.id === target)
+  let reason: string | undefined
+  if ((item.status === 3 || item.submittedBy) && status?.statusType !== 3) {
+    reason = (
+      await ElMessageBox.prompt('请填写原因', item.submittedBy ? '退回任务' : '重新打开任务', {
+        inputPattern: /\S/,
+        inputErrorMessage: '请输入原因'
+      })
+    ).value
+  }
+  await updateWorkItemStatus(item.id!, target, item.revision, ids, reason)
+}
 const searchKeyword = ref('') // 当前页前端搜索关键字
 const total = ref(0)
 const workItemList = ref<PmsWorkItemRespVO[]>([])
@@ -92,6 +199,7 @@ const queryParams = reactive({
   excludedIterationIds: [] as number[],
   assigneeUserIds: [parseId(route.query.assigneeUserId)].filter((id) => id !== undefined),
   labelIds: [] as number[],
+  overdue: false,
   rootOnly: true,
   lifecycleStatus: PmsWorkItemLifecycleStatus.ACTIVE as number
 })
@@ -127,6 +235,8 @@ const isActiveLifecycle = computed(
 ) // 是否展示当前（未归档、未回收）的工作项
 const hasBoardFilter = computed(() =>
   Boolean(
+    props.restricted ||
+    queryParams.overdue ||
     normalizedSearchKeyword.value ||
     queryParams.statuses.length ||
     queryParams.priorities.length ||
@@ -201,6 +311,8 @@ async function handleAdvancedQuery() {
 /** 重置搜索条件 */
 async function handleReset() {
   queryFormRef.value?.resetFields()
+  queryParams.overdue = false
+  queryParams.assigneeUserIds = []
   searchKeyword.value = ''
   showFilterPopover.value = false
   queryParams.pageNo = 1
@@ -301,7 +413,7 @@ function isWorkItemOverdue(workItem: PmsWorkItemRespVO) {
 /** 修改工作项状态 */
 async function handleStatusChange(workItem: PmsWorkItemRespVO) {
   try {
-    await updateWorkItemStatus(workItem.id!, workItem.statusId!)
+    await move(workItem, workItem.statusId!)
     message.success('状态已更新')
     await handleDataChanged()
   } catch {
@@ -323,19 +435,19 @@ async function handleBoardAdd(event: { newIndex?: number }, statusGroup: BoardSt
   // 更新工作项状态和目标列排序
   boardSaving.value = true
   try {
-    await updateWorkItemStatus(workItem.id!, statusId)
-    // 筛选结果不是完整列数据，只更新状态，避免用部分结果覆盖完整排序。
-    if (!hasBoardFilter.value) {
-      await updateWorkItemSort(
-        statusId,
-        statusGroup.items.map((item) => item.id!)
-      )
-    }
-    message.success('状态已更新')
+    await move(
+      workItem,
+      statusId,
+      hasBoardFilter.value ? undefined : statusGroup.items.map((i) => i.id!)
+    )
+    message.success('已移至' + statusGroup.status.name)
     emit('changed')
   } finally {
-    await handleRefresh()
-    boardSaving.value = false
+    try {
+      await handleRefresh()
+    } finally {
+      boardSaving.value = false
+    }
   }
 }
 
@@ -346,6 +458,7 @@ async function handleBoardSort(statusGroup: BoardStatusGroup) {
   }
   // 筛选状态下只允许跨列换状态，不能用部分结果持久化列内顺序。
   if (hasBoardFilter.value) {
+    message.info('仅显示部分任务，无法保存整列顺序')
     await handleRefresh()
     return
   }
@@ -480,9 +593,9 @@ defineExpose({ refresh: handleRefresh })
                 </el-select>
               </el-form-item>
               <el-form-item
-                v-if="projectType === PmsProjectType.AGILE && !iterationId"
+                v-if="!iterationId"
                 class="font-bold"
-                label="所属迭代"
+                label="所属阶段"
                 label-position="top"
                 prop="iterationIds"
               >
@@ -495,9 +608,9 @@ defineExpose({ refresh: handleRefresh })
                 />
               </el-form-item>
               <el-form-item
-                v-if="projectType === PmsProjectType.AGILE && !iterationId"
+                v-if="!iterationId"
                 class="font-bold"
-                label="排除迭代"
+                label="排除阶段"
                 label-position="top"
                 prop="excludedIterationIds"
               >
@@ -543,6 +656,27 @@ defineExpose({ refresh: handleRefresh })
         </el-form-item>
       </el-form>
       <!-- 展示模式 -->
+      <el-check-tag
+        :checked="queryParams.assigneeUserIds.length === 1 && queryParams.assigneeUserIds[0] === me"
+        @change="
+          (val) => {
+            queryParams.assigneeUserIds = val ? [me] : []
+            handleAdvancedQuery()
+          }
+        "
+        >只看我的</el-check-tag
+      >
+      <el-check-tag
+        :checked="queryParams.overdue"
+        @change="
+          (val) => {
+            queryParams.overdue = val
+            handleAdvancedQuery()
+          }
+        "
+        >已逾期</el-check-tag
+      >
+      <el-button v-if="hasBoardFilter && !restricted" link @click="handleReset">清除筛选</el-button>
       <el-radio-group v-model="viewMode" @change="handleRefresh">
         <el-radio-button value="list">列表</el-radio-button>
         <el-radio-button :disabled="!isActiveLifecycle" value="board">看板</el-radio-button>
@@ -587,8 +721,54 @@ defineExpose({ refresh: handleRefresh })
   </div>
 
   <template v-if="viewMode === 'list'">
-    <!-- 列表 -->
-    <el-table v-loading="loading" :data="filteredWorkItemList" :show-overflow-tooltip="true">
+    <div v-if="!iterationId && isActiveLifecycle" class="flex items-center gap-12px mb-12px">
+      <el-radio-group v-model="grouping" size="small"
+        ><el-radio-button value="none">不分组</el-radio-button
+        ><el-radio-button value="phase">按阶段</el-radio-button
+        ><el-radio-button value="status">按状态</el-radio-button
+        ><el-radio-button value="user">按负责人</el-radio-button></el-radio-group
+      >
+      <el-button
+        v-if="editable && grouping === 'phase'"
+        v-hasPermi="['pms:pm:iteration:create']"
+        link
+        type="primary"
+        @click="createPhase"
+        >＋ 阶段</el-button
+      >
+    </div>
+    <div v-if="grouping !== 'none' && isActiveLifecycle" v-loading="loading">
+      <div v-for="(g, i) in groups" :key="g.id || g.name + i" class="mb-14px">
+        <div class="bg-[var(--el-fill-color-light)] px-12px py-8px font-600"
+          >{{ g.name }}　{{ g.items.filter((t) => t.status === 3).length }} /
+          {{ g.items.length }}</div
+        >
+        <draggable
+          :list="g.items"
+          :disabled="!editable || grouping !== 'phase'"
+          group="pms-phase"
+          item-key="id"
+          :sort="false"
+          class="min-h-42px"
+          @change="dropPhase($event, g.id)"
+        >
+          <template #item="{ element }"
+            ><div
+              class="flex cursor-pointer gap-12px items-center p-10px border-b border-[var(--el-border-color)]"
+              @click="handleDetail(element)"
+            >
+              <span class="flex-1">{{ element.milestone ? '◆ ' : '' }}{{ element.name }}</span
+              ><el-tag>{{ element.statusName }}</el-tag
+              ><span>{{ element.assigneeUserName || '未分配' }}</span
+              ><span>{{
+                element.endTime ? formatDate(element.endTime, 'YYYY-MM-DD') : '未排期'
+              }}</span>
+            </div></template
+          >
+        </draggable>
+      </div>
+    </div>
+    <el-table v-else v-loading="loading" :data="filteredWorkItemList" :show-overflow-tooltip="true">
       <el-table-column :label="`${workItemTypeName}编号`" width="100">
         <template #default="scope">#{{ scope.row.serialNumber }}</template>
       </el-table-column>
@@ -640,12 +820,7 @@ defineExpose({ refresh: handleRefresh })
           </el-space>
         </template>
       </el-table-column>
-      <el-table-column
-        v-if="projectType === PmsProjectType.AGILE"
-        label="所属迭代"
-        min-width="130"
-        prop="iterationName"
-      />
+      <el-table-column v-if="!iterationId" label="所属阶段" min-width="130" prop="iterationName" />
       <el-table-column align="center" label="进度" width="150">
         <template #default="scope">
           <el-progress :percentage="scope.row.progress" :stroke-width="8" />
@@ -669,6 +844,14 @@ defineExpose({ refresh: handleRefresh })
             编辑
           </el-button>
           <el-button v-else link type="primary" @click="handleDetail(scope.row)"> 查看 </el-button>
+          <el-button
+            v-if="editable && isActiveLifecycle"
+            v-hasPermi="['pms:pm:work-item:create']"
+            link
+            type="primary"
+            @click="formRef?.copy(scope.row.id)"
+            >复制</el-button
+          >
           <el-button
             v-if="editable && isActiveLifecycle"
             v-hasPermi="['pms:pm:work-item:update']"
@@ -709,7 +892,7 @@ defineExpose({ refresh: handleRefresh })
     </el-table>
 
     <Pagination
-      v-if="!normalizedSearchKeyword"
+      v-if="!normalizedSearchKeyword && (grouping === 'none' || !isActiveLifecycle)"
       v-model:limit="queryParams.pageSize"
       v-model:page="queryParams.pageNo"
       :total="total"
@@ -731,6 +914,16 @@ defineExpose({ refresh: handleRefresh })
             {{ getBoardColumnStatusNames(column) }}
           </div>
         </div>
+        <el-button
+          v-if="column.statuses.length && column.statuses.every((s) => s.statusType === 3)"
+          link
+          @click="
+            folded = folded.includes(column.id)
+              ? folded.filter((i) => i !== column.id)
+              : [...folded, column.id]
+          "
+          >{{ folded.includes(column.id) ? '展开' : '折叠' }}</el-button
+        >
         <el-tag round size="small" type="info">{{ getBoardColumnItemCount(column) }}</el-tag>
       </header>
       <!-- 合并列按具体状态拆分投放区，避免拖入列后静默落到第一个状态 -->
@@ -756,12 +949,23 @@ defineExpose({ refresh: handleRefresh })
         >
           <template #item="{ element }">
             <article
+              v-show="!folded.includes(column.id)"
               class="mb-10px cursor-pointer rounded-6px border border-solid border-[var(--el-border-color-lighter)] bg-[var(--el-bg-color)] p-12px shadow-[var(--el-box-shadow-lighter)] last:mb-0"
               @click="handleDetail(element)"
             >
-              <div class="line-clamp-2 text-14px font-500 leading-21px">{{ element.name }}</div>
-              <div v-if="element.endTime" class="mt-8px">
-                <el-tag :type="isWorkItemOverdue(element) ? 'danger' : 'info'" size="small">
+              <div class="line-clamp-2 text-14px font-500 leading-21px"
+                ><span v-if="element.milestone" class="text-orange-500">◆ </span
+                >{{ element.name }}</div
+              >
+              <div class="mt-8px" @click.stop="startQuick(element, 'date')">
+                <el-button v-if="!element.endTime && editable" link size="small"
+                  >＋ 截止日期</el-button
+                >
+                <el-tag
+                  v-if="element.endTime"
+                  :type="isWorkItemOverdue(element) ? 'danger' : 'info'"
+                  size="small"
+                >
                   {{ formatDate(element.endTime, 'MM月DD日') }}截止
                 </el-tag>
               </div>
@@ -779,11 +983,19 @@ defineExpose({ refresh: handleRefresh })
                     <span class="h-8px w-8px rounded-full bg-current"></span>
                     {{ getDictLabel(DICT_TYPE.PMS_WORK_ITEM_PRIORITY, element.priority) }}
                   </span>
-                  <el-tag :type="getWorkItemStatusTagType(element.status)" size="small">
+                  <el-tag
+                    v-if="column.statuses.length > 1"
+                    :type="getWorkItemStatusTagType(element.status)"
+                    size="small"
+                  >
                     {{ element.statusName }}
                   </el-tag>
                   <el-tooltip :content="element.assigneeUserName || '未分配'" placement="top">
-                    <el-avatar :size="24" :src="memberMap.get(element.assigneeUserId || 0)?.avatar">
+                    <el-avatar
+                      @click.stop="startQuick(element, 'assignee')"
+                      :size="24"
+                      :src="memberMap.get(element.assigneeUserId || 0)?.avatar"
+                    >
                       {{ element.assigneeUserName?.slice(0, 1) || '未' }}
                     </el-avatar>
                   </el-tooltip>
@@ -792,10 +1004,67 @@ defineExpose({ refresh: handleRefresh })
             </article>
           </template>
         </draggable>
+        <template
+          v-if="
+            editable &&
+            type === 3 &&
+            statusGroup.status.statusType !== 3 &&
+            statusGroup.status.systemCode !== 'REVIEW' &&
+            checkPermi(['pms:pm:work-item:create'])
+          "
+        >
+          <div v-if="creating === statusGroup.status.id" class="mt-8px">
+            <el-input
+              v-model="draft"
+              maxlength="100"
+              placeholder="任务名称，回车创建"
+              @keyup.enter="addCard(statusGroup.status)"
+            />
+            <el-button link type="primary" @click="addCard(statusGroup.status)"
+              >创建并指派给我</el-button
+            >
+            <el-button link @click="creating = undefined">取消</el-button>
+          </div>
+          <el-button
+            v-else
+            link
+            class="mt-8px"
+            @click="() => { creating = statusGroup.status.id; draft = '' }">＋ 新建任务</el-button
+          >
+        </template>
       </div>
     </section>
   </div>
 
+  <el-dialog
+    :model-value="!!editCard"
+    title="快捷修改"
+    width="410px"
+    append-to-body
+    @close="editCard = undefined"
+  >
+    <template v-if="editCard">
+      <p>{{ editCard.name }}</p>
+      <ProjectMemberSelect
+        v-if="quickField === 'assignee'"
+        v-model="editCard.assigneeUserId"
+        :project-id="projectId"
+      />
+      <template v-else>
+        <el-date-picker v-model="editCard.endTime" type="datetime" value-format="x" />
+        <el-input
+          v-model="editCard.reason"
+          maxlength="500"
+          class="mt-12px"
+          placeholder="延后或取消截止日期，请填写原因"
+        />
+      </template>
+    </template>
+    <template #footer
+      ><el-button @click="editCard = undefined">取消</el-button
+      ><el-button type="primary" @click="saveQuick">保存</el-button></template
+    >
+  </el-dialog>
   <!-- 表单弹窗 -->
   <WorkItemForm ref="formRef" @success="handleDataChanged" />
   <!-- 详情抽屉 -->

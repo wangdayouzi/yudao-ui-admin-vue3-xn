@@ -44,6 +44,7 @@ export interface PmsWorkItemBoardConfigSaveReqVO {
 
 /** 工作项看板状态 Response VO */
 export interface PmsWorkItemStatusRespVO {
+  systemCode?: string
   id: number // 状态编号
   projectId: number // 项目编号
   workItemType: number // 工作项类型，参见 PmsWorkItemTypeEnum 枚举

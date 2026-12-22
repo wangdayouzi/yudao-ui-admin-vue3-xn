@@ -30,7 +30,10 @@ import { getWorkItemTypeCode } from '@/views/pms/pm/utils'
 defineOptions({ name: 'PmsProjectTemplateForm' })
 const emit = defineEmits<{ success: [] }>()
 
-type ProjectTemplateTab = 'basic' | 'itemType' | 'status' | 'board'
+import PlanEditor from './plan-editor.vue'
+import type { PlanRow } from './plan'
+const plan = ref<PlanRow[]>([])
+type ProjectTemplateTab = 'plan' | 'basic' | 'itemType' | 'status' | 'board'
 
 const { t } = useI18n()
 const message = useMessage()
@@ -79,6 +82,7 @@ async function open(id?: number) {
   formLoading.value = true
   try {
     formData.value = await getProjectTemplate(id)
+    plan.value = JSON.parse(formData.value.taskPlan || '[]')
     previousProjectType.value = formData.value.projectType
   } catch (error) {
     dialogVisible.value = false
@@ -304,6 +308,12 @@ async function submitForm() {
   if (!validateCollaborationConfig()) {
     return
   }
+  if (plan.value.some((row) => !row.name.trim() || (row.milestone && row.days == null))) {
+    activeTab.value = 'plan'
+    message.warning('请填写任务名称和里程碑截止天数')
+    return
+  }
+  formData.value.taskPlan = JSON.stringify(plan.value)
   const data = buildSubmitData()
   formLoading.value = true
   try {
@@ -390,6 +400,7 @@ function buildSubmitData() {
 
 /** 重置表单 */
 function resetForm() {
+  plan.value = []
   formData.value = getDefaultFormData()
   previousProjectType.value = formData.value.projectType
   formRef.value?.resetFields()
@@ -529,7 +540,6 @@ defineExpose({ open })
                   @change="handleProjectTypeChange"
                 >
                   <el-option label="通用项目" :value="PmsProjectType.GENERAL" />
-                  <el-option label="敏捷开发项目" :value="PmsProjectType.AGILE" />
                 </el-select>
               </el-form-item>
             </el-col>
@@ -567,6 +577,7 @@ defineExpose({ open })
         </el-tab-pane>
 
         <!-- 启用的事项类型 -->
+        <el-tab-pane label="任务计划" name="plan"><PlanEditor v-model="plan" /></el-tab-pane>
         <el-tab-pane :label="`事项类型（${formData.itemTypes.length}）`" name="itemType">
           <div class="mb-20px">
             <el-alert

@@ -9,7 +9,7 @@ import { getIterationPage } from '@/api/pms/pm/iteration'
 import { getWorkItemPage } from '@/api/pms/pm/workitem'
 import { formatDate } from '@/utils/date'
 import { getAllPageItems } from '@/utils'
-import { PmsProjectType } from '@/utils/constants'
+import { checkPermi } from '@/utils/permission'
 import { WorkItemDetail } from '@/views/pms/pm/workitem/detail/components'
 
 defineOptions({ name: 'PmsProjectGantt' })
@@ -54,7 +54,9 @@ const timelineUnitMap = {
 } as const
 const workItemDetailRef = ref<InstanceType<typeof WorkItemDetail>>()
 const collapsedKeys = reactive(new Set<string>()) // 已折叠的迭代或父事项
-const allDatedItems = computed(() => items.value.filter((item) => item.startTime && item.endTime)) // 已设置时间范围的工作项
+const allDatedItems = computed(() =>
+  items.value.filter((item) => (item.startTime || item.milestone) && item.endTime)
+) // 已设置时间范围的工作项
 const rows = computed(() => buildRows())
 const visibleRows = computed(() => {
   const rowMap = new Map(rows.value.map((row) => [row.key, row]))
@@ -124,7 +126,7 @@ async function getGanttData() {
         const params = { pageNo, pageSize, projectId: props.projectId }
         return getWorkItemPage(params)
       }),
-      props.projectType === PmsProjectType.AGILE
+      checkPermi(['pms:pm:iteration:query'])
         ? getAllPageItems<PmsIterationRespVO>((pageNo, pageSize) => {
             const params = { pageNo, pageSize, projectId: props.projectId }
             return getIterationPage(params)
@@ -142,7 +144,7 @@ async function getGanttData() {
 /** 构建甘特图行 */
 function buildRows() {
   const searchKeyword = keyword.value.trim()
-  if (props.projectType !== PmsProjectType.AGILE) {
+  if (!iterationList.value.length) {
     return buildItemRows(
       allDatedItems.value.filter((item) => !searchKeyword || item.name.includes(searchKeyword)),
       0
@@ -161,7 +163,7 @@ function buildRows() {
     // 迭代缺少日期时，使用其下已有日期事项推导分组范围，避免整组事项被隐藏。
     const iterationStartTime = iteration.startTime
       ? Number(iteration.startTime)
-      : Math.min(...iterationItems.map((item) => Number(item.startTime)))
+      : Math.min(...iterationItems.map((item) => Number(item.startTime || item.endTime)))
     const iterationEndTime = iteration.endTime
       ? Number(iteration.endTime)
       : Math.max(...iterationItems.map((item) => Number(item.endTime)))
@@ -182,8 +184,8 @@ function buildRows() {
   if (unplannedItems.length) {
     result.push({
       key: 'iteration-unplanned',
-      name: '未规划事项',
-      startTime: Math.min(...unplannedItems.map((item) => Number(item.startTime))),
+      name: '未分组',
+      startTime: Math.min(...unplannedItems.map((item) => Number(item.startTime || item.endTime))),
       endTime: Math.max(...unplannedItems.map((item) => Number(item.endTime))),
       progress: 0,
       depth: 0,
@@ -207,7 +209,7 @@ function buildItemRows(source: PmsWorkItemRespVO[], baseDepth: number, parentGro
         result.push({
           key: `item-${item.id}`,
           name: item.name,
-          startTime: Number(item.startTime),
+          startTime: Number(item.startTime || item.endTime),
           endTime: Number(item.endTime),
           progress: item.progress ?? 0,
           depth,
@@ -243,7 +245,9 @@ function resetRange() {
     return
   }
   dateRange.value = [
-    new Date(Math.min(...allDatedItems.value.map((item) => Number(item.startTime)))),
+    new Date(
+      Math.min(...allDatedItems.value.map((item) => Number(item.startTime || item.endTime)))
+    ),
     new Date(Math.max(...allDatedItems.value.map((item) => Number(item.endTime))))
   ]
 }
@@ -360,7 +364,7 @@ defineExpose({ refresh: getGanttData })
             </el-button>
             <Icon v-else-if="row.group" class="mr-6px" icon="ep:calendar" />
             <el-button v-if="row.item" link type="primary" @click="handleDetail(row.item)">
-              #{{ row.item.serialNumber }} {{ row.name }}
+              {{ row.item.milestone ? '◆ ' : '' }}#{{ row.item.serialNumber }} {{ row.name }}
             </el-button>
             <span v-else class="truncate font-600">{{ row.name }}</span>
           </div>

@@ -1,5 +1,6 @@
 <!-- 工作台页 -->
 <script lang="ts" setup>
+import { ElMessageBox } from 'element-plus'
 import type { PmsProjectMemberRespVO } from '@/api/pms/pm/project/member'
 import type {
   PmsWorkbenchCountRespVO,
@@ -21,7 +22,7 @@ import { DICT_TYPE, PmsWorkItemStatusType, PmsWorkItemType } from '@/utils/const
 import { getDictLabel, getIntDictOptions } from '@/utils/dict'
 import { formatDateTime } from '@/utils/date'
 import { IterationSelect } from '@/views/pms/pm/iteration/components'
-import { PmsWorkbenchTab, PmsWorkbenchTabOptions } from '@/views/pms/pm/utils'
+import { PmsWorkbenchTab } from '@/views/pms/pm/utils'
 import { WorkItemDetail } from '@/views/pms/pm/workitem/detail/components'
 
 import ProjectSelect from './modules/project-select.vue'
@@ -36,7 +37,7 @@ const message = useMessage()
 const { push } = useRouter()
 
 const activeTab = ref<WorkbenchTab>(PmsWorkbenchTab.ALL) // 当前事项类型
-const tabs = PmsWorkbenchTabOptions
+const scopes = { assigned: '我负责的', joined: '我参与的', created: '我创建的', review: '待我验收' }
 const priorityOptions = getIntDictOptions(DICT_TYPE.PMS_WORK_ITEM_PRIORITY)
 const countData = ref<PmsWorkbenchCountRespVO>({
   requirementCount: 0,
@@ -54,6 +55,7 @@ const workItemList = ref<PmsWorkbenchWorkItemRespVO[]>([])
 const iterationList = ref<PmsWorkbenchIterationRespVO[]>([])
 const total = ref(0)
 const queryParams = reactive<PmsWorkbenchPageReqVO>({
+  scope: 'assigned',
   pageNo: 1,
   pageSize: 20,
   projectId: undefined,
@@ -107,7 +109,9 @@ function handleDocumentPointerDown(event: PointerEvent) {
 }
 
 /** 加载工作台列表 */
+let listVersion = 0
 async function getWorkbenchItemList() {
+  const version = ++listVersion
   loading.value = true
   try {
     const params = { ...queryParams, type: getWorkItemType() }
@@ -119,17 +123,20 @@ async function getWorkbenchItemList() {
       return
     }
     const data = await getWorkbenchWorkItemPage(params)
+    if (version !== listVersion) return
     workItemList.value = data.list
     iterationList.value = []
     total.value = data.total
   } finally {
-    loading.value = false
+    if (version === listVersion) loading.value = false
   }
 }
 
 /** 加载各页签数量 */
 async function getCount() {
-  countData.value = await getWorkbenchCount(queryParams)
+  const params = { ...queryParams }
+  const counts = await getWorkbenchCount(params)
+  if (params.scope === queryParams.scope) countData.value = counts
 }
 
 /** 获得当前页签的工作项类型 */
@@ -213,7 +220,15 @@ async function getMemberOptions(projectId: number, visible: boolean) {
 async function handleStatusChange(item: PmsWorkbenchWorkItemRespVO) {
   cancelQuickEdit()
   try {
-    await updateWorkItemStatus(item.id, item.statusId)
+    const target = statusOptionMap.value[getWorkItemOptionKey(item)]?.find(
+      (x) => x.id === item.statusId
+    )
+    const reason =
+      (item.submittedBy || item.status === 3) && target?.statusType !== 3
+        ? (await ElMessageBox.prompt('请填写退回或重开原因', '任务变更', { inputPattern: /\S/ }))
+            .value
+        : undefined
+    await updateWorkItemStatus(item.id, item.statusId, item.revision, undefined, reason)
     message.success('状态已更新')
   } finally {
     await handleRefresh()
@@ -227,7 +242,14 @@ async function handleQuickUpdate(item: PmsWorkbenchWorkItemRespVO, field: QuickU
     // 查询完整工作项，避免快速修改覆盖未展示字段
     const workItem = await getWorkItem(item.id)
     // 提交请求
-    await updateWorkItem({ ...workItem, [field]: item[field] })
+    const reason =
+      field === 'endTime' &&
+      workItem.endTime &&
+      (!item.endTime || Number(item.endTime) > Number(workItem.endTime))
+        ? (await ElMessageBox.prompt('请填写改期原因', '调整截止日期', { inputPattern: /\S/ }))
+            .value
+        : undefined
+    await updateWorkItem({ ...workItem, [field]: item[field], reason })
     message.success('工作项已更新')
   } finally {
     await handleRefresh()
@@ -264,7 +286,7 @@ async function handleProjectChange() {
 /** 切换页签 */
 function handleTabChange() {
   queryParams.pageNo = 1
-  getWorkbenchItemList()
+  handleRefresh()
 }
 
 /** 查看工作项详情 */
@@ -364,17 +386,20 @@ onBeforeUnmount(() => {
   </ContentWrap>
 
   <ContentWrap>
-    <!-- 工作项类型 -->
-    <el-tabs v-model="activeTab" class="workbench-tabs -mt-8px" @tab-change="handleTabChange">
-      <el-tab-pane v-for="tab in tabs" :key="tab.value" :name="tab.value">
-        <template #label>
-          <el-badge
-            :hidden="displayCountData[tab.countKey] === 0"
-            :value="displayCountData[tab.countKey]"
-          >
-            <span class="px-6px">{{ tab.label }}</span>
-          </el-badge>
-        </template>
+    <el-tabs
+      v-model="queryParams.scope"
+      class="workbench-tabs -mt-8px"
+      @tab-change="handleTabChange"
+    >
+      <el-tab-pane v-for="(label, key) in scopes" :key="key" :name="key">
+        <template #label
+          >{{ label
+          }}{{
+            queryParams.scope === key && displayCountData.allCount
+              ? ' (' + displayCountData.allCount + ')'
+              : ''
+          }}</template
+        >
       </el-tab-pane>
     </el-tabs>
 

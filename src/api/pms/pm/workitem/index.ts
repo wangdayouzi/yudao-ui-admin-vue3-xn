@@ -6,6 +6,7 @@ import request from '@/config/axios'
 
 /** 工作项分页 Request VO */
 export interface PmsWorkItemPageReqVO extends PageParam {
+  overdue?: boolean
   projectId: number // 项目编号
   type?: number // 工作项类型，参见 PmsWorkItemTypeEnum 枚举
   types?: number[] // 工作项类型列表，参见 PmsWorkItemTypeEnum 枚举
@@ -33,6 +34,15 @@ export type PmsWorkItemBoardReqVO = PmsWorkItemPageReqVO
 
 /** 工作项新增/修改 Request VO */
 export interface PmsWorkItemSaveReqVO {
+  revision?: number
+  requireFile?: boolean
+  milestone?: boolean
+  reviewerId?: number
+  submittedBy?: number
+  originalEndTime?: Date
+  completedAt?: Date
+  reason?: string
+  initialStatusId?: number
   id?: number // 工作项编号
   projectId: number // 项目编号
   type: number // 工作项类型，参见 PmsWorkItemTypeEnum 枚举
@@ -89,6 +99,15 @@ export interface PmsWorkItemPlanningSortReqVO {
 
 /** 工作项 Response VO */
 export interface PmsWorkItemRespVO {
+  revision?: number
+  requireFile?: boolean
+  milestone?: boolean
+  reviewerId?: number
+  submittedBy?: number
+  originalEndTime?: Date
+  completedAt?: Date
+  reason?: string
+  initialStatusId?: number
   id: number // 工作项编号
   projectId: number // 项目编号
   type: number // 工作项类型，参见 PmsWorkItemTypeEnum 枚举
@@ -171,10 +190,16 @@ export const updateWorkItemName = async (id: number, name: string) => {
 }
 
 /** 更新工作项状态 */
-export const updateWorkItemStatus = async (id: number, statusId: number) => {
+export const updateWorkItemStatus = async (
+  id: number,
+  statusId: number,
+  revision?: number,
+  orderedIds?: number[],
+  reason?: string
+) => {
   return await request.put<boolean>({
     url: '/pms/pm/work-item/update-status',
-    data: { id, statusId }
+    data: { id, statusId, revision, orderedIds, reason }
   })
 }
 
