@@ -1,11 +1,13 @@
 <!-- 项目新增和编辑表单 -->
 <script lang="ts" setup>
 import PlanEditor from '../template/modules/plan-editor.vue'
-import type { PlanRow } from '../template/modules/plan'
+import { useUserStore } from '@/store/modules/user'
+import { checkPlan, readPlan, type PlanRow } from '../template/modules/plan'
 import {
   getProjectTemplatePage,
   type PmsProjectTemplateRespVO
 } from '@/api/pms/pm/project/template'
+import { getAllPageItems } from '@/utils'
 import { checkPermi } from '@/utils/permission'
 import type { FormInstance, FormRules } from 'element-plus'
 
@@ -16,6 +18,7 @@ import { PmsProjectLevel, PmsProjectType } from '@/utils/constants'
 import { UserSelectV2 } from '@/views/system/user/components'
 
 defineOptions({ name: 'PmsProjectForm' })
+const router = useRouter()
 const emit = defineEmits<{ success: [] }>()
 
 const { t } = useI18n()
@@ -38,7 +41,8 @@ const templates = ref<PmsProjectTemplateRespVO[]>([])
 const plan = ref<PlanRow[]>([])
 function chooseTemplate(id?: number) {
   const selected = templates.value.find((t) => t.id === id)
-  plan.value = JSON.parse(selected?.taskPlan || '[]')
+  formData.value.worklogEnabled = !!selected?.worklogEnabled
+  plan.value = readPlan(selected?.taskPlan)
 }
 /** 校验项目时间范围 */
 function validateProjectTimeRange(
@@ -58,15 +62,22 @@ function validateProjectTimeRange(
 }
 
 /** 打开表单 */
-async function open(id?: number) {
+async function open(id?: number, preset?: PmsProjectTemplateRespVO) {
   dialogVisible.value = true
   resetForm()
   plan.value = []
   if (!id) {
+    if (preset) {
+      templates.value = [preset]
+      formData.value.templateId = preset.id
+      chooseTemplate(preset.id)
+    }
     if (checkPermi(['pms:pm:project-template:query'])) {
       templates.value = (
-        await getProjectTemplatePage({ pageNo: 1, pageSize: 100, status: 0 })
-      ).list.filter((t) => t.itemTypes.includes(3))
+        await getAllPageItems<PmsProjectTemplateRespVO>((pageNo, pageSize) =>
+          getProjectTemplatePage({ pageNo, pageSize, status: 0, projectType: 1 })
+        )
+      ).filter((t) => t.itemTypes.includes(3) && readPlan(t.taskPlan).length)
     }
     return
   }
@@ -93,17 +104,27 @@ async function submitForm() {
   try {
     // 提交请求
     if (!formData.value.id) {
+      if (formData.value.templateId && !plan.value.length)
+        return message.warning('模板没有任务计划，请先维护模板或选择空白项目')
+      const error = checkPlan(plan.value, true, useUserStore().getUser.id)
+      if (error) return message.warning(error)
       const members = new Set(formData.value.memberUserIds || [])
       for (const row of plan.value) {
         if (row.assignee) members.add(row.assignee)
         if (row.reviewer) members.add(row.reviewer)
       }
-      await createProject({
+      const createdId = await createProject({
         ...formData.value,
         memberUserIds: [...members],
         taskPlan: JSON.stringify(plan.value)
       })
       message.success(t('common.createSuccess'))
+      if (formData.value.templateId)
+        void router.push({
+          name: 'PmsProjectDetail',
+          params: { id: createdId },
+          query: { tabs: 'task' }
+        })
     } else {
       await updateProject(formData.value)
       message.success(t('common.updateSuccess'))
@@ -143,7 +164,11 @@ defineExpose({ open })
 </script>
 
 <template>
-  <Dialog v-model="dialogVisible" :title="title" width="760px">
+  <Dialog
+    v-model="dialogVisible"
+    :title="title"
+    :width="plan.length ? 'min(1060px,95vw)' : '760px'"
+  >
     <el-form
       ref="formRef"
       v-loading="formLoading"
@@ -163,7 +188,7 @@ defineExpose({ open })
           <el-option v-for="t in templates" :key="t.id" :label="t.name" :value="t.id" />
         </el-select>
       </el-form-item>
-      <PlanEditor v-if="!formData.id && plan.length" v-model="plan" preview />
+
       <el-form-item label="项目选项">
         <el-checkbox v-model="formData.worklogEnabled">启用工时</el-checkbox>
         <el-checkbox
@@ -247,9 +272,18 @@ defineExpose({ open })
           placeholder="请选择项目成员；创建人会自动加入"
         />
       </el-form-item>
+      <PlanEditor
+        v-if="!formData.id && plan.length"
+        :key="formData.templateId"
+        v-model="plan"
+        :start="formData.startTime"
+        preview
+      />
     </el-form>
     <template #footer>
-      <el-button :disabled="formLoading" type="primary" @click="submitForm">确 定</el-button>
+      <el-button :disabled="formLoading" type="primary" @click="submitForm">{{
+        formData.templateId ? '创建项目并生成 ' + plan.length + ' 项任务' : '确定'
+      }}</el-button>
       <el-button @click="dialogVisible = false">取 消</el-button>
     </template>
   </Dialog>

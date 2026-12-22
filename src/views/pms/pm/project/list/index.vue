@@ -284,6 +284,8 @@ const stateNames: Record<string, string> = {
   FINISHED: '已完成',
   STOPPED: '已终止'
 }
+import ProjectTemplateForm from '../template/modules/form.vue'
+const templateForm = ref<InstanceType<typeof ProjectTemplateForm>>()
 </script>
 
 <template>
@@ -558,6 +560,11 @@ const stateNames: Record<string, string> = {
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item
+                  v-if="scope.row.adminStatus && checkPermi(['pms:pm:project-template:create'])"
+                  @click="templateForm?.open(undefined, scope.row)"
+                  >另存为模板</el-dropdown-item
+                >
+                <el-dropdown-item
                   v-if="scope.row.adminStatus && checkPermi(['pms:pm:project:update'])"
                   command="config"
                 >
@@ -617,4 +624,5 @@ const stateNames: Record<string, string> = {
   <ProjectForm ref="formRef" @success="handleProjectChanged" />
   <!-- 管理项目分组 -->
   <ProjectGroupList ref="groupListRef" @success="getGroupList" />
+  <ProjectTemplateForm ref="templateForm" />
 </template>
