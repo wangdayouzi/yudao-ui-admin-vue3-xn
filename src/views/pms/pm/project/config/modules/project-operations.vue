@@ -17,26 +17,49 @@ const states: Record<string, string> = {
   STOPPED: '已终止',
   FINISHED: '已完成'
 }
-const labels: Record<string, string> = {
-  assign: '分派任务',
-  transfer: '转出任务',
-  handover: '批量交接',
-  review: '提交验收',
-  returned: '退回任务',
-  deadline: '修改期限',
-  due: '明天到期',
-  late: '任务逾期',
-  mention: '评论提醒',
-  state: '项目状态'
-}
+import { noticeEvents as labels } from '../../../noticeEvents'
 const auditLabels: Record<string, string> = {
   ...labels,
-  upload: '上传文件', download: '下载文件', trash: '移入回收站', restore: '恢复文件',
-  approved: '通过验收', move: '变更状态', complete: '完成任务', reopen: '重开任务'
+  upload: '上传文件',
+  preview: '预览文件',
+  batchDownload: '批量下载',
+  fileTransfer: '转存到知识库',
+  fileGrant: '变更转存授权',
+  fileVersion: '上传新版本',
+  'file.rename': '重命名文件',
+  'file.move': '移动文件',
+  'file.trash': '回收文件',
+  'file.restore': '恢复文件',
+  'folder.create': '新建文件夹',
+  'folder.move': '移动文件夹',
+  'folder.rename': '重命名文件夹',
+  'folder.trash': '回收文件夹',
+  'folder.restore': '恢复文件夹',
+  download: '下载文件',
+  trash: '移入回收站',
+  restore: '恢复任务',
+  restoreFile: '恢复文件',
+  removeFile: '移除文件',
+  cancel: '取消任务',
+  archive: '归档任务',
+  recycle: '移入回收站',
+  delete: '删除任务',
+  summary: '汇总子任务',
+  statusConfig: '状态设置',
+  fields: '业务字段变更',
+  approved: '处理完成',
+  move: '变更状态',
+  complete: '完成任务',
+  reopen: '重开任务'
 }
 const deliveryLabels: Record<string, string> = {
-  PENDING: '待发送', SENDING: '发送中', QUEUED: '已排队', SENT: '已发送',
-  FAILED: '发送失败', UNKNOWN: '待核对', CANCELLED: '已取消'
+  PENDING: '待发送',
+  SENDING: '发送中',
+  QUEUED: '已排队',
+  SENT: '已发送',
+  FAILED: '发送失败',
+  UNKNOWN: '待核对',
+  CANCELLED: '已取消'
 }
 const channels = { off: '关闭', ding: '钉钉', mail: '邮件', both: '钉钉和邮件' }
 const fromUser = ref<number>(),
@@ -50,7 +73,26 @@ async function reload() {
   const params = { projectId: props.project.id }
   members.value = await getProjectMemberList(props.project.id)
   records.value = await request.get({ url: base + 'deliveries', params })
-  history.value = await request.get({ url: base + 'history', params })
+  await loadHistory(true)
+}
+const hasOlder = ref(false)
+const historyLoading = ref(false)
+let historyVersion = 0
+async function loadHistory(reset = false) {
+  const version = ++historyVersion
+  historyLoading.value = true
+  try {
+    const beforeId = reset ? undefined : history.value[history.value.length - 1]?.id
+    const data: any[] = await request.get({
+      url: base + 'history',
+      params: { projectId: props.project.id, beforeId }
+    })
+    if (version !== historyVersion) return
+    hasOlder.value = data.length > 50
+    history.value = [...(reset ? [] : history.value), ...data.slice(0, 50)]
+  } finally {
+    if (version === historyVersion) historyLoading.value = false
+  }
 }
 async function retry(id: number) {
   await request.post({ url: base + 'retry', params: { id, projectId: props.project.id } })
@@ -66,9 +108,21 @@ async function run(action: string, state?: string) {
         inputPattern: /\S/,
         inputErrorMessage: '请填写说明'
       })
-      await request.post({ url: base + 'state', params: { projectId, state, reason: value } })
+      const disposition =
+        state === 'STOPPED'
+          ? (
+              await ElMessageBox.prompt('剩余工作如何处理？无剩余工作可填写“无”。', '终止项目', {
+                inputPattern: /\S/,
+                inputErrorMessage: '请说明剩余工作去向'
+              })
+            ).value
+          : undefined
+      await request.post({
+        url: base + 'state',
+        params: { projectId, state, reason: value, disposition }
+      })
     } else if (action === 'handover') {
-      await message.confirm('确认将原成员负责的全部未完成任务及待验收事项转交给接手人？')
+      await message.confirm('确认将原成员负责的全部未完成任务及指定处理职责转交给接手人？')
       await request.post({
         url: base + 'handover',
         params: { projectId, fromUser: fromUser.value, toUser: toUser.value, owner: owner.value }
@@ -135,7 +189,9 @@ onMounted(reload)
         v-model="owner"
         >同时转交项目所有权</el-checkbox
       >
-      <el-button :disabled="!fromUser || !toUser || fromUser === toUser" @click="run('handover')"
+      <el-button
+        :disabled="project.projectState !== 'ACTIVE' || !fromUser || !toUser || fromUser === toUser"
+        @click="run('handover')"
         >交接</el-button
       >
     </div>
@@ -183,7 +239,7 @@ onMounted(reload)
           >
         </el-table>
       </el-collapse-item>
-      <el-collapse-item title="最近操作（最多 200 条）">
+      <el-collapse-item title="操作记录">
         <el-table :data="history" max-height="360">
           <el-table-column label="时间" width="180"
             ><template #default="{ row }">{{
@@ -202,6 +258,14 @@ onMounted(reload)
           >
           <el-table-column label="说明" prop="details" />
         </el-table>
+        <el-button
+          v-if="hasOlder"
+          :loading="historyLoading"
+          link
+          type="primary"
+          @click="loadHistory()"
+          >加载更早记录</el-button
+        >
       </el-collapse-item>
     </el-collapse>
   </div>

@@ -6,7 +6,10 @@ import request from '@/config/axios'
 
 /** 工作项分页 Request VO */
 export interface PmsWorkItemPageReqVO extends PageParam {
+  leavesOnly?: boolean
   overdue?: boolean
+  boardChildren?: boolean
+  reviewOnly?: boolean
   projectId: number // 项目编号
   type?: number // 工作项类型，参见 PmsWorkItemTypeEnum 枚举
   types?: number[] // 工作项类型列表，参见 PmsWorkItemTypeEnum 枚举
@@ -20,6 +23,8 @@ export interface PmsWorkItemPageReqVO extends PageParam {
   iterationId?: number // 迭代编号
   iterationIds?: number[] // 迭代编号列表
   excludedIterationIds?: number[] // 排除的迭代编号列表
+  summaryTask?: boolean
+  cancelReason?: string
   parentId?: number // 父工作项编号
   labelIds?: number[] // 标签编号列表
   unplannedOnly?: boolean // 是否只查询未规划工作项
@@ -35,8 +40,10 @@ export type PmsWorkItemBoardReqVO = PmsWorkItemPageReqVO
 /** 工作项新增/修改 Request VO */
 export interface PmsWorkItemSaveReqVO {
   revision?: number
-  requireFile?: boolean
-  milestone?: boolean
+  fieldKeys?: string
+  fieldValues?: string
+  handlerName?: string
+  taskHandlers?: string
   reviewerId?: number
   submittedBy?: number
   originalEndTime?: Date
@@ -52,6 +59,8 @@ export interface PmsWorkItemSaveReqVO {
   assigneeUserId?: number // 负责人用户编号
   memberUserIds?: number[] // 参与人用户编号列表
   iterationId?: number // 所属迭代编号
+  summaryTask?: boolean
+  cancelReason?: string
   parentId?: number // 父工作项编号
   relatedRequirementId?: number // 关联需求编号
   defectType?: number // 缺陷类型，参见 PmsWorkItemDefectTypeEnum 枚举
@@ -100,8 +109,10 @@ export interface PmsWorkItemPlanningSortReqVO {
 /** 工作项 Response VO */
 export interface PmsWorkItemRespVO {
   revision?: number
-  requireFile?: boolean
-  milestone?: boolean
+  fieldKeys?: string
+  fieldValues?: string
+  handlerName?: string
+  taskHandlers?: string
   reviewerId?: number
   submittedBy?: number
   originalEndTime?: Date
@@ -120,6 +131,7 @@ export interface PmsWorkItemRespVO {
   memberUserIds?: number[] // 参与人用户编号列表
   memberUserNames?: string[] // 参与人姓名列表
   statusId: number // 看板状态编号
+  statusColor?: string
   statusName: string // 看板状态名称
   status: number // 语义状态，参见 PmsWorkItemStatusTypeEnum 枚举
   lifecycleStatus: number // 生命周期状态，参见 PmsWorkItemLifecycleStatusEnum 枚举
@@ -127,6 +139,8 @@ export interface PmsWorkItemRespVO {
   recycleTime?: Date // 移入回收站时间
   iterationId?: number // 所属迭代编号
   iterationName: string // 所属迭代名称
+  summaryTask?: boolean
+  cancelReason?: string
   parentId?: number // 父工作项编号
   relatedRequirementId?: number // 关联需求编号
   relatedRequirementName?: string // 关联需求标题
@@ -195,11 +209,12 @@ export const updateWorkItemStatus = async (
   statusId: number,
   revision?: number,
   orderedIds?: number[],
-  reason?: string
+  reason?: string,
+  evidence?: { fieldValues?: string }
 ) => {
   return await request.put<boolean>({
     url: '/pms/pm/work-item/update-status',
-    data: { id, statusId, revision, orderedIds, reason }
+    data: { id, statusId, revision, orderedIds, reason, ...evidence }
   })
 }
 
@@ -232,8 +247,8 @@ export const updateWorkItemPlanningSort = async (
 }
 
 /** 归档工作项 */
-export const archiveWorkItem = async (id: number) => {
-  return await request.put<boolean>({ url: '/pms/pm/work-item/archive', params: { id } })
+export const archiveWorkItem = async (id: number, reason?: string) => {
+  return await request.put<boolean>({ url: '/pms/pm/work-item/archive', params: { id, reason } })
 }
 
 /** 将工作项移入回收站 */
@@ -266,11 +281,12 @@ export const importWorkItemList = async (
   projectId: number,
   type: number,
   file: File,
-  onUploadProgress?: AxiosRequestConfig['onUploadProgress']
+  onUploadProgress?: AxiosRequestConfig['onUploadProgress'],
+  preview = false
 ) => {
   return await request.upload<IResponse<PmsWorkItemImportRespVO>>({
     url: '/pms/pm/work-item/import',
-    params: { projectId, type },
+    params: { projectId, type, preview },
     data: { file },
     onUploadProgress
   })

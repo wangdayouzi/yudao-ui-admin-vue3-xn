@@ -136,20 +136,18 @@ onMounted(handleRefresh)
   <!-- 列表 -->
   <ContentWrap>
     <el-table v-loading="loading" :data="list">
-      <el-table-column align="center" label="模板名称" min-width="180" prop="name" />
-      <el-table-column label="适用场景" prop="description" min-width="165" />
-      <el-table-column label="任务计划" min-width="245"
+      <el-table-column label="模板名称" min-width="220"
         ><template #default="{ row }">
-          {{
-            new Set(
-              readPlan(row.taskPlan)
-                .map((r) => r.phase)
-                .filter(Boolean)
-            ).size
-          }}
-          阶段 · {{ readPlan(row.taskPlan).length }} 任务 ·
-          {{ readPlan(row.taskPlan).filter((r) => r.milestone).length }} 里程碑 ·
-          {{ readPlan(row.taskPlan).filter((r) => r.reviewRole).length }} 验收
+          <el-button link type="primary" @click="inspect(row)">{{ row.name }}</el-button>
+          <div v-if="row.description" class="text-12px text-gray-500 mt-4px">{{
+            row.description
+          }}</div>
+        </template></el-table-column
+      >
+      <el-table-column label="模板内容" min-width="210"
+        ><template #default="{ row }">
+          {{ readPlan(row.taskPlan).length }} 项任务 · {{ row.statuses?.length || 0 }} 个状态 ·
+          {{ JSON.parse(row.fieldSchema || '[]').length }} 个字段
         </template></el-table-column
       >
       <el-table-column align="center" label="状态" prop="status" width="90">
@@ -157,11 +155,17 @@ onMounted(handleRefresh)
           <DictTag :type="DICT_TYPE.COMMON_STATUS" :value="scope.row.status" />
         </template>
       </el-table-column>
-      <el-table-column align="center" fixed="right" label="操作" width="300">
+      <el-table-column align="center" fixed="right" label="操作" width="260">
         <template #default="scope">
-          <el-button link type="primary" @click="inspect(scope.row)">预览计划</el-button>
           <el-button
-            v-if="scope.row.status === 0 && readPlan(scope.row.taskPlan).length"
+            link
+            v-hasPermi="['pms:pm:project-template:create']"
+            @click="formRef?.open(scope.row.id, undefined, true)"
+            >复制</el-button
+          >
+
+          <el-button
+            v-if="scope.row.status === 0"
             v-hasPermi="['pms:pm:project:create']"
             link
             type="primary"
@@ -199,26 +203,51 @@ onMounted(handleRefresh)
   <!-- 表单弹窗 -->
   <ProjectForm ref="projectForm" />
   <Dialog v-model="show" :title="preview?.name + ' · 计划预览'" width="min(920px,95vw)">
-    <el-table :data="readPlan(preview?.taskPlan)" empty-text="尚未添加任务，请编辑模板">
-      <el-table-column label="阶段" prop="phase" />
+    <p class="mb-12px"
+      >版本 {{ preview?.versionNo }}　任务状态　{{
+        preview?.statuses
+          .map((s) => s.name + (s.review ? '（' + (s.handlerRole || '按任务指定') + '）' : ''))
+          .join('、')
+      }}</p
+    >
+    <p v-for="f in JSON.parse(preview?.fieldSchema || '[]')" :key="f.id"
+      >{{ f.scope === 'project' ? '项目' : '任务' }} · {{ f.name }}
+      {{ f.required === 'optional' ? '' : '（必填）' }}</p
+    >
+    <el-table
+      class="mt-12px"
+      max-height="42vh"
+      :data="readPlan(preview?.taskPlan)"
+      empty-text="此模板仅复用项目设置"
+    >
+      <el-table-column label="分类" prop="phase" />
       <el-table-column label="任务" min-width="175"
         ><template #default="{ row }"
           >{{ row.parentNo ? '↳ ' : '' }}{{ row.name }}</template
         ></el-table-column
       >
       <el-table-column label="执行角色" prop="role" />
-      <el-table-column label="验收角色" prop="reviewRole" />
+      <el-table-column label="处理角色"
+        ><template #default="{ row }">{{
+          Object.values(row.handlerRoles || {}).join('、') || row.reviewRole || '—'
+        }}</template></el-table-column
+      >
       <el-table-column label="截止"
         ><template #default="{ row }">{{
           row.days == null ? '不排期' : row.days === 0 ? '开始当天' : '开始后 ' + row.days + ' 天'
         }}</template></el-table-column
       >
-      <el-table-column label="交付要求"
-        ><template #default="{ row }"
-          >{{ row.milestone ? '里程碑 ' : '' }}{{ row.requireFile ? '需文件' : '' }}</template
-        ></el-table-column
-      >
     </el-table>
+    <template #footer
+      ><el-button @click="show = false">关闭</el-button>
+      <el-button
+        v-if="preview && preview.status === 0"
+        v-hasPermi="['pms:pm:project:create']"
+        type="primary"
+        @click="useTemplate(preview)"
+        >用模板建项目</el-button
+      ></template
+    >
   </Dialog>
   <ProjectTemplateForm ref="formRef" @success="handleRefresh" />
 </template>

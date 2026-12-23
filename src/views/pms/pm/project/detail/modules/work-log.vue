@@ -95,12 +95,12 @@ defineExpose({ refresh: getWorkLogReport })
   <div v-loading="loading">
     <!-- 搜索 -->
     <el-form :inline="true" class="-mb-15px">
-      <el-form-item label="迭代名称">
+      <el-form-item label="分类名称">
         <el-input
           v-model="queryParams.iterationName"
           class="!w-240px"
           clearable
-          placeholder="搜索迭代名称"
+          placeholder="搜索分类名称"
           @keyup.enter="getWorkLogReport"
         />
       </el-form-item>
@@ -144,7 +144,7 @@ defineExpose({ refresh: getWorkLogReport })
       :tree-props="{ children: 'children' }"
       :show-overflow-tooltip="true"
     >
-      <el-table-column fixed="left" label="迭代 / 工作项" min-width="260">
+      <el-table-column fixed="left" label="分类 / 任务" min-width="260">
         <template #default="scope">
           <span v-if="scope.row.group" class="font-600">{{ scope.row.name }}</span>
           <el-button v-else link type="primary" @click="handleDetail(scope.row)">

@@ -224,9 +224,9 @@ defineExpose({ refresh: handleRefresh })
               </el-select>
             </el-form-item>
             <el-form-item
-              v-if="projectType === PmsProjectType.AGILE && !iterationId"
+              v-if="!iterationId"
               class="font-bold"
-              label="所属迭代"
+              label="任务分类"
               label-position="top"
               prop="iterationIds"
             >
@@ -235,13 +235,13 @@ defineExpose({ refresh: handleRefresh })
                 class="!w-full"
                 multiple
                 :project-id="projectId"
-                placeholder="全部迭代"
+                placeholder="全部分类"
               />
             </el-form-item>
             <el-form-item
-              v-if="projectType === PmsProjectType.AGILE && !iterationId"
+              v-if="!iterationId"
               class="font-bold"
-              label="排除迭代"
+              label="排除分类"
               label-position="top"
               prop="excludedIterationIds"
             >
@@ -250,7 +250,7 @@ defineExpose({ refresh: handleRefresh })
                 class="!w-full"
                 multiple
                 :project-id="projectId"
-                placeholder="不显示所选迭代"
+                placeholder="不显示所选分类"
               />
             </el-form-item>
             <el-form-item
@@ -325,10 +325,7 @@ defineExpose({ refresh: handleRefresh })
       </template>
     </el-table-column>
     <el-table-column label="负责人" prop="assigneeUserName" width="110" />
-    <el-table-column label="所属迭代" prop="iterationName" min-width="130" />
-    <el-table-column align="center" label="进度" width="140">
-      <template #default="scope"><el-progress :percentage="scope.row.progress" /></template>
-    </el-table-column>
+    <el-table-column label="任务分类" prop="iterationName" min-width="130" />
     <el-table-column
       :formatter="dateTimeColumnFormatter"
       label="截止时间"

@@ -37,6 +37,7 @@ const deepDetail = ref<InstanceType<typeof WorkItemDetail>>()
 
 const loading = ref(true)
 const project = ref<PmsProjectRespVO>({} as PmsProjectRespVO)
+const metric = ref('')
 const activeTab = ref<ProjectDetailTab>('task')
 const editable = computed(
   () =>
@@ -211,11 +212,22 @@ onMounted(() => {
       @tab-change="handleTabChange"
     >
       <el-tab-pane label="项目概况" lazy name="overview">
-        <ProjectOverview v-if="activeTab === 'overview'" :editable="editable" :project="project" />
+        <ProjectOverview
+          @filter="
+            ($event) => {
+              metric = $event
+              activeTab = 'task'
+            }
+          "
+          v-if="activeTab === 'overview'"
+          :editable="editable"
+          :project="project"
+        />
       </el-tab-pane>
       <el-tab-pane label="任务" lazy name="task">
         <WorkItemList
-          :key="project.id + '-' + PmsWorkItemType.TASK"
+          :key="project.id + '-' + PmsWorkItemType.TASK + metric"
+          :metric="metric"
           :active="activeTab === 'task'"
           default-view-mode="board"
           :restricted="project.restrictedTasks && !project.adminStatus"
@@ -230,6 +242,7 @@ onMounted(() => {
       </el-tab-pane>
       <el-tab-pane label="文件" lazy name="files">
         <ProjectFiles
+          @task="deepDetail?.open($event)"
           v-if="activeTab === 'files'"
           :project-id="project.id"
           :admin="project.adminStatus"

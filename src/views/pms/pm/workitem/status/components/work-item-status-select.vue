@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { canEnter } from '../../../handlers'
 import type { PmsWorkItemStatusRespVO } from '@/api/pms/pm/workitem/status'
 
 import { getWorkItemStatusList } from '@/api/pms/pm/workitem/status'
@@ -7,6 +8,7 @@ defineOptions({ name: 'PmsWorkItemStatusSelect' })
 
 const props = withDefaults(
   defineProps<{
+    task?: { statusId?: number; taskHandlers?: string; assigneeUserId?: number }
     modelValue?: number
     projectId: number
     workItemType: number
@@ -48,6 +50,7 @@ watch(() => [props.projectId, props.workItemType], loadStatusList, { immediate: 
       :key="status.id"
       :label="status.name"
       :value="status.id"
+      :disabled="!!task && !canEnter(task, status, statusList)"
     />
   </el-select>
 </template>

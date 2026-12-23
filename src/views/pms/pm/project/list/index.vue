@@ -18,7 +18,6 @@ import {
 import { createProjectFavorite, deleteProjectFavorite } from '@/api/pms/pm/project/favorite'
 import { getProjectGroupList, moveProjectToGroup } from '@/api/pms/pm/project/group'
 import { exitProject } from '@/api/pms/pm/project/member'
-import { Echart } from '@/components/echart'
 import { parseId } from '@/utils'
 import { formatDate } from '@/utils/date'
 import { checkPermi } from '@/utils/permission'
@@ -28,7 +27,6 @@ import {
   PmsProjectSortType,
   PmsProjectStatus
 } from '@/utils/constants'
-import { formatProjectCompletionRate } from '@/views/pms/pm/utils'
 
 import { ProjectForm } from '../components'
 import ProjectGroupList from './modules/group/project-group-list.vue'
@@ -317,12 +315,6 @@ const templateForm = ref<InstanceType<typeof ProjectTemplateForm>>()
           <div class="mt-4px truncate text-12px text-[var(--el-text-color-secondary)]"
             >{{ project.description || '点击进入项目' }}
           </div>
-          <el-progress
-            class="mt-10px"
-            :percentage="formatProjectCompletionRate(project)"
-            :stroke-width="5"
-            :show-text="false"
-          />
         </div>
         <el-tooltip content="取消星标" placement="top">
           <el-button
@@ -484,7 +476,7 @@ const templateForm = ref<InstanceType<typeof ProjectTemplateForm>>()
           }}</el-tag></template
         >
       </el-table-column>
-      <el-table-column label="任务进度" min-width="190">
+      <el-table-column label="任务概况" min-width="190">
         <template #default="{ row }">
           <div
             v-if="
@@ -499,13 +491,10 @@ const templateForm = ref<InstanceType<typeof ProjectTemplateForm>>()
                   row.processingWorkItemCount +
                   row.completedWorkItemCount
                 }}</span
-              ><span>{{ formatProjectCompletionRate(row) }}%</span></div
+              ><span v-if="row.overdueWorkItemCount" class="text-red-500"
+                >逾期 {{ row.overdueWorkItemCount }}</span
+              ></div
             >
-            <el-progress
-              :percentage="formatProjectCompletionRate(row)"
-              :show-text="false"
-              :stroke-width="6"
-            />
           </div>
           <span v-else class="text-12px text-[var(--el-text-color-secondary)]">暂无可见任务</span>
         </template>

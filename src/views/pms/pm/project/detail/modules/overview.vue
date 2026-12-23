@@ -1,5 +1,6 @@
 <!-- 项目概况 -->
 <script lang="ts" setup>
+import FieldSummary from '../../../FieldSummary.vue'
 import type { PmsProjectOverviewRespVO, PmsProjectRespVO } from '@/api/pms/pm/project'
 import type { PmsProjectAnnouncementRespVO } from '@/api/pms/pm/project/announcement'
 
@@ -18,6 +19,7 @@ const props = defineProps<{
   editable: boolean
 }>()
 
+const emit = defineEmits<{ filter: [metric: string] }>()
 const { push } = useRouter()
 
 const loading = ref(false)
@@ -87,7 +89,7 @@ onMounted(loadOverview)
     <el-card shadow="never" class="mb-16px">
       <div class="flex items-center justify-between gap-12px">
         <div
-          ><strong>项目进度</strong
+          ><strong>任务概况</strong
           ><span class="ml-12px text-13px">{{
             project.restrictedTasks && !project.adminStatus
               ? '仅统计本人相关任务'
@@ -102,7 +104,7 @@ onMounted(loadOverview)
           >进入任务看板</el-button
         >
       </div>
-      <div class="my-18px grid grid-cols-4 gap-16px">
+      <div class="my-18px grid grid-cols-5 gap-16px max-[900px]:grid-cols-2">
         <div
           v-for="metric in [
             {
@@ -111,9 +113,15 @@ onMounted(loadOverview)
             },
             { label: '待处理', value: overview.pendingCount },
             { label: '进行中', value: overview.processingCount },
+            { label: '已转交', value: overview.reviewCount || 0 },
             { label: '已逾期', value: overview.overdueCount || 0 }
           ]"
           :key="metric.label"
+          role="button"
+          tabindex="0"
+          class="cursor-pointer hover:text-blue-500"
+          @click="emit('filter', metric.label)"
+          @keydown.enter="emit('filter', metric.label)"
         >
           <div class="text-13px text-[var(--el-text-color-secondary)]">{{ metric.label }}</div>
           <div
@@ -123,18 +131,7 @@ onMounted(loadOverview)
           >
         </div>
       </div>
-      <el-progress
-        :percentage="
-          overview.totalCount
-            ? Math.round((100 * overview.completedCount) / overview.totalCount)
-            : 0
-        "
-        :stroke-width="9"
-      />
       <div class="mt-18px flex flex-wrap gap-24px text-14px">
-        <span
-          >下一里程碑 <strong>{{ overview.nextMilestone || '暂无' }}</strong></span
-        >
         <span
           >项目截止
           {{ project.endTime ? formatDate(project.endTime, 'YYYY-MM-DD') : '未设置' }}</span
@@ -144,6 +141,7 @@ onMounted(loadOverview)
       </div>
     </el-card>
     <div class="grid grid-cols-2 gap-16px max-[1050px]:grid-cols-1">
+      <FieldSummary :schema="project.fieldSchema" :values="project.fieldValues" scope="project" />
       <!-- 我负责的未完成任务 -->
       <el-card class="" shadow="never">
         <template #header>
@@ -169,7 +167,6 @@ onMounted(loadOverview)
               #{{ item.serialNumber }} · {{ getDictLabel(DICT_TYPE.PMS_WORK_ITEM_TYPE, item.type) }}
             </div>
           </div>
-          <el-progress :percentage="item.progress" :show-text="false" :stroke-width="6" />
         </div>
       </el-card>
       <!-- 项目公告 -->

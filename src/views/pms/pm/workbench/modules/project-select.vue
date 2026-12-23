@@ -10,6 +10,7 @@ defineOptions({ name: 'PmsProjectSelect' })
 defineProps<{ modelValue?: number }>()
 const emit = defineEmits<{
   'update:modelValue': [value?: number]
+  loaded: [projects: PmsProjectRespVO[]]
   change: [value?: number]
 }>()
 
@@ -26,6 +27,7 @@ async function getProjectList() {
   projectList.value = await getAllPageItems<PmsProjectRespVO>((pageNo, pageSize) =>
     getProjectPage({ pageNo, pageSize })
   )
+  emit('loaded', projectList.value)
 }
 
 /** 初始化 */

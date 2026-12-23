@@ -15,6 +15,10 @@ export interface PmsProjectTemplateSaveStatusTemplateReqVO {
   statusType: number // 语义状态，参见 PmsWorkItemStatusTypeEnum 枚举
   defaultStatus: boolean // 是否为初始状态
   sort: number // 显示顺序
+  color?: string
+  review?: boolean
+  handlerRole?: string
+  allowedNext?: string
   boardCode: string // 所属看板列编码
 }
 
@@ -29,6 +33,10 @@ export interface PmsProjectTemplateSaveBoardTemplateReqVO {
 
 /** 项目模板新增/修改 Request VO */
 export interface PmsProjectTemplateSaveReqVO {
+  fieldSchema?: string
+  noticeSuggestions?: string
+  departmentId?: number
+  versionNo?: number
   worklogEnabled?: boolean
   taskPlan?: string
   id?: number // 模板编号
@@ -44,6 +52,10 @@ export interface PmsProjectTemplateSaveReqVO {
 
 /** 项目模板 Response VO */
 export interface PmsProjectTemplateRespVO {
+  fieldSchema?: string
+  noticeSuggestions?: string
+  departmentId?: number
+  versionNo?: number
   worklogEnabled?: boolean
   taskPlan?: string
   id: number // 模板编号

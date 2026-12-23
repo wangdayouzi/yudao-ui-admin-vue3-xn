@@ -116,7 +116,7 @@ onMounted(() => {
       <el-tab-pane label="项目公告" lazy name="announcement">
         <ProjectAnnouncementList v-if="project.id" :editable="editable" :project-id="project.id" />
       </el-tab-pane>
-      <el-tab-pane label="协作配置" name="configuration">
+      <el-tab-pane v-if="editable" label="任务状态" name="configuration">
         <ProjectCollaborationConfig
           v-if="project.id"
           :project-id="project.id"

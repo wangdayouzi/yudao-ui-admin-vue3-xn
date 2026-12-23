@@ -25,7 +25,6 @@ interface GanttRow {
   name: string
   startTime: number
   endTime: number
-  progress: number
   depth: number
   group: boolean
   parentKey?: string
@@ -54,9 +53,7 @@ const timelineUnitMap = {
 } as const
 const workItemDetailRef = ref<InstanceType<typeof WorkItemDetail>>()
 const collapsedKeys = reactive(new Set<string>()) // 已折叠的迭代或父事项
-const allDatedItems = computed(() =>
-  items.value.filter((item) => (item.startTime || item.milestone) && item.endTime)
-) // 已设置时间范围的工作项
+const allDatedItems = computed(() => items.value.filter((item) => item.endTime)) // 已设置时间范围的工作项
 const rows = computed(() => buildRows())
 const visibleRows = computed(() => {
   const rowMap = new Map(rows.value.map((row) => [row.key, row]))
@@ -160,19 +157,16 @@ function buildRows() {
     if (iterationItems.length === 0) {
       return
     }
-    // 迭代缺少日期时，使用其下已有日期事项推导分组范围，避免整组事项被隐藏。
-    const iterationStartTime = iteration.startTime
-      ? Number(iteration.startTime)
-      : Math.min(...iterationItems.map((item) => Number(item.startTime || item.endTime)))
-    const iterationEndTime = iteration.endTime
-      ? Number(iteration.endTime)
-      : Math.max(...iterationItems.map((item) => Number(item.endTime)))
+    // 分类没有独立排期，显示其下任务的日期范围。
+    const iterationStartTime = Math.min(
+      ...iterationItems.map((item) => Number(item.startTime || item.endTime))
+    )
+    const iterationEndTime = Math.max(...iterationItems.map((item) => Number(item.endTime)))
     result.push({
       key: `iteration-${iteration.id}`,
       name: iteration.name,
       startTime: iterationStartTime,
       endTime: iterationEndTime,
-      progress: 0,
       depth: 0,
       group: true
     })
@@ -184,10 +178,9 @@ function buildRows() {
   if (unplannedItems.length) {
     result.push({
       key: 'iteration-unplanned',
-      name: '未分组',
+      name: '未分类',
       startTime: Math.min(...unplannedItems.map((item) => Number(item.startTime || item.endTime))),
       endTime: Math.max(...unplannedItems.map((item) => Number(item.endTime))),
-      progress: 0,
       depth: 0,
       group: true
     })
@@ -211,7 +204,6 @@ function buildItemRows(source: PmsWorkItemRespVO[], baseDepth: number, parentGro
           name: item.name,
           startTime: Number(item.startTime || item.endTime),
           endTime: Number(item.endTime),
-          progress: item.progress ?? 0,
           depth,
           group: false,
           parentKey,
@@ -364,7 +356,7 @@ defineExpose({ refresh: getGanttData })
             </el-button>
             <Icon v-else-if="row.group" class="mr-6px" icon="ep:calendar" />
             <el-button v-if="row.item" link type="primary" @click="handleDetail(row.item)">
-              {{ row.item.milestone ? '◆ ' : '' }}#{{ row.item.serialNumber }} {{ row.name }}
+              #{{ row.item.serialNumber }} {{ row.name }}
             </el-button>
             <span v-else class="truncate font-600">{{ row.name }}</span>
           </div>
@@ -393,7 +385,7 @@ defineExpose({ refresh: getGanttData })
                 :class="{ '!h-18px !bg-[var(--el-color-success)]': row.group }"
                 :style="{ left: `${getBarLeft(row)}%`, width: `${getBarWidth(row)}%` }"
               >
-                <span>{{ row.group ? row.name : `${row.progress}%` }}</span>
+                <span>{{ row.name }}</span>
               </div>
             </template>
             <div class="font-600">{{ row.name }}</div>
@@ -406,7 +398,6 @@ defineExpose({ refresh: getGanttData })
               <div class="mt-6px text-13px">
                 负责人：{{ row.item.assigneeUserName || '未分配' }}
               </div>
-              <div class="mt-6px text-13px">进度：{{ row.progress }}%</div>
             </template>
           </el-popover>
         </div>

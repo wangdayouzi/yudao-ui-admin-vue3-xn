@@ -358,12 +358,6 @@ onMounted(async () => {
               </el-card>
             </el-col>
           </el-row>
-          <div class="my-18px">
-            <div class="mb-8px flex justify-between">
-              <span>迭代进度</span><span>{{ overview.progress }}%</span>
-            </div>
-            <el-progress :percentage="overview.progress" :stroke-width="12" />
-          </div>
           <!-- 迭代信息与事项类型分布 -->
           <el-row :gutter="16">
             <el-col :span="12">
