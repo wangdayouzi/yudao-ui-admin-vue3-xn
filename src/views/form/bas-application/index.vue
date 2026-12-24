@@ -209,6 +209,11 @@
                 :label="value"
               />
             </el-select>
+            <el-input
+              v-else-if="editing && field.key === 'platform'"
+              :model-value="editing.details.platform"
+              readonly
+            />
             <el-select
               v-else-if="field.options"
               v-model="form[field.key]"

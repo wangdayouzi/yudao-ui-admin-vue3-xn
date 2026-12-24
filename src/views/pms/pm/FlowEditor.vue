@@ -122,8 +122,8 @@ function up(i: number) {
       v-if="row.id"
       v-model="row.replacement"
       clearable
-      :disabled="row.defaultStatus"
-      :placeholder="'停用并转移 ' + row.count + ' 项'"
+      :disabled="row.defaultStatus || (!!row.review && !!row.count)"
+      :placeholder="row.review && row.count ? '请先移出关联任务' : '停用并转移 ' + row.count + ' 项'"
     >
       <el-option
         v-for="other in rows.filter(
