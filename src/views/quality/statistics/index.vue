@@ -45,7 +45,8 @@ const kinds: Record<string, string> = {
 const drawer = ref<InstanceType<typeof ReportDrawer>>()
 const filter = ref<Row>(period()),
   summary = ref<Row>({}),
-  tab = ref('summary'),
+  tab = ref('details'),
+  fromSummary = ref(false),
   groupBy = ref('PLATFORM_PROJECT')
 const kind = ref('FINDING'),
   scope = ref<Row>({}),
@@ -84,7 +85,11 @@ const groupRows = computed(() => [
   ...(summary.value.groups || []).map((x: Row) => ({
     ...x,
     uid: 'g' + x.groupKey,
-    children: x.children?.map((c: Row) => ({ ...c, uid: 'p' + c.groupKey, child: true }))
+    children: x.children?.map((c: Row) => ({
+      ...c,
+      uid: 'p:' + x.groupKey + ':' + c.groupKey,
+      child: true
+    }))
   })),
   { ...summary.value.totals, label: '全部（去重）', uid: 'all' }
 ])
@@ -133,7 +138,11 @@ async function load() {
   const s = ++seq
   loading.value = true
   try {
-    const data = await stats('summary', { ...filter.value, groupBy: groupBy.value })
+    const data = await stats('summary', {
+      ...filter.value,
+      groupBy: groupBy.value,
+      includeTrend: false
+    })
     if (s !== seq) return
     summary.value = data
   } finally {
@@ -195,7 +204,12 @@ function drill(k: string, row?: Row, type = '') {
   const where: Row = {}
   if (row && row.uid !== 'all') {
     where.label = row.label
-    if (row.child || groupBy.value === 'PROJECT') where.projectId = row.groupKey
+    if (row.child) {
+      where.projectId = row.groupKey
+      where.platformCode = row.platformCode
+      const parent = summary.value.groups.find((group: Row) => group.groupKey === row.platformCode)
+      where.label = [parent?.label, row.label].filter(Boolean).join(' / ')
+    } else if (groupBy.value === 'PROJECT') where.projectId = row.groupKey
     else if (groupBy.value === 'PLATFORM_PROJECT') where.platformCode = row.groupKey
     else if (groupBy.value === 'SD') where.sdUserId = row.groupKey
     else if (groupBy.value === 'QC') where.qcUserId = row.groupKey
@@ -206,6 +220,7 @@ function drill(k: string, row?: Row, type = '') {
       where.endDate = dates.endDate > filter.value.endDate ? filter.value.endDate : dates.endDate
     }
   }
+  fromSummary.value = true
   scope.value = where
   kind.value = k
   tab.value = 'details'
@@ -220,8 +235,11 @@ function back() {
   load()
 }
 function switchTab() {
-  if (tab.value === 'details') drill('FINDING')
-  else back()
+  if (tab.value === 'summary') return back()
+  fromSummary.value = false
+  kind.value = 'FINDING'
+  resetFilters()
+  find()
 }
 async function exportFile() {
   exporting.value = true
@@ -240,7 +258,7 @@ async function exportFile() {
     exporting.value = false
   }
 }
-onMounted(load)
+onMounted(find)
 </script>
 <template>
   <ContentWrap
@@ -263,10 +281,10 @@ onMounted(load)
   <ContentWrap>
     <div class="toolbar"
       ><el-radio-group v-model="tab" @change="switchTab">
-        <el-radio-button value="summary">汇总分析</el-radio-button
-        ><el-radio-button value="details">{{
+        <el-radio-button value="details">{{
           tab === 'details' ? kinds[kind] : '发现项明细'
         }}</el-radio-button>
+        <el-radio-button value="summary">汇总分析</el-radio-button>
       </el-radio-group>
       <span class="range">按发送日期统计　　{{ filter.startDate }} — {{ filter.endDate }}</span>
       <el-button
@@ -296,6 +314,17 @@ onMounted(load)
         ><span v-for="c in coverage" :key="c.label"
           >{{ c.label }} <b>{{ c.value }}</b> 份</span
         ><small>同一报告可涉及多类内容</small></div
+      >
+      <div class="coverage"
+        ><span>报告回复</span
+        ><span
+          >无需回复 <b>{{ summary.totals?.exemptCount || 0 }}</b> 份</span
+        ><span
+          >待回复 <b>{{ summary.totals?.pendingCount || 0 }}</b> 份</span
+        ><span
+          >已回复 <b>{{ summary.totals?.answeredCount || 0 }}</b> 份</span
+        ><span class="text-red-500">其中逾期 {{ summary.totals?.overdueCount || 0 }} 份</span
+        ><small>不含未启用回复流程的历史报告</small></div
       >
       <div class="toolbar"
         ><h3>分类汇总 <small>点击数字查看明细</small></h3>
@@ -343,7 +372,7 @@ onMounted(load)
     </div>
     <div v-if="tab === 'details'">
       <div class="toolbar">
-        <el-button link type="primary" @click="back">← 返回汇总</el-button>
+        <el-button v-if="fromSummary" link type="primary" @click="back">← 返回汇总</el-button>
         <b>{{ kinds[kind] }} · {{ total }}</b>
         <el-tag v-if="scope.label" closable @close="resetScope">{{ scope.label }}</el-tag>
         <template v-if="kind === 'FINDING' && selectedKeys.length"
@@ -398,11 +427,17 @@ onMounted(load)
           >
           <el-table-column label="回复" min-width="240">
             <template #default="{ row }"
-              ><span style="white-space: pre-wrap">{{ row.reply || '暂未回复' }}</span></template
+              ><span style="white-space: pre-wrap">{{ row.reply || '—' }}</span></template
             >
           </el-table-column>
         </template>
         <el-table-column v-else label="发现条数" prop="findingCount" />
+        <template v-if="kind !== 'PROJECT'"
+          ><el-table-column prop="replyStatus" label="报告回复状态" width="130" /><el-table-column
+            prop="replyAuthor"
+            label="实际回复人"
+            width="110" /><el-table-column prop="answeredAt" label="回复时间" width="175"
+        /></template>
       </el-table>
       <Pagination
         v-model:page="pageNo"
@@ -425,6 +460,9 @@ onMounted(load)
         >仅勾选（{{ selectedKeys.length }} 条）</el-radio
       >
     </el-radio-group>
+    <p v-if="tab === 'details' && selectedSheets.includes('monthly')" class="range">
+      报告数量只统计命中明细的报告。需要计入无发现报告时，请从汇总分析导出。
+    </p>
     <el-checkbox-group v-model="selectedSheets">
       <div v-for="item in sheets" :key="item.key"
         ><el-checkbox :value="item.key">{{ item.label }}</el-checkbox></div

@@ -218,7 +218,7 @@ onMounted(handleRefresh)
       class="mt-12px"
       max-height="42vh"
       :data="readPlan(preview?.taskPlan)"
-      empty-text="此模板仅复用项目设置"
+      empty-text="此模板未预设任务"
     >
       <el-table-column label="分类" prop="phase" />
       <el-table-column label="任务" min-width="175"

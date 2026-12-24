@@ -55,25 +55,16 @@ const states = computed(
 )
 const fixedStates = computed(() => states.value.filter((x) => x.review && x.handlerRole))
 const statusHandlers = ref<Record<string, number>>({})
+const fieldCount = computed(() => JSON.parse(formData.value.fieldSchema || '[]').length)
 const planEnabled = computed(() => !formData.value.id && !!formData.value.templateId)
 const needsStart = computed(
   () => planEnabled.value && plan.value.some((row) => row.days != null && !row.fixedDate)
 )
 const plan = ref<PlanRow[]>([])
-import { noticeEvents } from '../../noticeEvents'
-const suggested = computed(() =>
-  templates.value
-    .find((t) => t.id === formData.value.templateId)
-    ?.noticeSuggestions?.split(',')
-    .map((key) => noticeEvents[key])
-    .filter(Boolean)
-    .join('、')
-)
 function chooseTemplate(id?: number) {
   const selected = templates.value.find((t) => t.id === id)
   formData.value.fieldSchema = selected?.fieldSchema
   formData.value.fieldValues = undefined
-  formData.value.worklogEnabled = !!selected?.worklogEnabled
   statusHandlers.value = {}
   plan.value = readPlan(selected?.taskPlan, selected?.statuses)
 }
@@ -319,11 +310,6 @@ defineExpose({ open })
             </el-form-item>
             <el-form-item label="项目选项">
               <el-checkbox v-model="formData.worklogEnabled">启用工时</el-checkbox>
-              <p v-if="suggested"
-                >模板建议提醒「{{
-                  suggested
-                }}」。通知默认关闭，建项后可在项目设置中选择钉钉或邮箱。</p
-              >
               <el-checkbox
                 v-model="formData.restrictedTasks"
                 @change="
@@ -344,7 +330,11 @@ defineExpose({ open })
             v-model="statusHandlers[s.code]"
             :placeholder="s.handlerRole"
         /></el-form-item>
-        <FieldEditor v-if="formData.id || !formData.templateId" v-model="formData.fieldSchema" />
+        <el-collapse v-if="formData.id || !formData.templateId">
+          <el-collapse-item :title="'自定义字段（' + fieldCount + '）'">
+            <FieldEditor v-model="formData.fieldSchema" />
+          </el-collapse-item>
+        </el-collapse>
       </div>
       <div v-if="planEnabled" v-show="page === 'plan'">
         <p v-if="needsStart" class="text-13px mb-10px">{{

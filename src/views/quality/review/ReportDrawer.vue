@@ -16,12 +16,12 @@ const empty = (): ReportForm => ({
   findings: [],
   reviewDate: dayjs().format('YYYY-MM-DD'),
   sentDate: dayjs().format('YYYY-MM-DD'),
+  dueDate: dayjs().add(5, 'day').format('YYYY-MM-DD'),
   qcUserId: user.getUser.id
 })
 const visible = ref(false),
   busy = ref(false),
   readonly = ref(false),
-  bound = ref(false),
   revision = ref(false)
 const form = ref<ReportForm>(empty()),
   snapshot = ref<Row>({}),
@@ -87,7 +87,7 @@ function syncTypes() {
   }
 }
 function addFinding() {
-  const index = form.value.findings.push({ findingKey: uuid(), description: '', reply: '' })
+  const index = form.value.findings.push({ findingKey: uuid(), description: '' })
   focusNo.value = undefined
   nextTick(() =>
     document.getElementById('qc-finding-' + index)?.scrollIntoView({ block: 'nearest' })
@@ -111,24 +111,63 @@ async function answer(q: (typeof questions)[number], v: unknown) {
   form.value[q.field] = v
   if (v !== false) delete form.value[q.reason]
 }
+function setRequired(required: boolean) {
+  const f = form.value
+  f.response = {
+    required,
+    userIds: required && f.sdUserId ? [f.sdUserId] : [],
+    submitted: false
+  }
+}
+async function changeRequired(value: boolean) {
+  if (
+    !value &&
+    form.value.response?.userIds?.length &&
+    !(await ask('改为无需回复将清空指定回复人，保留回复截止日期和已填内容。是否继续？'))
+  )
+    return
+  setRequired(value)
+}
+function changeSD(value: number | number[] | undefined) {
+  const f = form.value
+  const id = Array.isArray(value) ? value[0] : value
+  const response = f.response
+  if (
+    response?.required &&
+    (!response.userIds?.length ||
+      (response.userIds.length === 1 && response.userIds[0] === f.sdUserId))
+  ) {
+    response.userIds = id ? [id] : []
+  }
+  f.sdUserId = id
+}
+const legacyText = ref('')
+
 async function chooseFinding(v: unknown) {
   const f = form.value
   if (v === false) {
-    if ((f.findings.length || f.dueDate) && !(await ask('确认清空发现项和回复截止日期？'))) return
+    if ((f.findings.length || f.response?.text) && !(await ask('确认清空所有发现项和回复内容？')))
+      return
     f.findings = []
-    delete f.dueDate
-  } else if (!f.findings.length) addFinding()
+    delete f.response
+  } else {
+    if (!f.findings.length) addFinding()
+    if (!f.response) setRequired(true)
+  }
   f.hasFinding = Boolean(v)
 }
 function selectProject(p?: Row) {
   snapshot.value.baseId = p?.baseId
-  form.value.platformCode = p?.platformCode
-  bound.value = !!p?.platformCode
+  form.value.platformCode = platforms().some((option) => option.value === p?.platformCode)
+    ? p?.platformCode
+    : undefined
 }
 async function open(row?: Row, edit = false, versionId?: number) {
   if (busy.value) return
   busy.value = true
   try {
+    attempted.value = false
+    legacyText.value = ''
     readonly.value = !!row && !edit
     historyId.value = versionId
     focusNo.value = row?.findingNo
@@ -136,11 +175,10 @@ async function open(row?: Row, edit = false, versionId?: number) {
     snapshot.value = {}
     form.value = empty()
     number.value = ''
-    bound.value = false
     revision.value = false
     version.value = 0
     status.value = ''
-    reason.value = row?.replyMode ? '补录或更正发现项回复' : ''
+    reason.value = ''
     if (row) {
       const reviewId = row.reviewId
       const draftId = edit ? row.draftId : undefined
@@ -148,22 +186,16 @@ async function open(row?: Row, edit = false, versionId?: number) {
       meta.value = { reviewId, lockVersion: review.lockVersion, draftId }
       snapshot.value = v.snapshot
       form.value = v.snapshot.form
-      if (row.replyMode)
-        focusNo.value = form.value.findings.findIndex((x) => !x.reply?.trim()) + 1 || 1
+      if (edit && form.value.hasFinding && !form.value.response) {
+        setRequired(true)
+      }
+      legacyText.value = form.value.response?.text || ''
+      if (edit && form.value.response) delete form.value.response.text
       number.value = review.reportNo
       version.value = v.number
       status.value = review.status
       revision.value = !!review.reportNo && edit
       if (revision.value) meta.value.versionId = review.current ?? row.versionId
-      bound.value = !!review.reportNo
-      if (edit && form.value.projectId) {
-        const options = await getReview('project-options', { keyword: snapshot.value.baseId })
-        const binding = options.bindings.find((b: Row) => b.projectId === form.value.projectId)
-        if (binding) {
-          bound.value = true
-          form.value.platformCode = binding.platformCode
-        }
-      }
     } else addItem()
     original = JSON.stringify(form.value)
     visible.value = true
@@ -172,35 +204,63 @@ async function open(row?: Row, edit = false, versionId?: number) {
   }
 }
 function focusFinding() {
-  if (!focusNo.value) return
-  const target = document.getElementById('qc-finding-' + focusNo.value)
-  target?.scrollIntoView({ block: 'center' })
-  if (!readonly.value)
-    target?.querySelector<HTMLTextAreaElement>('.qc-reply textarea')?.focus({ preventScroll: true })
+  if (focusNo.value)
+    document.getElementById('qc-finding-' + focusNo.value)?.scrollIntoView({ block: 'center' })
 }
-function validate() {
+const attempted = ref(false)
+const paper = ref<HTMLElement>()
+const errors = computed(() => {
   const f = form.value
-  if (!f.projectId || !f.platformCode || !f.sdUserId || !f.qcUserId)
-    return '请补全项目、平台、SD 和 QC'
-  if (!f.items.length || f.items.some((x) => !x.content?.trim())) return '请填写审核内容'
-  if (!f.reviewDate || !f.sentDate || f.sentDate < f.reviewDate) return '请核对审核与发送日期'
-  if (
-    questions.some(
-      (q) => (folder.value && f[q.field] == null) || (f[q.field] === false && !f[q.reason]?.trim())
-    )
-  )
-    return '请完成记录本检查，选择否时需填写理由'
-  if (f.hasFinding == null) return '请选择有无发现项'
-  if (f.hasFinding && (!f.dueDate || f.dueDate < f.sentDate)) return '请核对回复截止日期'
-  if (
-    f.hasFinding &&
-    (!f.findings.length || f.findings.some((x) => !x.itemKey || !x.description?.trim()))
-  )
-    return '请补全发现项和关联对象'
+  const result: Record<string, string> = {}
+  if (!f.projectId) result.project = '请选择项目号'
+  if (!f.platformCode) result.platform = '请选择统计平台'
+  if (!f.sdUserId) result.sd = '请选择专题负责人'
+  if (!f.items.length) result.items = '请添加审核内容'
+  f.items.forEach((item, i) => {
+    if (!item.content?.trim()) result['item' + i] = '请填写第 ' + (i + 1) + ' 条审核内容'
+  })
+  if (!f.reviewDate) result.review = '请选择审核日期'
+  if (!f.qcUserId) result.qc = '请选择 QC 审查员'
+  if (!f.sentDate) result.sent = '请选择发送日期'
+  else if (f.reviewDate && f.sentDate < f.reviewDate) result.sent = '发送日期不能早于审核日期'
+  if (!f.dueDate) result.due = '请选择回复截止日期'
+  else if (f.sentDate && f.dueDate < f.sentDate) result.due = '回复截止日期不能早于发送日期'
+  for (const q of questions) {
+    if (folder.value && f[q.field] == null) result[q.field] = '请选择是或否'
+    if (f[q.field] === false && !f[q.reason]?.trim()) result[q.field] = '请填写选择否的理由'
+  }
+  if (f.hasFinding == null) result.hasFinding = '请选择有无发现项'
+  if (f.hasFinding) {
+    const r = f.response
+    if (!r) result.hasFinding = '请打开编辑页设置回复方式'
+    if (r?.required && !r.userIds?.length) result.people = '请指定至少一名回复人'
+    if (!f.findings.length) result.findings = '请添加至少一条发现项'
+    f.findings.forEach((row, i) => {
+      if (!row.itemKey) result['link' + i] = '请为发现项 ' + (i + 1) + ' 关联审核内容'
+      if (!row.description?.trim())
+        result['description' + i] = '请填写发现项 ' + (i + 1) + ' 的描述'
+    })
+  }
+  return result
+})
+function error(key: string) {
+  return attempted.value && !readonly.value ? errors.value[key] || '' : ''
+}
+async function locateError() {
+  await nextTick()
+  const target = paper.value?.querySelector<HTMLElement>('.is-error, .invalid')
+  target?.scrollIntoView({ block: 'center' })
+  target
+    ?.querySelector<HTMLElement>('input:not([disabled]), textarea:not([disabled])')
+    ?.focus({ preventScroll: true })
 }
 async function save(submit: boolean) {
-  const msg = submit && validate()
-  if (msg) return ElMessage.warning(msg)
+  if (busy.value) return
+  attempted.value = true
+  if (Object.keys(errors.value).length) {
+    await locateError()
+    return ElMessage.warning(Object.values(errors.value)[0])
+  }
   busy.value = true
   try {
     if (revision.value) {
@@ -247,7 +307,7 @@ async function submitDraft(row: Row) {
     form.value = draft.snapshot.form
     revision.value = !!review.reportNo
     reason.value = ''
-    const msg = validate()
+    const msg = Object.values(errors.value)[0]
     if (msg) return ElMessage.warning(msg + '，请编辑后再提交')
     confirmVisible.value = true
   } finally {
@@ -287,11 +347,11 @@ defineExpose({ open, submitDraft })
         ><span v-if="version">V{{ version }}</span></div
       ></template
     >
-    <div class="paper" v-loading="busy">
+    <div class="paper" ref="paper" v-loading="busy">
       <el-form label-position="top" :disabled="busy">
         <h3>项目信息</h3>
         <div class="grid">
-          <el-form-item required label="项目号">
+          <el-form-item required label="项目号" :error="error('project')">
             <span v-if="readonly || revision">{{ snapshot.baseId }}</span>
             <ProjectSelect
               v-else
@@ -300,9 +360,9 @@ defineExpose({ open, submitDraft })
               @selected="selectProject"
             />
           </el-form-item>
-          <el-form-item label="统计平台" required>
+          <el-form-item label="统计平台" :error="error('platform')" required>
             <span v-if="readonly">{{ snapshot.platformName }}</span>
-            <el-select v-else v-model="form.platformCode" :disabled="bound" placeholder="选择平台">
+            <el-select v-else v-model="form.platformCode" placeholder="选择平台">
               <el-option
                 v-for="o in platforms()"
                 :key="o.value"
@@ -311,9 +371,9 @@ defineExpose({ open, submitDraft })
               />
             </el-select>
           </el-form-item>
-          <el-form-item required label="专题负责人 · SD"
+          <el-form-item required label="专题负责人 · SD" :error="error('sd')"
             ><span v-if="readonly">{{ snapshot.sdName }}</span
-            ><UserSelect v-else v-model="form.sdUserId"
+            ><UserSelect v-else :model-value="form.sdUserId" @update:model-value="changeSD"
           /></el-form-item>
         </div>
         <div class="bar"
@@ -322,7 +382,13 @@ defineExpose({ open, submitDraft })
             >添加审核内容</el-button
           ></div
         >
-        <div v-for="(item, i) in form.items" :key="item.itemKey" class="line">
+        <div v-if="error('items')" class="invalid issue">{{ error('items') }}</div>
+        <div
+          v-for="(item, i) in form.items"
+          :key="item.itemKey"
+          class="line"
+          :class="{ invalid: error('item' + i) }"
+        >
           <b>{{ i + 1 }}</b>
           <el-select
             style="width: 155px"
@@ -340,7 +406,9 @@ defineExpose({ open, submitDraft })
               type="textarea"
               autosize
               placeholder="输入审核对象、批次或范围"
-          /></div>
+            />
+            <span class="issue" v-if="error('item' + i)">{{ error('item' + i) }}</span></div
+          >
           <div v-if="!readonly">
             <el-button link :disabled="i === 0" @click="move(form.items, i, -1)">上移</el-button>
             <el-button link :disabled="i === form.items.length - 1" @click="move(form.items, i, 1)"
@@ -349,28 +417,43 @@ defineExpose({ open, submitDraft })
             <el-button link type="danger" @click="deleteItem(i)">删除</el-button>
           </div></div
         >
-        <div class="grid mt-20px">
-          <el-form-item required label="审核日期"
+        <div class="grid review-dates mt-20px">
+          <el-form-item required label="审核日期" :error="error('review')"
             ><el-date-picker
               v-model="form.reviewDate"
               type="date"
               :disabled="readonly"
               value-format="YYYY-MM-DD"
           /></el-form-item>
-          <el-form-item required label="QC 审查员"
+          <el-form-item required label="QC 审查员" :error="error('qc')"
             ><span v-if="readonly">{{ snapshot.qcName }}</span
             ><UserSelect v-else v-model="form.qcUserId"
           /></el-form-item>
-          <el-form-item required label="发送给 SD 的日期"
+          <el-form-item required label="发送给 SD 的日期" :error="error('sent')"
             ><el-date-picker
               v-model="form.sentDate"
               type="date"
               value-format="YYYY-MM-DD"
               :disabled="readonly"
           /></el-form-item>
+          <el-form-item label="回复截止日期" :error="error('due')" required>
+            <el-date-picker
+              v-model="form.dueDate"
+              placeholder="请选择回复截止日期"
+              type="date"
+              value-format="YYYY-MM-DD"
+              :disabled="readonly"
+            />
+          </el-form-item>
         </div>
-        <h3>记录本检查</h3>
-        <div class="check" v-for="q in questions" :key="q.field"
+        <h3
+          >记录本检查 <small>{{ folder ? '以下三项必填' : '未审核记录本时可留空' }}</small></h3
+        >
+        <div
+          class="check"
+          :class="{ invalid: error(q.field) }"
+          v-for="q in questions"
+          :key="q.field"
           ><span :class="{ required: folder }">{{ q.label }}</span>
           <div class="flex items-center gap-16px"
             ><el-radio-group
@@ -388,35 +471,60 @@ defineExpose({ open, submitDraft })
               >清空</el-button
             ></div
           >
+          <div class="issue reason" v-if="error(q.field)">{{ error(q.field) }}</div>
           <div class="reason" v-if="form[q.field] === false"
             ><span v-if="readonly">{{ form[q.reason] }}</span
             ><el-input v-else v-model="form[q.reason]" placeholder="请填写理由（必填）"
           /></div> </div
         ><h3 class="required">发现项</h3
-        ><div class="bar">
+        ><div class="bar" :class="{ invalid: error('hasFinding') }">
           <el-radio-group
             :model-value="form.hasFinding"
             :disabled="readonly"
             @change="chooseFinding"
           >
-            <el-radio :value="false">无发现项</el-radio><el-radio :value="true">有发现项</el-radio>
+            <el-radio-button :value="false">无发现项</el-radio-button
+            ><el-radio-button :value="true">有发现项</el-radio-button>
           </el-radio-group>
-          <div class="deadline" v-if="form.hasFinding">
-            <el-form-item :required="form.hasFinding === true" label="回复截止日期"
-              ><el-date-picker
-                v-model="form.dueDate"
-                type="date"
-                value-format="YYYY-MM-DD"
-                :disabled="readonly"
-                placeholder="请选择日期"
-            /></el-form-item> </div
-        ></div>
+          <span class="issue" v-if="error('hasFinding')">{{ error('hasFinding') }}</span>
+        </div>
         <template v-if="form.hasFinding">
+          <section v-if="form.response" class="reply-panel">
+            <el-form-item label="回复方式" required>
+              <el-radio-group
+                :model-value="form.response.required"
+                :disabled="readonly"
+                @change="(value) => changeRequired(value === true)"
+              >
+                <el-radio-button :value="true">指定人员回复</el-radio-button>
+                <el-radio-button :value="false">无需回复</el-radio-button>
+              </el-radio-group>
+            </el-form-item>
+            <p class="reply-note" v-if="form.response.author">
+              已由 {{ form.response.author }} 于 {{ form.response.answeredAt }} 回复。
+              <span v-if="!readonly">增删发现项、修改发现描述或回复后，需指定人员重新提交。</span>
+            </p>
+            <p class="reply-note" v-else-if="!readonly">{{
+              form.response.required
+                ? '可在下方逐条预填。指定人员提交后，整份报告标记为已回复。'
+                : '不派发回复任务，发现项仍计入统计。'
+            }}</p>
+            <div class="grid" v-if="form.response.required">
+              <el-form-item label="指定回复人" :error="error('people')" required>
+                <span v-if="readonly">{{ form.response.names }}</span>
+                <UserSelect
+                  v-else
+                  multiple
+                  v-model="form.response.userIds"
+                  placeholder="可多选，任一人提交即完成"
+                />
+              </el-form-item>
+            </div>
+            <p v-if="legacyText" class="legacy-text">历史整份回复　{{ legacyText }}</p>
+          </section>
+          <div class="issue invalid" v-if="error('findings')">{{ error('findings') }}</div>
           <div class="bar mt-15px"
-            ><b
-              >共 {{ form.findings.length }} 条，已回复
-              {{ form.findings.filter((x) => x.reply?.trim()).length }} 条</b
-            >
+            ><b>共 {{ form.findings.length }} 条</b>
             <span v-for="k in ['DTS', 'REPORT', 'OTHER']" :key="k"
               >{{ types[k] }} {{ form.findings.filter((x) => x.findingType === k).length }}</span
             >
@@ -428,7 +536,7 @@ defineExpose({ open, submitDraft })
             class="finding"
             :class="{ focused: focusNo === i + 1 }"
           >
-            <div class="line"
+            <div class="line" :class="{ invalid: error('link' + i) }"
               ><b>发现项 {{ i + 1 }}</b
               ><span class="required">关联审核内容</span>
               <el-select
@@ -439,13 +547,13 @@ defineExpose({ open, submitDraft })
                 @change="syncTypes"
               >
                 <el-option
-                  v-for="(o, n) in form.items"
+                  v-for="o in form.items"
                   :key="o.itemKey"
                   :value="o.itemKey"
-                  :label="n + 1 + ' · ' + types[o.itemType] + ' ' + (o.content || '')"
+                  :label="types[o.itemType] + ' ' + (o.content || '')"
                 />
               </el-select>
-              <el-tag v-if="row.findingType">{{ types[row.findingType] }}</el-tag>
+
               <div v-if="!readonly" class="ml-auto">
                 <el-button link :disabled="i === 0" @click="move(form.findings, i, -1)"
                   >上移</el-button
@@ -459,27 +567,40 @@ defineExpose({ open, submitDraft })
                 <el-button link type="danger" @click="removeFinding(i)">删除</el-button>
               </div></div
             >
-            <div class="pair"
+            <span v-if="error('link' + i)" class="issue">{{ error('link' + i) }}</span>
+            <div class="finding-fields"
               ><div
                 ><div class="required mb-6px">发现描述</div>
+                <span v-if="error('description' + i)" class="issue">{{
+                  error('description' + i)
+                }}</span>
                 <p v-if="readonly">{{ row.description }}</p>
                 <el-input
                   v-else
                   v-model="row.description"
+                  :class="{ invalid: error('description' + i) }"
                   type="textarea"
                   :autosize="{ minRows: 3 }"
                   placeholder="每个问题填写一条，换行不会拆分"
-                /> </div
-              ><div
-                ><div class="mb-6px">回复（可后续补录）</div>
-                <p v-if="readonly">{{ row.reply || '暂未回复' }}</p>
+              /></div>
+              <div>
+                <div class="mb-6px">{{
+                  readonly || form.response?.author
+                    ? '回复'
+                    : form.response?.required
+                      ? '预填回复（选填）'
+                      : '整改说明（选填）'
+                }}</div>
+                <p v-if="readonly">{{ row.reply || '—' }}</p>
                 <el-input
                   v-else
-                  class="qc-reply"
                   v-model="row.reply"
                   type="textarea"
+                  maxlength="32767"
                   :autosize="{ minRows: 3 }"
-                  placeholder="填写本条发现的回复，也可留空后续补录"
+                  :placeholder="
+                    form.response?.required ? '填写本条发现项的回复' : '可填写本条整改说明'
+                  "
                 /> </div
             ></div>
           </div>
@@ -493,8 +614,18 @@ defineExpose({ open, submitDraft })
       </el-form>
     </div>
     <template #footer>
-      <div class="bar footer"
-        ><el-button :disabled="busy" @click="close">{{ readonly ? '关闭' : '取消' }}</el-button>
+      <div class="bar footer">
+        <div class="validation" v-if="!readonly">
+          <el-button
+            type="danger"
+            link
+            v-if="attempted && Object.keys(errors).length"
+            @click="locateError"
+            >还有 {{ Object.keys(errors).length }} 处未填写或需要修改，点击定位</el-button
+          >
+          <small v-else>带 <b class="issue">*</b> 的项目为必填项，保存时校验</small>
+        </div>
+        <el-button :disabled="busy" @click="close">{{ readonly ? '关闭' : '取消' }}</el-button>
         <ReportDownload
           v-if="readonly && allowDownload"
           :report="{ reviewId: meta.reviewId, reportNo: number, status }"
@@ -524,7 +655,8 @@ defineExpose({ open, submitDraft })
     :close-on-press-escape="!busy"
   >
     <p
-      >{{ snapshot.baseId }} · 发送日期 {{ form.sentDate }} · {{ form.findings.length }} 条发现项</p
+      >{{ snapshot.baseId }} · 发送日期 {{ form.sentDate }} · 回复截止日期 {{ form.dueDate }} ·
+      {{ form.findings.length }} 条发现项</p
     >
     <p>确认后为本项目分配正式编号，并计入汇总。</p>
     <template #footer
@@ -555,13 +687,14 @@ defineExpose({ open, submitDraft })
   background: var(--el-fill-color-light);
   border-radius: 6px;
 }
-.deadline :deep(.el-form-item) {
-  margin: 0;
-}
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(225px, 1fr));
   column-gap: 32px;
+}
+.review-dates {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+  column-gap: 18px;
 }
 .line {
   margin: 12px 0;
@@ -598,8 +731,7 @@ small {
 .paper :deep(.el-date-editor.el-input) {
   width: 100%;
 }
-.check,
-.pair {
+.check {
   display: grid;
   align-items: center;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
@@ -612,26 +744,59 @@ small {
 .reason {
   grid-column: 1/-1;
 }
-.pair {
-  align-items: start;
-}
 .paper p,
 .grow span {
   white-space: pre-wrap;
 }
-.deadline {
-  margin-left: auto;
-}
-.deadline :deep(.el-form-item) {
-  flex-direction: row;
-  align-items: center;
-  gap: 12px;
-}
-.deadline :deep(.el-form-item__label) {
-  margin: 0;
-}
 .finding {
   border: 1px solid var(--el-border-color-light);
   background: var(--el-fill-color-blank);
+}
+
+.reply-panel {
+  margin: 16px 0 20px;
+  padding: 16px 18px 0;
+  border-radius: 6px;
+  border: 1px solid var(--el-color-primary-light-7);
+  background: var(--el-color-primary-light-9);
+  display: flow-root;
+}
+.reply-panel :deep(.el-form-item__label),
+.paper :deep(.el-form-item.is-required .el-form-item__label) {
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+.reply-panel :deep(.el-form-item) {
+  margin-bottom: 20px;
+}
+.reply-note {
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+  margin: -8px 0 16px;
+}
+.validation {
+  margin-right: auto;
+}
+.issue {
+  color: var(--el-color-danger);
+  font-size: 13px;
+}
+.invalid {
+  outline: 1px solid var(--el-color-danger);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+.required:before,
+.paper :deep(.el-form-item__label::before) {
+  font-weight: 700;
+  font-size: 16px;
+}
+.finding-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 16px;
+}
+.legacy-text {
+  white-space: pre-wrap;
 }
 </style>

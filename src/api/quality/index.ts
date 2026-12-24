@@ -11,6 +11,15 @@ export interface ReportForm extends Row {
   qcUserId?: number
   platformCode?: string
   hasFinding?: boolean
+  response?: {
+    required: boolean
+    userIds: number[]
+    text?: string
+    submitted: boolean
+    names?: string
+    author?: string
+    answeredAt?: string
+  }
   items: { itemKey: string; itemType: string; content: string }[]
   findings: {
     findingKey: string
@@ -54,6 +63,8 @@ export async function downloadReport(
     url: '/quality/review/download',
     params: { reviewId: r.reviewId, versionId, format }
   })
+  if (format === 'docx' && (await data.slice(0, 2).text()) !== 'PK')
+    return ElMessage.error('Word 下载失败，请刷新后重试')
   const version = versionNo || r.versionNo
   const name =
     r.reportNo.replace('/QC/', '-QC项目审核报告-') +
@@ -68,6 +79,8 @@ export async function excel(params: Row) {
     url: '/quality/statistics/export',
     ...(params.selectedFindings ? { method: 'POST', data: params } : { params })
   })
+  if ((await data.slice(0, 2).text()) !== 'PK')
+    return ElMessage.error('Excel 导出失败，请刷新后重试')
   const name = params.mode === 'FULL' ? 'QC质量指标' : 'QC发现项明细'
   download.file(data, name + '_' + params.startDate + '_' + params.endDate + '.xlsx', data.type)
 }

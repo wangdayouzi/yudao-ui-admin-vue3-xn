@@ -8,7 +8,6 @@ import {
 import type { PmsProjectRespVO } from '@/api/pms/pm/project'
 import { checkPlan, readPlan, type PlanRow } from './plan'
 import PlanEditor from './plan-editor.vue'
-import { noticeEvents } from '../../../noticeEvents'
 import FlowEditor from '../../../FlowEditor.vue'
 import FieldEditor from '../../../FieldEditor.vue'
 import { getSimpleDeptList, type DeptSimpleRespVO } from '@/api/system/dept'
@@ -37,7 +36,6 @@ function blank(): PmsProjectTemplateSaveReqVO {
     name: '',
     description: '',
     status: 0,
-    worklogEnabled: false,
     sort: 0,
     projectType: 1,
     itemTypes: [3],
@@ -55,19 +53,13 @@ import { getWorkItemStatusList } from '@/api/pms/pm/workitem/status'
 const sourceProject = ref(false)
 const reuse = ref<string[]>([])
 const form = ref(blank())
-const suggested = computed({
-  get: () => form.value.noticeSuggestions?.split(',').filter(Boolean) || [],
-  set: (keys: string[]) => {
-    form.value.noticeSuggestions = keys.join(',')
-  }
-})
 async function open(id?: number, project?: PmsProjectRespVO, copy = false) {
   if (busy.value) return
   busy.value = true
   try {
     page.value = 'tasks'
     sourceProject.value = !!project
-    reuse.value = ['设置', '状态', '字段', '任务']
+    reuse.value = ['状态', '字段', '任务']
     depts.value = await getSimpleDeptList()
     form.value = id ? await getProjectTemplate(id) : blank()
     if (copy) {
@@ -93,12 +85,7 @@ async function open(id?: number, project?: PmsProjectRespVO, copy = false) {
       }))
       form.value.status = 1
       form.value.fieldSchema = project.fieldSchema
-      const policy = JSON.parse(project.noticePolicy || '{}')
-      suggested.value = Object.keys(noticeEvents).filter(
-        (key) => policy[key] && policy[key] !== 'off'
-      )
       form.value.name = project.name + '模板'
-      form.value.worklogEnabled = !!project.worklogEnabled
     }
     visible.value = true
     if (project) {
@@ -139,8 +126,6 @@ async function save() {
     const data = {
       ...form.value,
       fieldSchema: reuse.value.includes('字段') ? form.value.fieldSchema : '[]',
-      noticeSuggestions: reuse.value.includes('设置') ? suggested.value.join(',') : '',
-      worklogEnabled: reuse.value.includes('设置') && form.value.worklogEnabled,
       statuses,
       boards: statuses.map((s) => ({
         name: s.name,
@@ -200,7 +185,7 @@ defineExpose({ open })
   >
     <div v-loading="busy">
       <el-checkbox-group v-if="sourceProject" v-model="reuse">
-        <el-checkbox v-for="item in ['设置', '状态', '字段', '任务']" :key="item" :value="item"
+        <el-checkbox v-for="item in ['状态', '字段', '任务']" :key="item" :value="item"
           >复用{{ item }}</el-checkbox
         >
       </el-checkbox-group>
@@ -208,19 +193,39 @@ defineExpose({ open })
         <el-tab-pane label="模板与任务" name="tasks" /><el-tab-pane
           label="字段与状态"
           name="rules"
-        /><el-tab-pane label="适用范围与通知" name="settings" />
+        />
       </el-tabs>
       <div class="template-body">
         <div v-show="page === 'tasks'">
-          <el-form label-position="top"
-            ><div class="flex gap-16px">
-              <el-form-item class="flex-1" required label="模板名称"
-                ><el-input v-model="form.name" maxlength="100" placeholder="例如 报告交付"
-              /></el-form-item>
-              <el-form-item label="启用"
-                ><el-switch v-model="form.status" :active-value="0" :inactive-value="1"
-              /></el-form-item> </div
-          ></el-form>
+          <el-form label-position="top">
+            <div class="flex gap-16px">
+              <el-form-item class="flex-1 min-w-0" required label="模板名称">
+                <el-input v-model="form.name" maxlength="100" placeholder="例如 报告交付" />
+              </el-form-item>
+              <el-form-item class="flex-1 min-w-0" label="适用部门">
+                <el-select
+                  v-model="form.departmentId"
+                  filterable
+                  clearable
+                  placeholder="留空则租户内通用"
+                >
+                  <el-option v-for="d in depts" :key="d.id" :label="d.name" :value="d.id" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="启用">
+                <el-switch v-model="form.status" :active-value="0" :inactive-value="1" />
+              </el-form-item>
+            </div>
+            <el-form-item label="模板描述">
+              <el-input
+                v-model="form.description"
+                type="textarea"
+                :autosize="{ minRows: 1, maxRows: 3 }"
+                maxlength="500"
+                placeholder="选填，说明这个模板适合哪些项目"
+              />
+            </el-form-item>
+          </el-form>
           <PlanEditor
             :states="form.statuses"
             :schema="form.fieldSchema"
@@ -228,45 +233,11 @@ defineExpose({ open })
             v-model="rows"
           />
         </div>
-        <div v-show="page === 'rules'"
-          ><FieldEditor v-model="form.fieldSchema" /><h4 class="my-12px">任务状态与流转</h4
-          ><FlowEditor v-model="form.statuses"
-        /></div>
-        <el-form label-position="top" v-show="page === 'settings'">
-          <el-form-item label="适用部门">
-            <el-select
-              v-model="form.departmentId"
-              filterable
-              clearable
-              placeholder="适用部门（留空为租户内通用）"
-              ><el-option v-for="d in depts" :key="d.id" :label="d.name" :value="d.id"
-            /></el-select>
-          </el-form-item>
-          <el-form-item label="适用场景"
-            ><el-input
-              v-model="form.description"
-              maxlength="500"
-              placeholder="什么时候使用这份计划"
-          /></el-form-item>
-          <el-form-item label="建议通知">
-            <el-select
-              multiple
-              clearable
-              v-model="suggested"
-              placeholder="仅供建项时参考，默认不发送"
-            >
-              <el-option
-                v-for="(label, key) in noticeEvents"
-                :key="key"
-                :label="label"
-                :value="key"
-              />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="默认启用工时"
-            ><el-switch v-model="form.worklogEnabled"
-          /></el-form-item>
-        </el-form>
+        <div v-show="page === 'rules'">
+          <FieldEditor v-model="form.fieldSchema" show-header class="pb-16px border-b" />
+          <h4 class="my-12px">任务状态与流转</h4>
+          <FlowEditor v-model="form.statuses" />
+        </div>
       </div>
     </div>
     <template #footer

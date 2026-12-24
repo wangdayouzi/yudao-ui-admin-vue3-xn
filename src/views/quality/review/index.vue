@@ -2,9 +2,9 @@
 import type { Row } from '@/api/quality'
 import ReportDownload from './ReportDownload.vue'
 import dayjs from 'dayjs'
-import { ElMessageBox, ElMessage } from 'element-plus'
+import { ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/store/modules/user'
-import { getReview, writeReview, types, period, platforms } from '@/api/quality'
+import { getReview, writeReview, types, period } from '@/api/quality'
 import ReportDrawer from './ReportDrawer.vue'
 import ChangeTable from './ChangeTable.vue'
 import QualityFilters from '../QualityFilters.vue'
@@ -19,10 +19,6 @@ const historyVisible = ref(false),
   events = ref<Row[]>([]),
   active = ref<Row>({}),
   more = ref(false)
-const correctVisible = ref(false),
-  impact = ref<Row>({}),
-  newPlatform = ref(''),
-  reason = ref('')
 const can = (r: Row, k: string) => r.allowedActions.includes(k)
 let sequence = 0
 async function load() {
@@ -94,24 +90,6 @@ async function cancelReport(r: Row) {
   await writeReview('void', { reviewId: r.reviewId, lockVersion: r.lockVersion, reason })
   await load()
 }
-async function correct(r: Row) {
-  active.value = r
-  impact.value = await getReview('platform-impact', { projectId: r.projectId })
-  newPlatform.value = ''
-  reason.value = ''
-  correctVisible.value = true
-}
-async function submitCorrection() {
-  if (!reason.value.trim() || !newPlatform.value) return ElMessage.warning('请选择新平台并填写原因')
-  await writeReview('correct-platform', {
-    projectId: active.value.projectId,
-    platformCode: newPlatform.value,
-    reason: reason.value,
-    lockVersion: impact.value.lockVersion
-  })
-  correctVisible.value = false
-  await load()
-}
 onMounted(load)
 </script>
 <template>
@@ -126,10 +104,13 @@ onMounted(load)
     <el-table v-loading="loading" :data="rows" row-key="reviewId" stripe>
       <el-table-column label="报告编号" min-width="205" fixed>
         <template #default="{ row }"
-          ><el-button v-if="row.reportNo" link type="primary" @click="drawer?.open(row)">{{
-            row.reportNo
-          }}</el-button
-          ><span v-else>待确认 · #{{ row.reviewId }}</span></template
+          ><el-button
+            v-if="row.reportNo && (row.status !== 'VOID' || can(row, 'history'))"
+            link
+            type="primary"
+            @click="drawer?.open(row)"
+            >{{ row.reportNo }}</el-button
+          ><span v-else>{{ row.reportNo || '待确认 · #' + row.reviewId }}</span></template
         >
       </el-table-column>
       <el-table-column label="项目号" prop="baseId" min-width="134" />
@@ -145,8 +126,21 @@ onMounted(load)
         }}</template></el-table-column
       >
       <el-table-column label="审核日期" prop="reviewDate" width="114" />
-      <el-table-column label="发送日期" prop="sentDate" width="114" />
+      <el-table-column label="提交时间" prop="sentDate" width="114">
+        <template #header>
+          <span title="取自报告中填写的「发送给 SD 的日期」，精确到天">提交时间</span>
+        </template>
+      </el-table-column>
       <el-table-column label="发现项" prop="findingCount" align="center" width="78" />
+      <el-table-column label="回复状态" width="140"
+        ><template #default="{ row }"
+          >{{ row.replyStatus || '—' }}
+          <el-tag type="danger" size="small" v-if="row.overdue">逾期</el-tag></template
+        ></el-table-column
+      >
+      <el-table-column label="指定回复人" prop="replyNames" min-width="125" show-overflow-tooltip />
+      <el-table-column label="回复截止日期" prop="dueDate" width="120" />
+      <el-table-column label="实际回复人" prop="replyAuthor" min-width="102" />
       <el-table-column label="状态" width="140"
         ><template #default="{ row }">
           <el-tag
@@ -159,53 +153,55 @@ onMounted(load)
           >
         </template></el-table-column
       >
-      <el-table-column label="操作" fixed="right" width="366"
+      <el-table-column label="操作" fixed="right" width="270"
         ><template #default="{ row }">
-          <el-button
-            link
-            type="primary"
-            v-if="can(row, 'update') || (can(row, 'revise') && can(row, 'confirm'))"
-            @click="drawer?.open(row, true)"
-            >{{ row.status === 'DRAFT' ? '编辑' : '修改' }}</el-button
-          >
-          <el-button
-            v-if="row.status === 'DRAFT' && row.draftId && can(row, 'confirm')"
-            link
-            type="primary"
-            @click="drawer?.submitDraft(row)"
-            >提交</el-button
-          >
-          <el-button
-            v-if="can(row, 'revise') && can(row, 'confirm') && row.findingCount > 0"
-            link
-            type="primary"
-            @click="drawer?.open({ ...row, replyMode: true, findingNo: 1 }, true)"
-            >编辑回复</el-button
-          >
-          <ReportDownload v-if="can(row, 'download')" link :report="row" class="mx-10px" />
-          <el-button link type="primary" v-if="can(row, 'history')" @click="history(row)"
-            >修改记录</el-button
-          >
-          <el-button link type="danger" v-if="can(row, 'delete')" @click="discard(row)"
-            >删除</el-button
-          >
-          <el-dropdown
-            v-if="can(row, 'void') || can(row, 'correct-platform')"
-            class="ml-8px"
-            trigger="click"
-          >
-            <el-button link>更多<Icon icon="ep:arrow-down" /></el-button>
-            <template #dropdown
-              ><el-dropdown-menu>
-                <el-dropdown-item v-if="can(row, 'correct-platform')" @click="correct(row)"
-                  >更正平台</el-dropdown-item
-                >
-                <el-dropdown-item v-if="can(row, 'void')" @click="cancelReport(row)"
-                  >作废报告</el-dropdown-item
-                >
-              </el-dropdown-menu></template
-            ></el-dropdown
-          >
+          <div class="review-actions">
+            <el-button
+              link
+              type="primary"
+              v-if="can(row, 'update') || (can(row, 'revise') && can(row, 'confirm'))"
+              @click="drawer?.open(row, true)"
+              >{{ row.status === 'DRAFT' ? '编辑' : '修改' }}</el-button
+            >
+            <el-button
+              class="action-submit"
+              v-if="row.status === 'DRAFT' && row.draftId && can(row, 'confirm')"
+              link
+              type="primary"
+              @click="drawer?.submitDraft(row)"
+              >提交</el-button
+            >
+            <ReportDownload
+              v-if="can(row, 'download')"
+              link
+              :report="row"
+              class="action-download"
+            />
+            <el-button
+              class="action-history"
+              link
+              type="primary"
+              v-if="can(row, 'history')"
+              @click="history(row)"
+              >修改记录</el-button
+            >
+            <el-button
+              class="action-danger"
+              link
+              type="danger"
+              v-if="can(row, 'delete')"
+              @click="discard(row)"
+              >删除</el-button
+            >
+            <el-button
+              class="action-danger"
+              link
+              type="danger"
+              v-if="can(row, 'void')"
+              @click="cancelReport(row)"
+              >作废</el-button
+            >
+          </div>
         </template></el-table-column
       >
     </el-table>
@@ -254,21 +250,6 @@ onMounted(load)
     <el-button v-if="more" @click="history(active, true)">加载更多</el-button>
   </el-drawer>
   <ReportDrawer ref="drawer" @changed="load" />
-  <el-dialog v-model="correctVisible" title="更正整个项目的平台" width="470px">
-    <p>{{ active.baseId }} · 当前平台 {{ impact.platformName }}</p>
-    <p
-      >影响 {{ impact.total }} 份报告（{{ impact.first }} 至
-      {{ impact.last }}），历史月份按新平台汇总。</p
-    >
-    <el-select v-model="newPlatform" placeholder="选择正确的平台"
-      ><el-option v-for="p in platforms()" :key="p.value" :value="p.value" :label="p.label"
-    /></el-select>
-    <el-input type="textarea" v-model="reason" placeholder="填写更正原因" class="mt-15px" />
-    <template #footer
-      ><el-button @click="correctVisible = false">取消</el-button
-      ><el-button type="primary" @click="submitCorrection">确认更正</el-button></template
-    >
-  </el-dialog>
 </template>
 <style scoped>
 .toolbar {
@@ -276,6 +257,26 @@ onMounted(load)
   align-items: center;
   justify-content: space-between;
   margin-bottom: 16px;
+}
+.review-actions {
+  display: grid;
+  grid-template-columns: 40px 60px 76px auto;
+  column-gap: 8px;
+  align-items: center;
+  justify-items: start;
+}
+.review-actions > .el-button {
+  margin-left: 0;
+}
+.action-submit,
+.action-download {
+  grid-column: 2;
+}
+.action-history {
+  grid-column: 3;
+}
+.action-danger {
+  grid-column: 4;
 }
 small {
   display: block;

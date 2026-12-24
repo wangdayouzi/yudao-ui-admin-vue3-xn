@@ -71,6 +71,23 @@ function reset() {
       ><UserSelect v-model="form.qcUserId" clearable style="width: 155px"
     /></el-form-item>
     <template v-if="review">
+      <el-form-item label="回复人"
+        ><UserSelect v-model="form.replyUserId" style="width: 155px"
+      /></el-form-item>
+      <el-form-item label="回复状态"
+        ><el-select v-model="form.replyStatus" clearable style="width: 140px"
+          ><el-option
+            v-for="s in ['无需回复', '待回复', '已回复', '历史未派发']"
+            :key="s"
+            :value="s" /></el-select
+      ></el-form-item>
+      <el-form-item label="截止日期"
+        ><el-date-picker
+          v-model="form.dueDate"
+          value-format="YYYY-MM-DD"
+          type="date"
+          style="width: 150px"
+      /></el-form-item>
       <el-form-item label="报告编号"
         ><el-input v-model="form.reportNo" clearable style="width: 200px"
       /></el-form-item>
