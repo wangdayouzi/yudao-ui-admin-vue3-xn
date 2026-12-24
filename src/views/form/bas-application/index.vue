@@ -471,7 +471,11 @@ const fields: Field[] = [
   {
     key: 'platform',
     label: '所属平台',
-    options: ['宁波小分子平台', '宁波免疫平台', '生化免疫实验室'].map((value) => ({
+    options: [
+      '宁波小分子平台',
+      '宁波免疫平台',
+      // '生化免疫实验室'
+    ].map((value) => ({
       label: value,
       value
     }))
