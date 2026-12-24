@@ -24,7 +24,20 @@ function open(currentProjectId: number, currentWorkItemType: number) {
 }
 
 /** 导入工作项：按当前项目和工作项类型导入 */
-function handleImport(file: File) {
+async function handleImport(file: File) {
+  const check = await importWorkItemList(projectId.value, workItemType.value, file, undefined, true)
+  const errors = Object.entries(check.data.failureReasons)
+  if (errors.length) {
+    await ElMessageBox.alert(
+      errors.map(([row, reason]) => '第 ' + row + ' 行 ' + reason).join('；'),
+      '校验未通过，未写入任务'
+    )
+    throw new Error('请修正导入数据')
+  }
+  await ElMessageBox.confirm(
+    '本次将新增 ' + check.data.successCount + ' 条任务，确认导入？',
+    '导入预览'
+  )
   return importWorkItemList(projectId.value, workItemType.value, file)
 }
 
@@ -54,7 +67,7 @@ defineExpose({ open })
     @success="emit('success')"
   >
     <div class="mb-8px text-12px text-[var(--el-text-color-regular)]">
-      处理人请填写用户编号，状态请填写当前项目的状态名称。优先级、缺陷类型可直接使用模板下拉（缺陷类型仅缺陷填写），标签支持多个名称（用逗号分隔）。
+      处理人填用户编号。业务字段每行填写一项，如「证书编号：ABC123」，多选用顿号分隔。提交前会逐行校验。
     </div>
   </ExcelImportForm>
 </template>

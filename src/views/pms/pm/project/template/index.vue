@@ -8,9 +8,21 @@ import type {
 } from '@/api/pms/pm/project/template'
 
 import { deleteProjectTemplate, getProjectTemplatePage } from '@/api/pms/pm/project/template'
-import { DICT_TYPE, PmsProjectType } from '@/utils/constants'
-import { getDictLabel, getIntDictOptions } from '@/utils/dict'
-import { dateTimeColumnFormatter } from '@/utils/date'
+import { DICT_TYPE } from '@/utils/constants'
+import { getIntDictOptions } from '@/utils/dict'
+import { readPlan } from './modules/plan'
+import ProjectForm from '../components/project-form.vue'
+const projectForm = ref<InstanceType<typeof ProjectForm>>()
+const preview = ref<PmsProjectTemplateRespVO>()
+const show = ref(false)
+function inspect(t: PmsProjectTemplateRespVO) {
+  preview.value = t
+  show.value = true
+}
+function useTemplate(t: PmsProjectTemplateRespVO) {
+  show.value = false
+  projectForm.value?.open(undefined, t)
+}
 
 import ProjectTemplateForm from './modules/form.vue'
 
@@ -26,7 +38,7 @@ const queryParams = reactive<PmsProjectTemplatePageReqVO>({
   pageNo: 1,
   pageSize: 10,
   name: undefined,
-  projectType: undefined,
+  projectType: 1,
   status: undefined
 })
 const queryFormRef = ref<FormInstance>()
@@ -78,8 +90,6 @@ onMounted(handleRefresh)
 </script>
 
 <template>
-  <DocAlert title="【PMS】项目模板" url="https://doc.iocoder.cn/pms/pm/project/" />
-
   <!-- 搜索 -->
   <ContentWrap>
     <el-form
@@ -97,17 +107,6 @@ onMounted(handleRefresh)
           placeholder="请输入模板名称"
           @keyup.enter="handleQuery"
         />
-      </el-form-item>
-      <el-form-item label="项目类型" prop="projectType">
-        <el-select
-          v-model="queryParams.projectType"
-          class="!w-240px"
-          clearable
-          placeholder="请选择项目类型"
-        >
-          <el-option label="通用项目" :value="PmsProjectType.GENERAL" />
-          <el-option label="敏捷开发项目" :value="PmsProjectType.AGILE" />
-        </el-select>
       </el-form-item>
       <el-form-item label="状态" prop="status">
         <el-select v-model="queryParams.status" class="!w-240px" clearable placeholder="请选择状态">
@@ -137,40 +136,42 @@ onMounted(handleRefresh)
   <!-- 列表 -->
   <ContentWrap>
     <el-table v-loading="loading" :data="list">
-      <el-table-column align="center" label="模板名称" min-width="180" prop="name" />
-      <el-table-column align="center" label="项目类型" prop="projectType" width="140">
-        <template #default="scope">
-          {{ getDictLabel(DICT_TYPE.PMS_PROJECT_TYPE, scope.row.projectType) }}
-        </template>
-      </el-table-column>
-      <el-table-column align="center" label="事项类型" min-width="180">
-        <template #default="scope">
-          <el-tag v-for="type in scope.row.itemTypes" :key="type" class="mr-4px" effect="plain">
-            {{ getDictLabel(DICT_TYPE.PMS_WORK_ITEM_TYPE, type) }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column align="center" label="状态数" width="90">
-        <template #default="scope">{{ scope.row.statuses.length }}</template>
-      </el-table-column>
-      <el-table-column align="center" label="看板列数" width="100">
-        <template #default="scope">{{ scope.row.boards.length }}</template>
-      </el-table-column>
+      <el-table-column label="模板名称" min-width="220"
+        ><template #default="{ row }">
+          <el-button link type="primary" @click="inspect(row)">{{ row.name }}</el-button>
+          <div v-if="row.description" class="text-12px text-gray-500 mt-4px">{{
+            row.description
+          }}</div>
+        </template></el-table-column
+      >
+      <el-table-column label="模板内容" min-width="210"
+        ><template #default="{ row }">
+          {{ readPlan(row.taskPlan).length }} 项任务 · {{ row.statuses?.length || 0 }} 个状态 ·
+          {{ JSON.parse(row.fieldSchema || '[]').length }} 个字段
+        </template></el-table-column
+      >
       <el-table-column align="center" label="状态" prop="status" width="90">
         <template #default="scope">
           <DictTag :type="DICT_TYPE.COMMON_STATUS" :value="scope.row.status" />
         </template>
       </el-table-column>
-      <el-table-column align="center" label="排序" prop="sort" width="80" />
-      <el-table-column
-        :formatter="dateTimeColumnFormatter"
-        align="center"
-        label="创建时间"
-        prop="createTime"
-        width="180"
-      />
-      <el-table-column align="center" fixed="right" label="操作" width="140">
+      <el-table-column align="center" fixed="right" label="操作" width="260">
         <template #default="scope">
+          <el-button
+            link
+            v-hasPermi="['pms:pm:project-template:create']"
+            @click="formRef?.open(scope.row.id, undefined, true)"
+            >复制</el-button
+          >
+
+          <el-button
+            v-if="scope.row.status === 0"
+            v-hasPermi="['pms:pm:project:create']"
+            link
+            type="primary"
+            @click="useTemplate(scope.row)"
+            >用模板建项目</el-button
+          >
           <el-button
             v-hasPermi="['pms:pm:project-template:update']"
             link
@@ -200,5 +201,53 @@ onMounted(handleRefresh)
   </ContentWrap>
 
   <!-- 表单弹窗 -->
+  <ProjectForm ref="projectForm" />
+  <Dialog v-model="show" :title="preview?.name + ' · 计划预览'" width="min(920px,95vw)">
+    <p class="mb-12px"
+      >版本 {{ preview?.versionNo }}　任务状态　{{
+        preview?.statuses
+          .map((s) => s.name + (s.review ? '（' + (s.handlerRole || '按任务指定') + '）' : ''))
+          .join('、')
+      }}</p
+    >
+    <p v-for="f in JSON.parse(preview?.fieldSchema || '[]')" :key="f.id"
+      >{{ f.scope === 'project' ? '项目' : '任务' }} · {{ f.name }}
+      {{ f.required === 'optional' ? '' : '（必填）' }}</p
+    >
+    <el-table
+      class="mt-12px"
+      max-height="42vh"
+      :data="readPlan(preview?.taskPlan)"
+      empty-text="此模板未预设任务"
+    >
+      <el-table-column label="分类" prop="phase" />
+      <el-table-column label="任务" min-width="175"
+        ><template #default="{ row }"
+          >{{ row.parentNo ? '↳ ' : '' }}{{ row.name }}</template
+        ></el-table-column
+      >
+      <el-table-column label="执行角色" prop="role" />
+      <el-table-column label="处理角色"
+        ><template #default="{ row }">{{
+          Object.values(row.handlerRoles || {}).join('、') || row.reviewRole || '—'
+        }}</template></el-table-column
+      >
+      <el-table-column label="截止"
+        ><template #default="{ row }">{{
+          row.days == null ? '不排期' : row.days === 0 ? '开始当天' : '开始后 ' + row.days + ' 天'
+        }}</template></el-table-column
+      >
+    </el-table>
+    <template #footer
+      ><el-button @click="show = false">关闭</el-button>
+      <el-button
+        v-if="preview && preview.status === 0"
+        v-hasPermi="['pms:pm:project:create']"
+        type="primary"
+        @click="useTemplate(preview)"
+        >用模板建项目</el-button
+      ></template
+    >
+  </Dialog>
   <ProjectTemplateForm ref="formRef" @success="handleRefresh" />
 </template>

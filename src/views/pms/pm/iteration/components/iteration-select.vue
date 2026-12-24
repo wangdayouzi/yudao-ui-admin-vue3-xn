@@ -13,7 +13,7 @@ const props = withDefaults(
     projectId: number
     placeholder?: string
   }>(),
-  { multiple: false, placeholder: '请选择迭代' }
+  { multiple: false, placeholder: '请选择任务分类' }
 )
 const emit = defineEmits<{
   'update:modelValue': [value: number | number[] | undefined]
@@ -22,16 +22,18 @@ const emit = defineEmits<{
 const loading = ref(false)
 const iterationList = ref<PmsIterationRespVO[]>([])
 
-/** 加载迭代选项 */
-async function loadIterationList() {
+/** 加载分类选项 */
+async function loadIterationList(projectId: number) {
+  iterationList.value = []
   loading.value = true
   try {
-    iterationList.value = await getAllPageItems<PmsIterationRespVO>((pageNo, pageSize) => {
-      const params = { pageNo, pageSize, projectId: props.projectId }
+    const options = await getAllPageItems<PmsIterationRespVO>((pageNo, pageSize) => {
+      const params = { pageNo, pageSize, projectId }
       return getIterationPage(params)
     })
+    if (props.projectId === projectId) iterationList.value = options
   } finally {
-    loading.value = false
+    if (props.projectId === projectId) loading.value = false
   }
 }
 

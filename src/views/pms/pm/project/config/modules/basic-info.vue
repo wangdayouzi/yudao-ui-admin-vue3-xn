@@ -88,7 +88,7 @@ async function handleRecycle() {
         <div>
           <div class="font-600">归档项目</div>
           <div class="mt-4px text-13px leading-20px text-[var(--el-text-color-secondary)]">
-            归档后项目只允许查看，不能继续维护项目中的迭代和工作项。
+            归档后项目只允许查看，不能继续维护项目中的分类和任务。
           </div>
         </div>
         <el-button v-hasPermi="['pms:pm:project:update']" @click="handleArchive">归档</el-button>

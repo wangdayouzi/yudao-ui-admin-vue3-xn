@@ -26,6 +26,7 @@ const routes: AppRouteRecordRaw[] = [
           noCache: true,
           hidden: true,
           viewKey: 'PmsProjectDetail',
+          tabKey: (params) => 'PmsProjectDetail-' + params.id,
           activeMenu: '/pms/pm/project/list'
         },
         component: () => import('@/views/pms/pm/project/detail/index.vue')

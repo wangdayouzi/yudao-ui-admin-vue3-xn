@@ -1,0 +1,18 @@
+.status-select :deep(.el-select__wrapper) {
+  min-height: 30px;
+  padding: 3px 10px;
+  font-size: 13px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--el-border-color);
+  cursor: pointer;
+}
+.status-select :deep(.el-select__caret) {
+  color: var(--el-text-color-regular);
+}
+.status-select :deep(.el-select__wrapper:not(.is-disabled):is(:hover, .is-focused)) {
+  background-color: var(--el-color-primary-light-9);
+  box-shadow: inset 0 0 0 1px var(--el-color-primary);
+}
+.status-select :deep(.el-select__wrapper:is(:hover, .is-focused) .el-select__caret) {
+  color: var(--el-color-primary);
+}

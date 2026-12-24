@@ -1,47 +1,33 @@
-<!-- 项目协作配置 -->
-<script lang="ts" setup>
-import { DICT_TYPE } from '@/utils/constants'
-import { getDictLabel } from '@/utils/dict'
-import { PmsWorkItemConfigurationOptions } from '@/views/pms/pm/utils'
-import { WorkItemStatusList } from '@/views/pms/pm/workitem/status/components'
-
-defineOptions({ name: 'PmsProjectCollaborationConfig' })
-
+<script setup lang="ts">
+import request from '@/config/axios'
+import FlowEditor from '../../../FlowEditor.vue'
 const props = defineProps<{ projectId: number; projectType: number }>()
-
-const statusListRef = ref<InstanceType<typeof WorkItemStatusList>>()
-const configurationList = computed(() =>
-  PmsWorkItemConfigurationOptions.filter((option) =>
-    option.projectTypes.some((projectType) => projectType === props.projectType)
-  ).map((option) => ({
-    ...option,
-    name: getDictLabel(DICT_TYPE.PMS_WORK_ITEM_TYPE, option.type),
-    projectTypeName: option.projectTypes
-      .map((projectType) => getDictLabel(DICT_TYPE.PMS_PROJECT_TYPE, projectType))
-      .join('、')
-  }))
-) // 当前项目可配置的事项类型
+const url = '/pms/pm/operations/flow'
+const editor = ref<InstanceType<typeof FlowEditor>>()
+const rows = ref<any[]>([])
+const before = ref<any[]>([])
+const message = useMessage()
+async function load() {
+  before.value = await request.get({ url, params: { projectId: props.projectId } })
+  rows.value = JSON.parse(JSON.stringify(before.value))
+}
+watch(() => props.projectId, load, { immediate: true })
+async function save() {
+  const missing = editor.value?.validate()
+  if (missing) return message.warning('请选择「' + missing + '」的处理人')
+  if (rows.value.some((row) => row.replacement))
+    await message.confirm('确认停用选中的状态并转移关联任务？')
+  await request.post({
+    url,
+    params: { projectId: props.projectId },
+    data: { before: before.value, rows: rows.value }
+  })
+  await load()
+  message.success('任务状态已保存')
+}
 </script>
-
 <template>
-  <div>
-    <el-table :data="configurationList">
-      <el-table-column label="事项类型" prop="name" width="180" />
-      <el-table-column label="适用项目" prop="projectTypeName" min-width="220" />
-      <el-table-column label="说明" prop="description" min-width="360" />
-      <el-table-column align="center" fixed="right" label="操作" width="120">
-        <template #default="scope">
-          <el-button
-            v-hasPermi="['pms:pm:work-item:update']"
-            link
-            type="primary"
-            @click="statusListRef?.open(projectId, scope.row.type)"
-          >
-            状态设置
-          </el-button>
-        </template>
-      </el-table-column>
-    </el-table>
-    <WorkItemStatusList ref="statusListRef" />
-  </div>
+  <FlowEditor ref="editor" :project-id="projectId" v-model="rows" />
+  <el-button type="primary" @click="save">保存状态与看板</el-button>
+  <el-button @click="load">重新加载</el-button>
 </template>

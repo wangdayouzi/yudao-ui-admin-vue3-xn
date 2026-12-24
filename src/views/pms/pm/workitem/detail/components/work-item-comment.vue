@@ -17,6 +17,7 @@ defineOptions({ name: 'PmsWorkItemComment' })
 
 const props = withDefaults(
   defineProps<{
+    projectId?: number
     workItemId: number
     editable: boolean
     showTitle?: boolean
@@ -32,6 +33,8 @@ const loginUserId = computed(() => loginUser.value.id)
 const loading = ref(false)
 const submitting = ref(false)
 const commentList = ref<PmsWorkItemCommentRespVO[]>([])
+import { ProjectMemberSelect } from '../../../project/components'
+const mentionIds = ref<number[]>([])
 const newContent = ref('')
 const replyMainId = ref<number>() // 当前回复的主评论编号
 const replyUserId = ref<number>()
@@ -60,9 +63,11 @@ async function submitRootComment() {
   try {
     await createWorkItemComment({
       ...getDefaultCommentData(),
+      mentionIds: mentionIds.value,
       content: newContent.value
     })
     message.success('评论成功')
+    mentionIds.value = []
     newContent.value = ''
     await loadCommentList()
     emit('changed')
@@ -173,6 +178,13 @@ watch(() => props.workItemId, loadCommentList, { immediate: true })
         {{ loginUser.nickname?.slice(0, 1) }}
       </el-avatar>
       <div class="min-w-0 flex-1">
+        <ProjectMemberSelect
+          v-model="mentionIds"
+          :project-id="projectId!"
+          multiple
+          placeholder="@ 提醒项目成员"
+          class="mb-8px"
+        />
         <el-input
           v-model="newContent"
           :rows="3"

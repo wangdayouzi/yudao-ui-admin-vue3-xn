@@ -2,6 +2,8 @@ import request from '@/config/axios'
 
 /** 工作台分页 Request VO */
 export interface PmsWorkbenchPageReqVO extends PageParam {
+  scope?: string
+  includeCompleted?: boolean
   projectId?: number // 项目编号
   type?: number // 工作项类型，参见 PmsWorkItemTypeEnum 枚举
   name?: string // 名称
@@ -21,6 +23,24 @@ export interface PmsWorkbenchCountRespVO {
 
 /** 工作台工作项 Response VO */
 export interface PmsWorkbenchWorkItemRespVO {
+  iterationName?: string
+  summaryTask?: boolean
+  cancelReason?: string
+  parentId?: number
+  iterationId?: number
+  businessSchema?: string
+  businessValues?: string
+  businessKeys?: string
+  revision?: number
+  canHandle?: boolean
+  handlerName?: string
+  taskHandlers?: string
+  reviewerId?: number
+  submittedBy?: number
+  originalEndTime?: Date
+  completedAt?: Date
+  reason?: string
+  initialStatusId?: number
   id: number // 工作项编号
   projectId: number // 项目编号
   projectName: string // 项目名称
@@ -34,6 +54,7 @@ export interface PmsWorkbenchWorkItemRespVO {
   creatorUserId?: number // 创建人用户编号
   creatorUserName?: string // 创建人姓名
   statusId: number // 状态编号
+  statusColor?: string
   statusName?: string // 状态名称
   status?: number // 语义状态，参见 PmsWorkItemStatusTypeEnum 枚举
   progress?: number // 进度

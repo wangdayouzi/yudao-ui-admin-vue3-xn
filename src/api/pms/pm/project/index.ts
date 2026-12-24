@@ -11,6 +11,17 @@ export interface PmsProjectPageReqVO extends PageParam {
 
 /** 项目新增/修改 Request VO */
 export interface PmsProjectSaveReqVO {
+  fieldSchema?: string
+  fieldValues?: string
+  requestKey?: string
+  worklogEnabled?: boolean
+  restrictedTasks?: boolean
+  noticePolicy?: string
+  projectState?: string
+  statusHandlers?: Record<string, number>
+  taskPlan?: string
+  templateId?: number
+  templateVersion?: number
   id?: number // 项目编号
   name: string // 项目名称
   type: number // 项目类型，参见 PmsProjectTypeEnum 枚举
@@ -25,6 +36,17 @@ export interface PmsProjectSaveReqVO {
 
 /** 项目 Response VO */
 export interface PmsProjectRespVO {
+  fieldSchema?: string
+  fieldValues?: string
+  requestKey?: string
+  worklogEnabled?: boolean
+  restrictedTasks?: boolean
+  noticePolicy?: string
+  projectState?: string
+  statusHandlers?: Record<string, number>
+  taskPlan?: string
+  templateId?: number
+  templateVersion?: number
   id: number // 项目编号
   name: string // 项目名称
   status: number // 项目状态，参见 PmsProjectStatusEnum 枚举
@@ -45,6 +67,7 @@ export interface PmsProjectRespVO {
   memberCount: number // 项目成员数量
   pendingWorkItemCount: number // 未开始工作项数量
   processingWorkItemCount: number // 进行中工作项数量
+  overdueWorkItemCount?: number
   completedWorkItemCount: number // 已完成工作项数量
   adminStatus: boolean // 当前用户是否为项目管理员
   ownerStatus: boolean // 当前用户是否拥有项目所有者权限
@@ -73,6 +96,8 @@ export interface PmsProjectOverviewAssignedWorkItemRespVO {
 
 /** 项目概况 Response VO */
 export interface PmsProjectOverviewRespVO {
+  overdueCount?: number
+  reviewCount?: number
   totalCount: number // 工作项总数
   pendingCount: number // 未开始工作项数量
   processingCount: number // 进行中工作项数量

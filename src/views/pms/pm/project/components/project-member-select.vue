@@ -12,6 +12,7 @@ const props = withDefaults(
     projectId: number
     placeholder?: string
     multiple?: boolean
+    writableOnly?: boolean
   }>(),
   { placeholder: '请选择项目成员', multiple: false }
 )
@@ -53,6 +54,7 @@ watch(() => props.projectId, loadMemberList, { immediate: true })
       v-for="member in memberList"
       :key="member.userId"
       :label="member.nickname"
+      :disabled="writableOnly && ![1,2,3].includes(member.level)"
       :value="member.userId"
     />
   </el-select>

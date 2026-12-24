@@ -9,7 +9,7 @@ import { getIterationPage } from '@/api/pms/pm/iteration'
 import { getWorkItemPage } from '@/api/pms/pm/workitem'
 import { formatDate } from '@/utils/date'
 import { getAllPageItems } from '@/utils'
-import { PmsProjectType } from '@/utils/constants'
+import { checkPermi } from '@/utils/permission'
 import { WorkItemDetail } from '@/views/pms/pm/workitem/detail/components'
 
 defineOptions({ name: 'PmsProjectGantt' })
@@ -25,7 +25,6 @@ interface GanttRow {
   name: string
   startTime: number
   endTime: number
-  progress: number
   depth: number
   group: boolean
   parentKey?: string
@@ -54,7 +53,7 @@ const timelineUnitMap = {
 } as const
 const workItemDetailRef = ref<InstanceType<typeof WorkItemDetail>>()
 const collapsedKeys = reactive(new Set<string>()) // 已折叠的迭代或父事项
-const allDatedItems = computed(() => items.value.filter((item) => item.startTime && item.endTime)) // 已设置时间范围的工作项
+const allDatedItems = computed(() => items.value.filter((item) => item.endTime)) // 已设置时间范围的工作项
 const rows = computed(() => buildRows())
 const visibleRows = computed(() => {
   const rowMap = new Map(rows.value.map((row) => [row.key, row]))
@@ -124,7 +123,7 @@ async function getGanttData() {
         const params = { pageNo, pageSize, projectId: props.projectId }
         return getWorkItemPage(params)
       }),
-      props.projectType === PmsProjectType.AGILE
+      checkPermi(['pms:pm:iteration:query'])
         ? getAllPageItems<PmsIterationRespVO>((pageNo, pageSize) => {
             const params = { pageNo, pageSize, projectId: props.projectId }
             return getIterationPage(params)
@@ -142,7 +141,7 @@ async function getGanttData() {
 /** 构建甘特图行 */
 function buildRows() {
   const searchKeyword = keyword.value.trim()
-  if (props.projectType !== PmsProjectType.AGILE) {
+  if (!iterationList.value.length) {
     return buildItemRows(
       allDatedItems.value.filter((item) => !searchKeyword || item.name.includes(searchKeyword)),
       0
@@ -158,19 +157,16 @@ function buildRows() {
     if (iterationItems.length === 0) {
       return
     }
-    // 迭代缺少日期时，使用其下已有日期事项推导分组范围，避免整组事项被隐藏。
-    const iterationStartTime = iteration.startTime
-      ? Number(iteration.startTime)
-      : Math.min(...iterationItems.map((item) => Number(item.startTime)))
-    const iterationEndTime = iteration.endTime
-      ? Number(iteration.endTime)
-      : Math.max(...iterationItems.map((item) => Number(item.endTime)))
+    // 分类没有独立排期，显示其下任务的日期范围。
+    const iterationStartTime = Math.min(
+      ...iterationItems.map((item) => Number(item.startTime || item.endTime))
+    )
+    const iterationEndTime = Math.max(...iterationItems.map((item) => Number(item.endTime)))
     result.push({
       key: `iteration-${iteration.id}`,
       name: iteration.name,
       startTime: iterationStartTime,
       endTime: iterationEndTime,
-      progress: 0,
       depth: 0,
       group: true
     })
@@ -182,10 +178,9 @@ function buildRows() {
   if (unplannedItems.length) {
     result.push({
       key: 'iteration-unplanned',
-      name: '未规划事项',
-      startTime: Math.min(...unplannedItems.map((item) => Number(item.startTime))),
+      name: '未分类',
+      startTime: Math.min(...unplannedItems.map((item) => Number(item.startTime || item.endTime))),
       endTime: Math.max(...unplannedItems.map((item) => Number(item.endTime))),
-      progress: 0,
       depth: 0,
       group: true
     })
@@ -207,9 +202,8 @@ function buildItemRows(source: PmsWorkItemRespVO[], baseDepth: number, parentGro
         result.push({
           key: `item-${item.id}`,
           name: item.name,
-          startTime: Number(item.startTime),
+          startTime: Number(item.startTime || item.endTime),
           endTime: Number(item.endTime),
-          progress: item.progress ?? 0,
           depth,
           group: false,
           parentKey,
@@ -243,7 +237,9 @@ function resetRange() {
     return
   }
   dateRange.value = [
-    new Date(Math.min(...allDatedItems.value.map((item) => Number(item.startTime)))),
+    new Date(
+      Math.min(...allDatedItems.value.map((item) => Number(item.startTime || item.endTime)))
+    ),
     new Date(Math.max(...allDatedItems.value.map((item) => Number(item.endTime))))
   ]
 }
@@ -389,7 +385,7 @@ defineExpose({ refresh: getGanttData })
                 :class="{ '!h-18px !bg-[var(--el-color-success)]': row.group }"
                 :style="{ left: `${getBarLeft(row)}%`, width: `${getBarWidth(row)}%` }"
               >
-                <span>{{ row.group ? row.name : `${row.progress}%` }}</span>
+                <span>{{ row.name }}</span>
               </div>
             </template>
             <div class="font-600">{{ row.name }}</div>
@@ -402,7 +398,6 @@ defineExpose({ refresh: getGanttData })
               <div class="mt-6px text-13px">
                 负责人：{{ row.item.assigneeUserName || '未分配' }}
               </div>
-              <div class="mt-6px text-13px">进度：{{ row.progress }}%</div>
             </template>
           </el-popover>
         </div>

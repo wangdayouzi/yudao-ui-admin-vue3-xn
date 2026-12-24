@@ -2,6 +2,7 @@ import request from '@/config/axios'
 
 /** 工作项评论新增/修改 Request VO */
 export interface PmsWorkItemCommentSaveReqVO {
+  mentionIds?: number[]
   id?: number // 评论编号
   workItemId: number // 工作项编号
   mainId?: number // 主评论编号，回复时传入

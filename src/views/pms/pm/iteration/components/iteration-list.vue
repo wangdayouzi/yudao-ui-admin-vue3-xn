@@ -247,11 +247,6 @@ defineExpose({ refresh: handleRefresh })
         </el-tag>
       </template>
     </el-table-column>
-    <el-table-column align="center" label="进度" width="160">
-      <template #default="scope">
-        <el-progress :percentage="scope.row.progress" />
-      </template>
-    </el-table-column>
     <el-table-column label="负责人" min-width="110" prop="ownerUserName" />
     <el-table-column v-if="editable" align="center" fixed="right" label="操作" width="90">
       <template #default="scope">
