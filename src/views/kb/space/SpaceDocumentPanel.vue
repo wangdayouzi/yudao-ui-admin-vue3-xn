@@ -135,12 +135,13 @@
 
       <div
         ref="documentContent"
-        class="kb-document-content"
+        class="kb-document-content relative"
         :class="{ 'kb-document-content--standalone': standalone }"
         :style="
           inlinePreviewHeight ? { '--kb-available-preview-height': inlinePreviewHeight } : undefined
         "
       >
+        <KbWatermark v-if="document.watermarkEnabled" />
         <template v-if="document.type === 'RICH_TEXT' && (standalone || detailOpen)">
           <pre
             v-if="showMarkdownSource"
@@ -385,7 +386,8 @@
           <template #default="{ row }">{{ kbTime(row.editedAt) }}</template>
         </el-table-column>
       </el-table>
-      <section v-loading="versionLoading" class="min-h-240px min-w-0">
+      <section v-loading="versionLoading" class="relative min-h-240px min-w-0">
+        <KbWatermark v-if="version && document.watermarkEnabled" />
         <template v-if="version">
           <div
             class="mb-12px flex flex-wrap items-start justify-between gap-8px border-0 border-b border-solid border-[var(--el-border-color-lighter)] pb-12px"
@@ -478,6 +480,7 @@
     v-if="comparisonOpen && versionsOpen && document"
     :node-id="document.node.id"
     :versions="versions"
+    :watermark-enabled="document.watermarkEnabled"
     :current-version="document.versionNo"
     :selected-version="selectedVersionNo"
     :can-preview="document.node.actions.includes('PREVIEW')"
@@ -494,25 +497,28 @@
     destroy-on-close
     @closed="releasePreview"
   >
-    <KbOfficeViewer
-      v-if="officePreview && previewOpen"
-      :id="officePreview.id"
-      :version-no="officePreview.versionNo"
-      class="kb-expanded-preview"
-    />
-    <KbVideoPlayer
-      v-if="videoPreview && previewOpen"
-      :id="videoPreview.id"
-      :version-no="videoPreview.versionNo"
-      style="--kb-video-height: calc(100dvh - 110px)"
-    />
-    <iframe
-      v-if="expandedPreview"
-      :src="expandedPreview.url"
-      title="附件预览"
-      class="kb-expanded-preview w-full border-0"
-      :sandbox="expandedPreview.pdf ? undefined : ''"
-    ></iframe>
+    <div class="relative">
+      <KbWatermark v-if="document?.watermarkEnabled" />
+      <KbOfficeViewer
+        v-if="officePreview && previewOpen"
+        :id="officePreview.id"
+        :version-no="officePreview.versionNo"
+        class="kb-expanded-preview"
+      />
+      <KbVideoPlayer
+        v-if="videoPreview && previewOpen"
+        :id="videoPreview.id"
+        :version-no="videoPreview.versionNo"
+        style="--kb-video-height: calc(100dvh - 110px)"
+      />
+      <iframe
+        v-if="expandedPreview"
+        :src="expandedPreview.url"
+        title="附件预览"
+        class="kb-expanded-preview w-full border-0"
+        :sandbox="expandedPreview.pdf ? undefined : ''"
+      ></iframe>
+    </div>
   </el-dialog>
 
   <Dialog v-model="numberOpen" title="编号规则" width="680px">
@@ -556,6 +562,7 @@
 </template>
 
 <script setup lang="ts">
+import KbWatermark from './KbWatermark.vue'
 import { createAttachmentPreview } from './kbAttachmentPreview'
 import { useMessage } from '@/hooks/web/useMessage'
 import { useEventListener, useResizeObserver } from '@vueuse/core'

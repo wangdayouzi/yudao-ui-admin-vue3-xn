@@ -57,10 +57,9 @@ export function useWatermark(appendEl: HTMLElement | null = document.body) {
     div.style.left = '0px'
     div.style.position = 'absolute'
     div.style.zIndex = '100000000'
-    const width = isGlobal ? document.documentElement.clientWidth : appendEl?.clientWidth || 0
-    const height = isGlobal ? document.documentElement.clientHeight : appendEl?.clientHeight || 0
-    div.style.width = width + 'px'
-    div.style.height = height + 'px'
+    // 局部水印跟随容器尺寸，异步加载正文后也能覆盖完整内容。
+    div.style.width = isGlobal ? document.documentElement.clientWidth + 'px' : '100%'
+    div.style.height = isGlobal ? document.documentElement.clientHeight + 'px' : '100%'
     div.style.background = 'url(' + can.toDataURL('image/png') + ') left top repeat'
     const el = appendEl
     el && el.appendChild(div)
@@ -70,6 +69,7 @@ export function useWatermark(appendEl: HTMLElement | null = document.body) {
   function setWatermark(str: string) {
     watermarkStr = str
     createWatermark(str)
+    if (!isGlobal) return
     // 替换上一次的监听，避免重复注册
     window.removeEventListener('resize', func)
     func = () => {

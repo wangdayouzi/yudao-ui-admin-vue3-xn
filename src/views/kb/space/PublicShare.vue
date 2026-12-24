@@ -32,9 +32,10 @@
 
     <article
       v-else-if="shared"
-      class="share-document"
+      class="share-document relative"
       :class="{ 'share-document-file': isFileShare }"
     >
+      <KbWatermark v-if="shared.watermarkEnabled" />
       <header class="share-document-header">
         <Icon v-if="isFileShare" icon="ep:document" class="share-document-icon" />
         <h1 :title="isFileShare ? shared.filename : undefined">{{
@@ -66,6 +67,7 @@
 </template>
 
 <script setup lang="ts">
+import KbWatermark from './KbWatermark.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import request from '@/config/axios'
@@ -77,6 +79,7 @@ import { imageDataUrl, renderMarkdown } from './kbMarkdown'
 defineOptions({ name: 'KbPublicShare' })
 
 interface Shared {
+  watermarkEnabled?: boolean
   versionNo: number
   title: string
   body?: string

@@ -64,7 +64,8 @@
     scroll
     max-height="72dvh"
   >
-    <div v-loading="previewLoading" class="min-h-120px">
+    <div v-loading="previewLoading" class="relative min-h-120px">
+      <KbWatermark v-if="space.watermarkEnabled" />
       <el-alert v-if="previewError" :title="previewError" type="warning" :closable="false" />
       <div v-else-if="previewBody" v-dompurify-html="previewBody" class="kb-rich-text"></div>
       <iframe
@@ -146,6 +147,7 @@
 </template>
 
 <script setup lang="ts">
+import KbWatermark from './KbWatermark.vue'
 import { useMessage } from '@/hooks/web/useMessage'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import request from '@/config/axios'

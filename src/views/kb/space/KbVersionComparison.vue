@@ -20,7 +20,8 @@
         <span v-if="pair" class="comparison-date">{{ kbTime(pair[index].editedAt) }}</span>
       </section>
     </div>
-    <div v-loading="loading" class="comparison-result">
+    <div v-loading="loading" class="comparison-result relative">
+      <KbWatermark v-if="pair && watermarkEnabled" />
       <el-alert v-if="error" :title="error" type="error" :closable="false" />
       <template v-if="pair">
         <div v-if="pair.some((item) => item.attachment)" class="comparison-files">
@@ -76,6 +77,7 @@
 </template>
 
 <script setup lang="ts">
+import KbWatermark from './KbWatermark.vue'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { getAttachment, getVersion, type KbVersion, type KbVersionHeader } from '@/api/kb/document'
 import { loadMonaco } from '@/hooks/web/useMonacoEditor'
@@ -84,6 +86,7 @@ import { createAttachmentPreview } from './kbAttachmentPreview'
 import { kbTime } from './kbTime'
 
 const props = defineProps<{
+  watermarkEnabled?: boolean
   nodeId: number
   versions: KbVersionHeader[]
   currentVersion: number

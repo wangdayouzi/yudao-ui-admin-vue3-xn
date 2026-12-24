@@ -155,6 +155,9 @@
           v-model:image="form.coverImage"
           :disabled="saving"
         /></el-form-item>
+        <el-form-item label="阅读水印">
+          <el-switch v-model="form.watermarkEnabled" aria-label="阅读水印" />
+        </el-form-item>
       </template>
       <el-form-item v-if="mode === 'create'" label="库级授权">
         <div class="w-full"
@@ -310,7 +313,8 @@ const form = reactive({
   name: '',
   description: '',
   cover: 'BLUE' as KbCover,
-  coverImage: ''
+  coverImage: '',
+  watermarkEnabled: false
 })
 const selectedAdmins = ref<{ id: number; name: string }[]>([])
 function removeAdmin(id: number) {
@@ -503,7 +507,8 @@ async function openCreate() {
     name: '',
     description: '',
     cover: 'BLUE',
-    coverImage: ''
+    coverImage: '',
+    watermarkEnabled: false
   })
   requestId.value = crypto.randomUUID()
   selectedAdmins.value = []
@@ -519,7 +524,10 @@ async function openEdit(space?: KbSpace) {
   if (!latest.canManage) return
   dialogSpace.value = latest
   mode.value = 'edit'
-  Object.assign(form, latest, { coverImage: latest.coverImage ?? '' })
+  Object.assign(form, latest, {
+    coverImage: latest.coverImage ?? '',
+    watermarkEnabled: latest.watermarkEnabled ?? false
+  })
   formOpen.value = true
 }
 
@@ -554,7 +562,8 @@ async function submit() {
     name: form.name.trim(),
     description: form.description,
     cover: form.cover,
-    coverImage: form.coverImage
+    coverImage: form.coverImage,
+    watermarkEnabled: form.watermarkEnabled
   }
   const admins = selectedAdmins.value.map((admin) => Number(admin.id))
   if (

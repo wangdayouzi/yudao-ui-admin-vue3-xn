@@ -10,6 +10,7 @@ export interface KbAttachment {
   sizeBytes: number
 }
 export interface KbDocument {
+  watermarkEnabled?: boolean
   canManageDraftCollaborators: boolean
   node: KbNode
   type: DocumentType
