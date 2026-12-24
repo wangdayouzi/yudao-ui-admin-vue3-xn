@@ -1,6 +1,7 @@
 import request from '@/config/axios'
 
 export interface MethodApplicationDetails {
+  platform?: '生物分析部' | '生化平台'
   sponsor: string
   analyte: string
   methodTitle: string

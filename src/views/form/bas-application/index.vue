@@ -75,7 +75,7 @@
   <ContentWrap>
     <div class="mb-16px flex flex-wrap items-center justify-between gap-12px">
       <div class="flex flex-wrap items-center gap-8px [&_.el-button]:!ml-0">
-        <el-button v-hasPermi="['form:bas:create']" type="primary" @click="openApplication">申请项目BAS号</el-button>
+        <el-button v-hasPermi="['form:bas:create']" type="primary" @click="openApplication">申请项目号</el-button>
         <el-dropdown v-if="checkPermi(['form:bas:export'])" trigger="click" @command="exportRows">
           <el-button :loading="exporting" :disabled="exporting">
             导出 Excel <Icon icon="ep:arrow-down" class="ml-4px" />
@@ -162,7 +162,7 @@
 
   <Dialog
     v-model="visible"
-    :title="editing ? '变更 BAS 申请' : '申请项目BAS号'"
+    :title="editing ? '变更项目号申请' : '申请项目号'"
     width="min(760px, 95vw)"
     :close-on-click-modal="false"
   >
@@ -407,7 +407,7 @@
 
   <Dialog
     :model-value="!!selected"
-    title="BAS 号申请详情"
+    title="项目号申请详情"
     width="min(700px, 95vw)"
     @update:model-value="selected = undefined"
   >
