@@ -37,6 +37,8 @@ export interface KbSpace {
   actions: KbAction[]
   canManage: boolean
   cover: KbCover
+  coverImage?: string | null
+  fullTextEnabled?: boolean
   createdAt: string | null
 }
 
@@ -57,7 +59,7 @@ export interface KbGrant {
   expiresAt?: string | null
 }
 
-type KbSpaceDetails = Pick<KbSpace, 'name' | 'description' | 'visibility' | 'cover'>
+type KbSpaceDetails = Pick<KbSpace, 'name' | 'description' | 'visibility' | 'cover' | 'coverImage'>
 
 export const listSpaces = () => request.get<KbSpace[]>({ url: '/kb/space/list' })
 export const listSpaceStatistics = (ids: number[]) =>

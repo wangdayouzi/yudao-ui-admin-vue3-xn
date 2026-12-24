@@ -5,7 +5,7 @@
         <el-form-item v-if="!externalKeyword"
           ><el-input
             v-model="query.keyword"
-            placeholder="标题、文件名、正文或编号"
+            :placeholder="fullTextEnabled ? '标题、文件名、正文或编号' : '标题、文件名或编号'"
             class="!w-220px"
             clearable
         /></el-form-item>
@@ -179,7 +179,7 @@
       <template v-if="$slots.empty" #empty>
         <slot v-if="!loading" name="empty" />
       </template>
-      <el-table-column label="标题与正文摘要" min-width="290"
+      <el-table-column :label="fullTextEnabled ? '标题与正文摘要' : '标题'" min-width="290"
         ><template #default="{ row }">
           <el-button link type="primary" @click="openResult(row)">
             <KbSearchText :text="row.title" :keyword="resultKeyword" :words="row.highlightWords" />
@@ -330,6 +330,7 @@ const props = defineProps<{
   emptyText?: string
   documentLocation?: (id: number) => string
 }>()
+const fullTextEnabled = computed(() => props.spaces[0]?.fullTextEnabled !== false)
 const emit = defineEmits<{ openDocument: [spaceId: number, nodeId: number, keyword?: string] }>()
 
 const message = useMessage()

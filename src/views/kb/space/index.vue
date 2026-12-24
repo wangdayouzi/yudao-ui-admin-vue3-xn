@@ -41,12 +41,7 @@
       <el-table-column label="知识库" min-width="260">
         <template #default="{ row }">
           <div class="flex items-center gap-12px">
-            <div
-              class="h-44px w-64px flex shrink-0 items-center justify-center rounded text-white"
-              :style="{ backgroundColor: coverColor(row.cover), color: coverIconColor(coverColor(row.cover)) }"
-            >
-              <Icon icon="ep:notebook" />
-            </div>
+            <KbSpaceCover :value="row.cover" :image="row.coverImage" class="h-48px w-80px" />
             <div class="min-w-0">
               <el-link type="primary" @click="openDetails(row)">{{ row.name }}</el-link>
               <div class="truncate text-12px text-[var(--el-text-color-secondary)]">{{
@@ -153,7 +148,13 @@
         <el-form-item label="简介"
           ><el-input v-model="form.description" type="textarea" maxlength="500"
         /></el-form-item>
-        <el-form-item label="封面"><KbCoverPicker v-model="form.cover" /></el-form-item>
+        <el-form-item label="封面"><KbSpaceCoverPicker
+          v-if="formOpen"
+          ref="coverPicker"
+          v-model="form.cover"
+          v-model:image="form.coverImage"
+          :disabled="saving"
+        /></el-form-item>
       </template>
       <el-form-item v-if="mode === 'create'" label="库级授权">
         <div class="w-full"
@@ -222,8 +223,8 @@
 </template>
 
 <script setup lang="ts">
-import KbCoverPicker from './KbCoverPicker.vue'
-import { coverColor, coverIconColor } from './kbCover'
+import KbSpaceCoverPicker from './KbSpaceCoverPicker.vue'
+import KbSpaceCover from './KbSpaceCover.vue'
 import request from '@/config/axios'
 import { listTemplates, snapshotTemplate } from '@/api/kb/workspace'
 import KbSubjectPicker from './KbSubjectPicker.vue'
@@ -260,6 +261,7 @@ const templates = ref<{ id: number; name: string }[]>([])
 const templateId = ref<number>()
 const loading = ref(false)
 const saving = ref(false)
+const coverPicker = ref<InstanceType<typeof KbSpaceCoverPicker>>()
 const spaces = ref<KbSpace[]>([])
 const organizations = ref<KbOrganization[]>([])
 const creationOrganizations = ref<KbOrganization[]>([])
@@ -307,7 +309,8 @@ const form = reactive({
   orgId: 0,
   name: '',
   description: '',
-  cover: 'BLUE' as KbCover
+  cover: 'BLUE' as KbCover,
+  coverImage: ''
 })
 const selectedAdmins = ref<{ id: number; name: string }[]>([])
 function removeAdmin(id: number) {
@@ -499,7 +502,8 @@ async function openCreate() {
     orgId: creationOrganizations.value.find((org) => org.virtualOrg)?.id ?? 0,
     name: '',
     description: '',
-    cover: 'BLUE'
+    cover: 'BLUE',
+    coverImage: ''
   })
   requestId.value = crypto.randomUUID()
   selectedAdmins.value = []
@@ -515,7 +519,7 @@ async function openEdit(space?: KbSpace) {
   if (!latest.canManage) return
   dialogSpace.value = latest
   mode.value = 'edit'
-  Object.assign(form, latest)
+  Object.assign(form, latest, { coverImage: latest.coverImage ?? '' })
   formOpen.value = true
 }
 
@@ -549,7 +553,8 @@ async function submit() {
   const details = {
     name: form.name.trim(),
     description: form.description,
-    cover: form.cover
+    cover: form.cover,
+    coverImage: form.coverImage
   }
   const admins = selectedAdmins.value.map((admin) => Number(admin.id))
   if (
@@ -576,6 +581,11 @@ async function submit() {
   }
   saving.value = true
   try {
+    if (coverPicker.value && mode.value !== 'admins') {
+      const picker = coverPicker.value
+      details.coverImage = await picker.upload()
+      if (!formOpen.value || picker !== coverPicker.value) return
+    }
     if (mode.value === 'create') {
       const input = {
         ...details,

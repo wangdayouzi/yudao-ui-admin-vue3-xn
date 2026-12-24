@@ -232,7 +232,7 @@
         <el-input
           v-model="spaceKeyword"
           class="!w-360px max-w-full"
-          placeholder="搜索标题、文件名、正文或编号"
+          :placeholder="space.fullTextEnabled === false ? '搜索标题、文件名或编号' : '搜索标题、文件名、正文或编号'"
           aria-label="库内搜索关键词"
           maxlength="160"
           clearable
@@ -1458,7 +1458,9 @@ const canUseRecycle = computed(() => checkPermi(['kb:operation:recycle', 'kb:nod
 const rebuildingSearch = ref(false)
 const canRebuildSearch = computed(
   () =>
-    props.space.canManage && checkPermi(['kb:operation:archive'])
+    props.space.fullTextEnabled !== false &&
+    props.space.canManage &&
+    checkPermi(['kb:operation:archive'])
 )
 
 async function rebuildSearch() {
