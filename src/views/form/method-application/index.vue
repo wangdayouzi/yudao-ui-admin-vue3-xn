@@ -231,7 +231,7 @@ onMounted(async () => {
       <el-form-item label="所属平台" prop="platform">
         <el-select v-model="form.platform" :disabled="!!editing" class="w-full" placeholder="请选择所属平台">
           <el-option label="生物分析部" value="生物分析部" />
-          <!-- <el-option label="生化平台" value="生化平台" /> -->
+          <el-option label="生化平台" value="生化平台" />
         </el-select>
       </el-form-item>
       <template v-if="editing">
