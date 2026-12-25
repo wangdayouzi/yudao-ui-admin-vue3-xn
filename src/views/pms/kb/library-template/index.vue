@@ -60,7 +60,7 @@ function handleReset() {
 
 /** 新增或编辑知识库模板 */
 function handleForm(id?: number) {
-  formRef.value?.open(id)
+  formRef.value?.open(id === undefined ? 'create' : 'update', id)
 }
 
 /** 删除知识库模板 */
