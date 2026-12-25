@@ -1,5 +1,5 @@
-import request from '@/config/axios'
 import type { KbAction, KbGrant } from '@/api/kb/space'
+import request from '@/config/axios'
 
 export type KbAclMode = 'INHERIT' | 'EXPLICIT'
 export interface KbNode {
@@ -55,10 +55,12 @@ export const getMoveSpaces = (id: number) =>
   request.get<Array<{ id: number; name: string }>>({ url: '/kb/node/move-spaces', params: { id } })
 export const move = (
   id: number,
-  data: { revision: number; spaceId: number; parentId: number | null }
+  data: { revision: number; spaceId: number; parentId: number | null; expectedVersion?: string }
 ) => request.put({ url: '/kb/node/move', params: { id }, data })
-export const reorder = (id: number, data: { revision: number; anchorId: number; before: boolean }) =>
-  request.put<boolean>({ url: '/kb/node/reorder', params: { id }, data })
+export const reorder = (
+  id: number,
+  data: { revision: number; anchorId: number; before: boolean }
+) => request.put<boolean>({ url: '/kb/node/reorder', params: { id }, data })
 export const getAcl = (id: number) =>
   request.get<KbNodeAcl>({ url: '/kb/node/acl', params: { id } })
 export const saveAcl = (
@@ -77,10 +79,11 @@ export const saveDefaultAcl = (
   spaceId: number,
   revision: number,
   grants: KbGrant[] | null,
-  revokePublicLinks?: boolean
+  revokePublicLinks?: boolean,
+  inherit = false
 ) =>
   request.put({
     url: '/kb/node/default-acl',
     params: { spaceId },
-    data: { revision, grants, revokePublicLinks }
+    data: { revision, grants, revokePublicLinks, inherit }
   })

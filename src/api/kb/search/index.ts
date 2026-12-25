@@ -3,6 +3,7 @@ import request from '@/config/axios'
 export interface KbSearchResult {
   id: number
   spaceId: number
+  versionNo: number
   title: string
   number: string | null
   summary: string
@@ -21,6 +22,7 @@ export interface KbSearchQuery {
   folderId?: number
   keyword?: string
   documentCode?: string
+  exactNumber?: string
   creatorUserId?: number
   updatedFrom?: string
   updatedTo?: string
@@ -39,8 +41,7 @@ export const search = ({ reviewStatuses, ...params }: KbSearchQuery) =>
   })
 export const reindex = (spaceId: number) =>
   request.post<number>({ url: '/kb/search/reindex-space', params: { spaceId } })
-export const rebuild = () =>
-  request.post<number>({ url: '/kb/search/rebuild', timeout: 0 })
+export const rebuild = () => request.post<number>({ url: '/kb/search/rebuild', timeout: 0 })
 
 export const searchLabels = (spaceId?: number) =>
   request.get<string[]>({ url: '/kb/search/labels', params: { spaceId } })

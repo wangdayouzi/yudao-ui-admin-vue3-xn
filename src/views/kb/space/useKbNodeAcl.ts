@@ -1,7 +1,10 @@
-import { ref } from 'vue'
-import { getAcl, getDefaultAcl, saveAcl, saveDefaultAcl } from '@/api/kb/node'
 import type { KbAclMode, KbNode } from '@/api/kb/node'
+import type { PermissionChange } from '@/api/kb/node/permission'
 import type { KbGrant } from '@/api/kb/space'
+import { ref } from 'vue'
+import { getAcl, saveAcl, saveDefaultAcl } from '@/api/kb/node'
+import { getDefaultSettings } from '@/api/kb/node/permission'
+import { confirmPermissionChange } from './permissionImpact'
 
 export function useKbNodeAcl() {
   const aclMode = ref<KbAclMode>('INHERIT')
@@ -30,18 +33,24 @@ export function useKbNodeAcl() {
   }
 
   async function loadDefaultAcl(spaceId: number) {
-    setEntries(await getDefaultAcl(spaceId))
+    const config = await getDefaultSettings(spaceId)
+    setEntries(config.grants)
+    originalMode.value = aclMode.value = config.mode
     revokePublicLinks.value = false
   }
 
-  function saveSpaceDefaultAcl(spaceId: number, revision: number) {
-    const revokeOnly = revokePublicLinks.value && JSON.stringify(aclEntries.value) === initialAcl
-    return saveDefaultAcl(
-      spaceId,
-      revision,
-      revokeOnly ? null : aclEntries.value,
-      revokePublicLinks.value
-    )
+  async function saveSpaceDefaultAcl(spaceId: number, revision: number) {
+    const mode = aclMode.value
+    const revoke = revokePublicLinks.value
+    const inherit = mode === 'INHERIT'
+    const unchanged =
+      mode === originalMode.value && (inherit || JSON.stringify(aclEntries.value) === initialAcl)
+    if (unchanged && !revoke) return false
+    const grants: KbGrant[] | null =
+      inherit || unchanged ? null : JSON.parse(JSON.stringify(aclEntries.value))
+    if (!(await confirmPermissionChange({ spaceId }, { mode, grants }, revoke))) return
+    await saveDefaultAcl(spaceId, revision, grants, revoke, inherit && !unchanged)
+    return true
   }
 
   async function saveNodeAcl(node: KbNode, canManage: boolean) {
@@ -56,13 +65,20 @@ export function useKbNodeAcl() {
     ) {
       return false
     }
-    await saveAcl(node.id, {
-      revision: node.revision,
+    const change: PermissionChange = {
       mode: aclMode.value,
-      grants: aclMode.value === 'EXPLICIT' && !unchanged ? aclEntries.value : null,
-      retainVisitor: aclMode.value === 'EXPLICIT' && retainVisitor.value,
-      revokePublicLinks: revoke
-    })
+      grants:
+        aclMode.value === 'EXPLICIT' && !unchanged
+          ? JSON.parse(JSON.stringify(aclEntries.value))
+          : null,
+      retainVisitor: aclMode.value === 'EXPLICIT' && retainVisitor.value
+    }
+    if (
+      canManage &&
+      !(await confirmPermissionChange({ spaceId: node.spaceId, nodeId: node.id }, change, revoke))
+    )
+      return
+    await saveAcl(node.id, { revision: node.revision, ...change, revokePublicLinks: revoke })
     return true
   }
 

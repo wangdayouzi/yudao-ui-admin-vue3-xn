@@ -1,330 +1,28 @@
-<template>
-  <section class="space-y-3">
-    <el-form :inline="true" @submit.prevent="runFirst">
-      <div class="kb-search-filters">
-        <el-form-item v-if="!externalKeyword"
-          ><el-input
-            v-model="query.keyword"
-            :placeholder="fullTextEnabled ? '标题、文件名、正文或编号' : '标题、文件名或编号'"
-            class="!w-220px"
-            clearable
-        /></el-form-item>
-        <el-form-item v-if="!lockLabelScope && !fixedSpace"
-          ><el-select
-            v-model="query.spaceId"
-            class="!w-130px"
-            placeholder="知识库"
-            aria-label="知识库"
-            clearable
-            filterable
-          >
-            <el-option
-              v-for="space in spaces"
-              :key="space.id"
-              :label="space.name"
-              :value="space.id"
-            /> </el-select
-        ></el-form-item>
-        <el-form-item v-if="canSelectFolder">
-          <el-select
-            v-model="query.folderId"
-            class="!w-190px"
-            aria-label="搜索目录"
-            :placeholder="query.spaceId ? '整个知识库' : '请先选择知识库'"
-            :disabled="!query.spaceId"
-            :loading="folderLoading"
-            clearable
-            filterable
-          >
-            <el-option
-              v-for="folder in folderOptions"
-              :key="folder.id"
-              :label="folder.label"
-              :value="folder.id"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item v-if="!lockLabelScope">
-          <el-select
-            v-model="query.label"
-            class="!w-110px"
-            placeholder="标签"
-            clearable
-            filterable
-            :loading="labelLoading"
-            @visible-change="loadLabels"
-          >
-            <el-option v-for="name in labelOptions" :key="name" :label="name" :value="name" />
-          </el-select>
-        </el-form-item>
-        <el-form-item
-          ><el-input
-            v-model="query.documentCode"
-            placeholder="文档编号"
-            aria-label="文档编号"
-            class="!w-112px"
-            clearable
-        /></el-form-item>
-        <el-form-item
-          ><UserSelect
-            v-model="query.creatorUserId"
-            placeholder="创建人"
-            aria-label="创建人"
-            class="!w-120px"
-        /></el-form-item>
-        <el-form-item>
-          <el-date-picker
-            v-model="updated"
-            class="!w-264px"
-            type="datetimerange"
-            start-placeholder="更新起始时间"
-            end-placeholder="更新结束时间"
-          />
-        </el-form-item>
-        <el-form-item
-          ><el-select
-            v-model="query.reviewStatuses"
-            class="!w-190px"
-            placeholder="审阅状态"
-            multiple
-            collapse-tags
-            collapse-tags-tooltip
-            clearable
-          >
-            <el-option label="未审阅" value="UNREVIEWED" />
-            <el-option
-              v-for="(reviewLabel, value) in reviewLabels"
-              :key="value"
-              :label="reviewLabel"
-              :value="value"
-            /> </el-select
-        ></el-form-item>
-        <el-form-item>
-          <el-button type="primary" native-type="submit" :loading="loading">
-            {{ externalKeyword ? '应用筛选' : '搜索' }}
-          </el-button>
-          <el-button @click="reset">重置</el-button>
-          <el-button v-if="canCreate" type="primary" plain @click="startCreate">
-            <Icon icon="ep:plus" class="mr-1" />新增
-          </el-button>
-        </el-form-item>
-      </div>
-      <div class="kb-search-filters mt-8px" aria-label="自定义属性筛选">
-        <span class="text-13px text-[var(--el-text-color-secondary)]">自定义属性</span>
-        <span v-if="!query.spaceId" class="text-13px text-[var(--el-text-color-secondary)]">
-          选择知识库后可按该库的属性筛选
-        </span>
-        <span v-else-if="!fields.length && !attributeLoadFailed" class="text-13px text-[var(--el-text-color-secondary)]">
-          {{ attributeLoading ? '正在加载…' : '该知识库暂无可筛选属性' }}
-        </span>
-        <el-button v-if="attributeLoadFailed" link type="primary" @click="attributeReload++"
-          >重试加载属性</el-button
-        >
-        <el-form-item v-for="field in fields" :key="field.code" :label="field.name">
-          <el-select
-            v-if="field.type === 'SELECT'"
-            v-model="selectFilters[field.code]"
-            class="!w-160px"
-            clearable
-            placeholder="全部"
-          >
-            <el-option
-              v-for="option in field.options"
-              :key="option"
-              :label="option"
-              :value="option"
-            />
-          </el-select>
-          <el-select
-            v-else-if="field.type === 'MULTISELECT'"
-            v-model="multiFilters[field.code]"
-            class="!w-220px"
-            multiple
-            collapse-tags
-            clearable
-            placeholder="全部"
-          >
-            <el-option
-              v-for="option in field.options"
-              :key="option"
-              :label="option"
-              :value="option"
-            />
-          </el-select>
-          <el-date-picker
-            v-else-if="field.type === 'DATE'"
-            v-model="dateFilters[field.code]"
-            class="!w-160px"
-            type="date"
-            value-format="YYYY-MM-DD"
-            placeholder="选择日期"
-            clearable
-          />
-          <UserSelect
-            v-else-if="field.type === 'USER'"
-            v-model="userFilters[field.code]"
-            class="!w-160px"
-          />
-          <el-input
-            v-else
-            v-model="textFilters[field.code]"
-            class="!w-160px"
-            maxlength="500"
-            clearable
-          />
-        </el-form-item>
-      </div>
-    </el-form>
-    <el-table v-loading="loading" :data="results" :empty-text="emptyText || '没有可访问的匹配内容'">
-      <template v-if="$slots.empty" #empty>
-        <slot v-if="!loading" name="empty" />
-      </template>
-      <el-table-column :label="fullTextEnabled ? '标题与正文摘要' : '标题'" min-width="290"
-        ><template #default="{ row }">
-          <el-button link type="primary" @click="openResult(row)">
-            <KbSearchText :text="row.title" :keyword="resultKeyword" :words="row.highlightWords" />
-          </el-button>
-          <span v-if="documentLocation && row.number" class="ml-8px text-12px text-[var(--el-text-color-secondary)]">
-            {{ row.number }}
-          </span>
-          <div
-            v-if="row.summary"
-            class="line-clamp-2 break-words text-12px leading-18px text-[var(--el-text-color-secondary)]"
-            :title="row.summary"
-          >
-            <KbSearchText :text="row.summary" :keyword="resultKeyword" :words="row.highlightWords" />
-          </div>
-        </template></el-table-column
-      >
-      <el-table-column v-if="!documentLocation" prop="number" label="编号" width="140" />
-      <el-table-column v-if="documentLocation" label="所属目录" min-width="140">
-        <template #default="{ row }">{{ documentLocation(row.id) }}</template>
-      </el-table-column>
-      <el-table-column v-else label="知识库" min-width="140"
-        ><template #default="{ row }">{{
-          spaceNames[row.spaceId] ?? '#' + row.spaceId
-        }}</template></el-table-column
-      >
-      <el-table-column label="类型" width="85"
-        ><template #default="{ row }">{{
-          row.type === 'FILE' ? '文件' : '文档'
-        }}</template></el-table-column
-      >
-      <el-table-column label="有效性" width="105"
-        ><template #default="{ row }">{{ reviewText(row) }}</template></el-table-column
-      >
-      <el-table-column label="标签" min-width="120">
-        <template #default="{ row }">
-          <div v-if="row.labels?.length" class="flex flex-wrap gap-4px">
-            <el-tag v-for="tag in row.labels" :key="tag" size="small" effect="plain">
-              <KbSearchText :text="tag" :keyword="resultKeyword" :words="row.highlightWords" />
-            </el-tag>
-          </div>
-          <span v-else class="text-12px text-[var(--el-text-color-secondary)]">—</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="自定义属性" min-width="200">
-        <template #default="{ row }">
-          <div
-            v-if="attributeEntries(row).length"
-            class="flex flex-wrap items-center gap-x-8px gap-y-2px text-12px"
-          >
-            <span
-              v-for="entry in shownAttributes(row)"
-              :key="entry.name"
-              class="max-w-180px truncate"
-              :title="entry.name + '：' + entry.text"
-            >
-              <span class="text-[var(--el-text-color-secondary)]">{{ entry.name }}:</span>
-              <KbSearchText :text="entry.text" :keyword="resultKeyword" :words="row.highlightWords" />
-            </span>
-            <el-tooltip v-if="hiddenAttributeCount(row)" placement="top">
-              <template #content>
-                <div v-for="entry in attributeEntries(row)" :key="entry.name">
-                  {{ entry.name }}：<KbSearchText :text="entry.text" :keyword="resultKeyword" :words="row.highlightWords" />
-                </div>
-              </template>
-              <el-tag size="small" effect="plain">+{{ hiddenAttributeCount(row) }}</el-tag>
-            </el-tooltip>
-          </div>
-          <span v-else class="text-12px text-[var(--el-text-color-secondary)]">—</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="创建人" min-width="105">
-        <template #default="{ row }">{{ row.creatorName || '—' }}</template>
-      </el-table-column>
-      <el-table-column label="更新时间" width="180"
-        ><template #default="{ row }">{{ kbTime(row.updatedAt, '') }}</template></el-table-column
-      >
-    </el-table>
-    <el-pagination
-      v-model:current-page="query.pageNo"
-      :page-size="query.pageSize"
-      :total="total"
-      class="mt-12px"
-      layout="total, prev, pager, next"
-      @current-change="run"
-    />
-    <Dialog v-model="createSpaceVisible" title="选择知识库" width="420px">
-      <el-select
-        v-model="createSpaceId"
-        filterable
-        class="w-full"
-        placeholder="选择新增内容所在的知识库"
-      >
-        <el-option
-          v-for="space in creatableSpaces"
-          :key="space.id"
-          :label="space.name"
-          :value="space.id"
-        />
-      </el-select>
-      <template #footer>
-        <el-button @click="createSpaceVisible = false">取消</el-button>
-        <el-button
-          type="primary"
-          :disabled="!createSpaceId"
-          :loading="createLoading"
-          @click="openCreate"
-          >继续</el-button
-        >
-      </template>
-    </Dialog>
-    <SpaceDocumentPanel
-      v-if="createTarget"
-      ref="documentPanel"
-      :space-id="createTarget.id"
-      :nodes="createTarget.tree.nodes"
-      :organizations="[]"
-      @changed="runFirst"
-    />
-  </section>
-</template>
-
 <script setup lang="ts">
+import type { AttributeDefinition, ReviewResult } from '@/api/kb/metadata'
+import type { KbTree } from '@/api/kb/node'
+import type { KbSearchQuery, KbSearchResult } from '@/api/kb/search'
+import type { KbSpace } from '@/api/kb/space'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useMessage } from '@/hooks/web/useMessage'
 import { search, searchLabels } from '@/api/kb/search'
-import type { KbSearchQuery, KbSearchResult } from '@/api/kb/search'
-import {
-  listDefinitions,
-  reviewLabels,
-  type AttributeDefinition,
-  type ReviewResult
-} from '@/api/kb/metadata'
+import { listDefinitions, reviewLabels } from '@/api/kb/metadata'
 import UserSelect from '@/views/system/user/components/user-select.vue'
-import type { KbSpace } from '@/api/kb/space'
 import { kbTime } from './kbTime'
 import { multiText } from './kbAttributes'
 import KbSearchText from './KbSearchText.vue'
 import SpaceDocumentPanel from './SpaceDocumentPanel.vue'
-import { getTree, type KbTree } from '@/api/kb/node'
+import { getTree } from '@/api/kb/node'
 import { checkPermi } from '@/utils/permission'
 
 const props = defineProps<{
-  spaces: KbSpace[]; label?: string; spaceId?: number; lockLabelScope?: boolean;
-  fixedSpace?: boolean; initialKeyword?: string
+  spaces: KbSpace[]
+  label?: string
+  spaceId?: number
+  lockLabelScope?: boolean
+  fixedSpace?: boolean
+  initialKeyword?: string
   externalKeyword?: boolean
   folderId?: number
   emptyText?: string
@@ -352,22 +50,26 @@ watch(
     if (!spaceId) return
 
     let current = true
-    onCleanup(() => { current = false })
+    onCleanup(() => {
+      current = false
+    })
     try {
       const { nodes } = await getTree(spaceId)
       if (!current) return
       const byId = new Map(nodes.map((node) => [node.id, node]))
-      folderOptions.value = nodes.filter((node) => node.type === 'FOLDER').map((node) => {
-        const titles = [node.title]
-        const visited = new Set([node.id])
-        let parent = node.parentId == null ? undefined : byId.get(node.parentId)
-        while (parent && !visited.has(parent.id)) {
-          titles.unshift(parent.title)
-          visited.add(parent.id)
-          parent = parent.parentId == null ? undefined : byId.get(parent.parentId)
-        }
-        return { id: node.id, label: titles.join(' / ') }
-      })
+      folderOptions.value = nodes
+        .filter((node) => node.type === 'FOLDER')
+        .map((node) => {
+          const titles = [node.title]
+          const visited = new Set([node.id])
+          let parent = node.parentId == null ? undefined : byId.get(node.parentId)
+          while (parent && !visited.has(parent.id)) {
+            titles.unshift(parent.title)
+            visited.add(parent.id)
+            parent = parent.parentId == null ? undefined : byId.get(parent.parentId)
+          }
+          return { id: node.id, label: titles.join(' / ') }
+        })
     } catch {
       // 目录请求失败时，知识库仍可按整库搜索。
     } finally {
@@ -547,7 +249,7 @@ async function run() {
     const page = await search({
       ...query,
       keyword,
-      folderId: props.fixedSpace ? props.folderId : (query.spaceId ? query.folderId : undefined),
+      folderId: props.fixedSpace ? props.folderId : query.spaceId ? query.folderId : undefined,
       updatedFrom: updated.value?.[0]?.toISOString(),
       updatedTo: updated.value?.[1]?.toISOString(),
       attributeFilters: Object.keys(filters).length ? JSON.stringify(filters) : undefined
@@ -610,9 +312,23 @@ function reviewText(row: KbSearchResult) {
   return reviewLabels[row.reviewStatus as ReviewResult] ?? row.reviewStatus
 }
 
+// 首屏与知识库列表并行请求。只有一个可见库时，补选该库即可，搜索范围没有变化。
 watch(
-  () => [props.label ?? (props.fixedSpace ? undefined : route.query.label),
-    props.spaceId ?? route.query.spaceId, props.initialKeyword ?? route.query.keyword, props.spaces.length, props.folderId],
+  () => props.spaces.length,
+  (count, previous) => {
+    if (previous === 0 && count === 1 && query.spaceId == null && !query.label) {
+      query.spaceId = props.spaces[0].id
+    }
+  }
+)
+
+watch(
+  [
+    () => props.label ?? (props.fixedSpace ? undefined : route.query.label),
+    () => props.spaceId ?? route.query.spaceId,
+    () => props.initialKeyword ?? route.query.keyword,
+    () => props.folderId
+  ],
   ([label, id, keyword]) => {
     query.label = typeof label === 'string' ? label : undefined
     query.keyword = typeof keyword === 'string' ? keyword : undefined
@@ -644,6 +360,326 @@ function reset() {
   return runFirst()
 }
 </script>
+
+<template>
+  <section class="space-y-3">
+    <el-form :inline="true" @submit.prevent="runFirst">
+      <div class="kb-search-filters">
+        <el-form-item v-if="!externalKeyword"
+          ><el-input
+            v-model="query.keyword"
+            :placeholder="fullTextEnabled ? '标题、文件名、正文或编号' : '标题、文件名或编号'"
+            class="!w-220px"
+            clearable
+        /></el-form-item>
+        <el-form-item v-if="!lockLabelScope && !fixedSpace"
+          ><el-select
+            v-model="query.spaceId"
+            class="!w-130px"
+            placeholder="知识库"
+            aria-label="知识库"
+            clearable
+            filterable
+          >
+            <el-option
+              v-for="space in spaces"
+              :key="space.id"
+              :label="space.name"
+              :value="space.id"
+            /> </el-select
+        ></el-form-item>
+        <el-form-item v-if="canSelectFolder">
+          <el-select
+            v-model="query.folderId"
+            class="!w-190px"
+            aria-label="搜索目录"
+            :placeholder="query.spaceId ? '整个知识库' : '请先选择知识库'"
+            :disabled="!query.spaceId"
+            :loading="folderLoading"
+            clearable
+            filterable
+          >
+            <el-option
+              v-for="folder in folderOptions"
+              :key="folder.id"
+              :label="folder.label"
+              :value="folder.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="!lockLabelScope">
+          <el-select
+            v-model="query.label"
+            class="!w-110px"
+            placeholder="标签"
+            clearable
+            filterable
+            :loading="labelLoading"
+            @visible-change="loadLabels"
+          >
+            <el-option v-for="name in labelOptions" :key="name" :label="name" :value="name" />
+          </el-select>
+        </el-form-item>
+        <el-form-item
+          ><el-input
+            v-model="query.documentCode"
+            placeholder="文档编号"
+            aria-label="文档编号"
+            class="!w-112px"
+            clearable
+        /></el-form-item>
+        <el-form-item
+          ><UserSelect
+            v-model="query.creatorUserId"
+            placeholder="创建人"
+            aria-label="创建人"
+            class="!w-120px"
+        /></el-form-item>
+        <el-form-item>
+          <el-date-picker
+            v-model="updated"
+            class="!w-264px"
+            type="datetimerange"
+            start-placeholder="更新起始时间"
+            end-placeholder="更新结束时间"
+          />
+        </el-form-item>
+        <el-form-item
+          ><el-select
+            v-model="query.reviewStatuses"
+            class="!w-190px"
+            placeholder="审阅状态"
+            multiple
+            collapse-tags
+            collapse-tags-tooltip
+            clearable
+          >
+            <el-option label="未审阅" value="UNREVIEWED" />
+            <el-option
+              v-for="(reviewLabel, value) in reviewLabels"
+              :key="value"
+              :label="reviewLabel"
+              :value="value"
+            /> </el-select
+        ></el-form-item>
+        <el-form-item>
+          <el-button type="primary" native-type="submit" :loading="loading">
+            {{ externalKeyword ? '应用筛选' : '搜索' }}
+          </el-button>
+          <el-button @click="reset">重置</el-button>
+          <el-button v-if="canCreate" type="primary" plain @click="startCreate">
+            <Icon icon="ep:plus" class="mr-1" />新增
+          </el-button>
+        </el-form-item>
+      </div>
+      <div class="kb-search-filters mt-8px" aria-label="自定义属性筛选">
+        <span class="text-13px text-[var(--el-text-color-secondary)]">自定义属性</span>
+        <span v-if="!query.spaceId" class="text-13px text-[var(--el-text-color-secondary)]">
+          选择知识库后可按该库的属性筛选
+        </span>
+        <span
+          v-else-if="!fields.length && !attributeLoadFailed"
+          class="text-13px text-[var(--el-text-color-secondary)]"
+        >
+          {{ attributeLoading ? '正在加载…' : '该知识库暂无可筛选属性' }}
+        </span>
+        <el-button v-if="attributeLoadFailed" link type="primary" @click="attributeReload++"
+          >重试加载属性</el-button
+        >
+        <el-form-item v-for="field in fields" :key="field.code" :label="field.name">
+          <el-select
+            v-if="field.type === 'SELECT'"
+            v-model="selectFilters[field.code]"
+            class="!w-160px"
+            clearable
+            placeholder="全部"
+          >
+            <el-option
+              v-for="option in field.options"
+              :key="option"
+              :label="option"
+              :value="option"
+            />
+          </el-select>
+          <el-select
+            v-else-if="field.type === 'MULTISELECT'"
+            v-model="multiFilters[field.code]"
+            class="!w-220px"
+            multiple
+            collapse-tags
+            clearable
+            placeholder="全部"
+          >
+            <el-option
+              v-for="option in field.options"
+              :key="option"
+              :label="option"
+              :value="option"
+            />
+          </el-select>
+          <el-date-picker
+            v-else-if="field.type === 'DATE'"
+            v-model="dateFilters[field.code]"
+            class="!w-160px"
+            type="date"
+            value-format="YYYY-MM-DD"
+            placeholder="选择日期"
+            clearable
+          />
+          <UserSelect
+            v-else-if="field.type === 'USER'"
+            v-model="userFilters[field.code]"
+            class="!w-160px"
+          />
+          <el-input
+            v-else
+            v-model="textFilters[field.code]"
+            class="!w-160px"
+            maxlength="500"
+            clearable
+          />
+        </el-form-item>
+      </div>
+    </el-form>
+    <el-table v-loading="loading" :data="results" :empty-text="emptyText || '没有可访问的匹配内容'">
+      <template v-if="$slots.empty" #empty>
+        <slot v-if="!loading" name="empty"></slot>
+      </template>
+      <el-table-column :label="fullTextEnabled ? '标题与正文摘要' : '标题'" min-width="290"
+        ><template #default="{ row }">
+          <el-button link type="primary" @click="openResult(row)">
+            <KbSearchText :text="row.title" :keyword="resultKeyword" :words="row.highlightWords" />
+          </el-button>
+          <span
+            v-if="documentLocation && row.number"
+            class="ml-8px text-12px text-[var(--el-text-color-secondary)]"
+          >
+            {{ row.number }}
+          </span>
+          <div
+            v-if="row.summary"
+            class="line-clamp-2 break-words text-12px leading-18px text-[var(--el-text-color-secondary)]"
+            :title="row.summary"
+          >
+            <KbSearchText
+              :text="row.summary"
+              :keyword="resultKeyword"
+              :words="row.highlightWords"
+            />
+          </div> </template
+      ></el-table-column>
+      <el-table-column v-if="!documentLocation" prop="number" label="编号" width="140" />
+      <el-table-column v-if="documentLocation" label="所属目录" min-width="140">
+        <template #default="{ row }">{{ documentLocation(row.id) }}</template>
+      </el-table-column>
+      <el-table-column v-else label="知识库" min-width="140"
+        ><template #default="{ row }">{{
+          spaceNames[row.spaceId] ?? '#' + row.spaceId
+        }}</template></el-table-column
+      >
+      <el-table-column label="类型" width="85"
+        ><template #default="{ row }">{{
+          row.type === 'FILE' ? '文件' : '文档'
+        }}</template></el-table-column
+      >
+      <el-table-column label="有效性" width="105"
+        ><template #default="{ row }">{{ reviewText(row) }}</template></el-table-column
+      >
+      <el-table-column label="标签" min-width="120">
+        <template #default="{ row }">
+          <div v-if="row.labels?.length" class="flex flex-wrap gap-4px">
+            <el-tag v-for="tag in row.labels" :key="tag" size="small" effect="plain">
+              <KbSearchText :text="tag" :keyword="resultKeyword" :words="row.highlightWords" />
+            </el-tag>
+          </div>
+          <span v-else class="text-12px text-[var(--el-text-color-secondary)]">—</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="自定义属性" min-width="200">
+        <template #default="{ row }">
+          <div
+            v-if="attributeEntries(row).length"
+            class="flex flex-wrap items-center gap-x-8px gap-y-2px text-12px"
+          >
+            <span
+              v-for="entry in shownAttributes(row)"
+              :key="entry.name"
+              class="max-w-180px truncate"
+              :title="entry.name + '：' + entry.text"
+            >
+              <span class="text-[var(--el-text-color-secondary)]">{{ entry.name }}:</span>
+              <KbSearchText
+                :text="entry.text"
+                :keyword="resultKeyword"
+                :words="row.highlightWords"
+              />
+            </span>
+            <el-tooltip v-if="hiddenAttributeCount(row)" placement="top">
+              <template #content>
+                <div v-for="entry in attributeEntries(row)" :key="entry.name">
+                  {{ entry.name }}：<KbSearchText
+                    :text="entry.text"
+                    :keyword="resultKeyword"
+                    :words="row.highlightWords"
+                  />
+                </div>
+              </template>
+              <el-tag size="small" effect="plain">+{{ hiddenAttributeCount(row) }}</el-tag>
+            </el-tooltip>
+          </div>
+          <span v-else class="text-12px text-[var(--el-text-color-secondary)]">—</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="创建人" min-width="105">
+        <template #default="{ row }">{{ row.creatorName || '—' }}</template>
+      </el-table-column>
+      <el-table-column label="更新时间" width="180"
+        ><template #default="{ row }">{{ kbTime(row.updatedAt, '') }}</template></el-table-column
+      >
+    </el-table>
+    <el-pagination
+      v-model:current-page="query.pageNo"
+      :page-size="query.pageSize"
+      :total="total"
+      class="mt-12px"
+      layout="total, prev, pager, next"
+      @current-change="run"
+    />
+    <Dialog v-model="createSpaceVisible" title="选择知识库" width="420px">
+      <el-select
+        v-model="createSpaceId"
+        filterable
+        class="w-full"
+        placeholder="选择新增内容所在的知识库"
+      >
+        <el-option
+          v-for="space in creatableSpaces"
+          :key="space.id"
+          :label="space.name"
+          :value="space.id"
+        />
+      </el-select>
+      <template #footer>
+        <el-button @click="createSpaceVisible = false">取消</el-button>
+        <el-button
+          type="primary"
+          :disabled="!createSpaceId"
+          :loading="createLoading"
+          @click="openCreate"
+          >继续</el-button
+        >
+      </template>
+    </Dialog>
+    <SpaceDocumentPanel
+      v-if="createTarget"
+      ref="documentPanel"
+      :space-id="createTarget.id"
+      :nodes="createTarget.tree.nodes"
+      :organizations="[]"
+      @changed="runFirst"
+    />
+  </section>
+</template>
 
 <style scoped>
 .kb-search-filters {
