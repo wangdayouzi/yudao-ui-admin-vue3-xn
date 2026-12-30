@@ -2,7 +2,7 @@
 import type { FindingTiming, ReportForm, Row } from '@/api/quality'
 import { isAnswered, types } from '@/api/quality'
 import FindingReplyStatus from '../FindingReplyStatus.vue'
-import { expectedLabel, hasDelayPlan, today } from '../replyTiming'
+import { canAllowNormalReply, expectedLabel, hasDelayPlan, today } from '../replyTiming'
 
 const props = defineProps<{
   form: ReportForm
@@ -99,12 +99,12 @@ const findings = computed(() => {
           :frozen-on="frozenOn"
         />
         <el-button
-          v-if="canAdjust && timing && !answered && !registered"
+          v-if="canAdjust && canAllowNormalReply(row, timing)"
           link
           type="primary"
           @click="$emit('adjust', i)"
         >
-          调整逾期判定
+          允许改为正常回复
         </el-button>
       </header>
       <p v-if="item" class="context">关联审核内容　{{ item.content }}</p>
@@ -119,7 +119,7 @@ const findings = computed(() => {
           <p>延期原因　{{ row.overdueReason }}</p>
         </template>
         <span v-else-if="frozenOn">此版本尚未登记延期信息。</span>
-        <span v-else>尚未登记延期。指定回复人需在「发现项回复」中填写预计完成日期和延期原因。</span>
+        <span v-else>尚未登记延期。项目组需在「发现项回复」填写预计完成日期和延期原因，保存后才列入报告延期表。</span>
       </div>
       <div v-if="answered || row.adjustmentReason" class="reply">
         <template v-if="answered">
@@ -136,7 +136,7 @@ const findings = computed(() => {
           </header>
           <p>{{ row.reply }}</p>
         </template>
-        <p v-if="row.adjustmentReason" class="context">QC 调整原因　{{ row.adjustmentReason }}</p>
+        <p v-if="row.adjustmentReason" class="context">QC 操作原因　{{ row.adjustmentReason }}</p>
       </div>
     </section>
   </article>

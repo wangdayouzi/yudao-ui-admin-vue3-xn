@@ -60,14 +60,14 @@ const fieldGroups = [
   },
   {
     title: '回复分表（必填）',
-    hint: '请参考内置示例，在有发现项区段内放两张表。按期表使用前两个字段，逾期表使用后四个字段。每张表的字段放在同一行，每格一个。六个字段须配套使用。',
+    hint: '第一张表放已回复且未登记延期的发现项，第二张表只放已登记延期的发现项，包括后来已回复的条目。每张表的字段放在同一行，每格一个。',
     fields: {
-      normalNo: '按期 · 编号',
-      normalReply: '按期 · 回复',
-      overdueNo: '逾期 · 编号',
+      normalNo: '已完成 · 编号',
+      normalReply: '已完成 · 回复',
+      overdueNo: '延期 · 编号',
       expectedDate: '预计完成日期',
       overdueReason: '延期原因',
-      overdueReply: '逾期 · 回复'
+      overdueReply: '延期 · 回复'
     }
   }
 ]

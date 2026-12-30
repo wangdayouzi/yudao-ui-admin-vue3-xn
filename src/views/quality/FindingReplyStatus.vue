@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { FindingTiming, ReportForm } from '@/api/quality'
 import { isAnswered } from '@/api/quality'
-import { findingReplyStatus, hasDelayPlan, today } from './replyTiming'
+import { findingReplyStatus, hasDelayPlan, replyDueLabel, today } from './replyTiming'
 
 const props = defineProps<{
   row: ReportForm['findings'][number]
@@ -16,14 +16,7 @@ const status = computed(() => {
   const answered = isAnswered(row)
   const registered = hasDelayPlan(row)
   const late = !!timing?.overdue
-  const state = findingReplyStatus({
-    answered,
-    registered,
-    late,
-    dueDate,
-    asOf,
-    mode: row.overdueMode
-  })
+  const state = findingReplyStatus({ answered, registered, late })
   if (answered) {
     const modified = row.firstAnsweredAt && row.firstAnsweredAt !== row.answeredAt
     return {
@@ -35,7 +28,7 @@ const status = computed(() => {
   if (registered) return { ...state, due: undefined, reference: frozenOn ? `截至 ${asOf}` : '' }
   return {
     ...state,
-    due: dueDate && `回复截止 ${dueDate}`,
+    due: replyDueLabel(dueDate, asOf, late),
     reference: frozenOn || late ? `截至 ${asOf}` : dueDate === asOf ? '今天截止' : ''
   } as const
 })

@@ -3,7 +3,7 @@ import type { FindingTiming, Row, ReportForm } from '@/api/quality'
 import type { ReplyScope } from '../replyScope'
 import dayjs from 'dayjs'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getReview, writeReview, types, isAnswered } from '@/api/quality'
+import { getReview, writeReview, types, isAnswered, overdueTypes } from '@/api/quality'
 import { checkPermi } from '@/utils/permission'
 import ReplyProgress from '../ReplyProgress.vue'
 import ReplyScopeFilter from '../ReplyScopeFilter.vue'
@@ -66,13 +66,11 @@ const replyActions: Record<string, string> = {
   已回复: '修改'
 }
 type ReplyRow = (typeof lines.value)[number]
+function delayRequired(row: ReplyRow) {
+  return !!(row.timing?.overdue || row.timing?.missingDelay || row.registered)
+}
 function isDeferred(row: ReplyRow) {
-  return !!(
-    row.timing?.overdue ||
-    row.timing?.missingDelay ||
-    row.registered ||
-    plans.value[row.findingKey]
-  )
+  return delayRequired(row) || !!plans.value[row.findingKey]
 }
 const changedLines = computed(() =>
   lines.value.filter((row) => {
@@ -93,7 +91,7 @@ function dateError(date: string, row: ReplyRow) {
   if (!date) return '请选择预计完成日期'
   if (date === row.expectedDate) return ''
   if (date < today()) return '预计完成日期不能早于今天'
-  if (!row.timing?.overdue && form.value?.dueDate && date <= form.value.dueDate) {
+  if (form.value?.dueDate && date <= form.value.dueDate) {
     return '提前登记的预计完成日期须晚于回复截止日期'
   }
   return ''
@@ -257,7 +255,7 @@ async function saveChanges(review: Row) {
   const registered = delayOnly && changedLines.value.some((item) => !item.reply)
   const saved = delayOnly ? '已保存延期信息' : '已保存 ' + updates.length + ' 条发现项'
   if (registered && applied.value.replyScope === 'PENDING') {
-    ElMessage.success('已保存延期信息，可在「延期回复中」继续回复')
+    ElMessage.success('已保存延期信息，可在「' + overdueTypes.DEFERRING + '」继续回复')
   } else if (completed && (applied.value.replyScope || applied.value.replyStatus)) {
     ElMessage.success('本报告已全部回复，重置筛选后可查看')
   } else {
@@ -424,14 +422,13 @@ onQualityList(() => {
             :disabled="saving || stale"
             @change="plans[item.findingKey] = $event === true"
           >
-            <el-radio-button
-              :value="false"
-              :disabled="item.timing?.overdue || item.timing?.missingDelay || item.registered"
-              >如期回复</el-radio-button
-            >
+            <el-radio-button :value="false" :disabled="delayRequired(item)">正常回复</el-radio-button>
             <el-radio-button :value="true">延期回复</el-radio-button>
           </el-radio-group>
           <template v-if="isDeferred(item)">
+            <p v-if="canSubmit && item.timing?.overdue && !item.registered" class="late">
+              本条已逾期，须填写预计完成日期和延期原因。特殊情况可联系 QC，在报告详情中选择「允许改为正常回复」。
+            </p>
             <p v-if="!item.reply && item.timing?.expectedDatePassed" class="late">
               {{ expectedLabel(item.expectedDate) }}（原定 {{ item.expectedDate }}）
             </p>
@@ -483,8 +480,8 @@ onQualityList(() => {
           <div v-else-if="canSubmit && isDeferred(item)" class="reply-info">
             {{
               item.registered
-                ? '问题解决后请填写回复。'
-                : '预计完成日期和延期原因必填，可先保存，稍后再回复。'
+                ? '问题解决后须填写回复，提交后才算已回复。'
+                : '可先保存延期信息，问题解决后须填写回复。'
             }}
           </div>
           <el-input

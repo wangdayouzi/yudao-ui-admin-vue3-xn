@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { Row } from '@/api/quality'
 import type { ReplyScope } from './replyScope'
-import { expectedLabel, findingReplyStatus, overdueLabel, today } from './replyTiming'
+import { overdueTypes } from '@/api/quality'
+import { expectedLabel, findingReplyStatus, overdueLabel, replyDueLabel, today } from './replyTiming'
 
 const props = defineProps<{ row: Row; finding?: boolean; scope?: ReplyScope }>()
 const progress = computed(() => {
@@ -17,16 +18,14 @@ const progress = computed(() => {
     // 明细只读本条的状态，不能继承同一份报告中其他发现项的逾期提醒。
     const answered = !!row.firstAnsweredAt
     const registered = !!row.findingDeferred
-    const state = findingReplyStatus({
-      answered,
-      registered,
-      late: !!row.findingOverdue,
-      dueDate: row.dueDate,
-      asOf
-    })
+    const late = !!row.findingOverdue
+    const state = findingReplyStatus({ answered, registered, late })
+    const pending = registered
+      ? expectedLabel(row.expectedDate, asOf)
+      : replyDueLabel(row.dueDate, asOf, late)
     return {
       ...state,
-      sub: answered ? '' : registered ? expectedLabel(row.expectedDate, asOf) : due,
+      sub: answered ? '' : pending,
       passed: !answered && registered && row.expectedDatePassed,
       detail: [
         deadline,
@@ -51,7 +50,7 @@ const progress = computed(() => {
     deadline,
     lateCount > 0 && `逾期未回复　${lateCount} 条`,
     row.deferredCount > 0 && `已登记延期（含已回复）　${row.deferredCount} 条`,
-    deferring > 0 && `延期回复中　${deferring} 条`,
+    deferring > 0 && `${overdueTypes.DEFERRING}　${deferring} 条`,
     row.missingDelayCount > 0 && `已回复但缺少延期信息　${row.missingDelayCount} 条`,
     deferring > 0 && row.nextExpectedDate && `未回复项最早预计完成日期　${row.nextExpectedDate}`,
     passed && `超过预计完成日期仍未回复　${row.pastExpectedCount} 条`,
@@ -65,7 +64,7 @@ const progress = computed(() => {
       ? `已登记延期 ${row.deferredCount} 条`
       : ''
   const late = lateCount ? `${lateCount} 条${overdueLabel(row.dueDate, asOf)}` : ''
-  const extension = deferring ? `延期回复中 ${deferring} 条` : ''
+  const extension = deferring ? `${overdueTypes.DEFERRING} ${deferring} 条` : ''
   let estimate = ''
   if (passed) {
     estimate = `${row.pastExpectedCount} 条超预计`

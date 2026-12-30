@@ -194,7 +194,7 @@ async function remind(row: Row) {
     const pending = row.findingCount - row.repliedCount
     const followUp = [
       row.latePendingCount && row.latePendingCount + ' 条逾期',
-      row.deferredPendingCount && row.deferredPendingCount + ' 条延期回复中',
+      row.deferredPendingCount && row.deferredPendingCount + ' 条已登记延期',
       row.pastExpectedCount && row.pastExpectedCount + ' 条已超预计完成日期'
     ]
       .filter(Boolean)

@@ -5,9 +5,8 @@ import download from '@/utils/download'
 import dayjs from 'dayjs'
 
 export type Row = Record<string, any>
-export type OverdueMode = 'AUTO' | 'ON_TIME' | 'OVERDUE'
 export interface FindingTiming {
-  automaticOverdue: boolean
+  normalReplyAllowed: boolean
   overdue: boolean
   expectedDatePassed: boolean
   missingDelay?: boolean
@@ -39,7 +38,6 @@ export interface ReportForm extends Row {
     firstAnsweredAt?: string
     expectedDate?: string
     overdueReason?: string
-    overdueMode?: OverdueMode
     adjustmentReason?: string
   }[]
 }
@@ -56,7 +54,7 @@ export const overdueTypes: Record<string, string> = {
   OPEN: '未回复',
   ANSWERED: '已回复',
   PENDING: '逾期未回复',
-  DEFERRING: '延期回复中',
+  DEFERRING: '已延期，待回复',
   PAST_EXPECTED: '已超预计完成日期',
   DEFERRED: '已登记延期'
 }
@@ -88,7 +86,7 @@ export const writeReview = (path: string, data: Row) =>
     url: '/quality/review/' + path,
     requestKey: qualityRequestKey(),
     data:
-      path === 'answer' || path === 'adjust-overdue'
+      path === 'answer' || path === 'allow-normal-reply'
         ? data
         : { ...data, requestId: data.requestId ?? uuid() }
   })

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { FindingTiming, OverdueMode, QualityPlatform, ReportForm, Row } from '@/api/quality'
+import type { FindingTiming, QualityPlatform, ReportForm, Row } from '@/api/quality'
 import type { ReplyScope } from '../replyScope'
-import { hasDelayPlan } from '../replyTiming'
+import { canAllowNormalReply, hasDelayPlan } from '../replyTiming'
 import { matchingNumbers } from '../replyScope'
 import FindingLocator from '../FindingLocator.vue'
 import { projectNumberError } from '../projectNumber'
@@ -73,16 +73,18 @@ const canAdjust = computed(
     status.value === 'CONFIRMED' &&
     checkPermi(['quality:review:adjust-overdue'])
 )
-const adjustment = ref<{ index: number; key: string; mode: OverdueMode; reason: string }>()
+const adjustment = ref<{ index: number; key: string; reason: string }>()
 const selectedFinding = computed(
   () => adjustment.value && form.value.findings[adjustment.value.index]
 )
+const cancelingDelay = computed(() => !!selectedFinding.value && hasDelayPlan(selectedFinding.value))
 const adjustmentValid = computed(() => {
   const data = adjustment.value
   return (
     !!data &&
-    data.key === selectedFinding.value?.findingKey &&
-    data.mode !== (selectedFinding.value?.overdueMode || 'AUTO') &&
+    !!selectedFinding.value &&
+    data.key === selectedFinding.value.findingKey &&
+    canAllowNormalReply(selectedFinding.value, timings.value[data.key]) &&
     !!data.reason.trim() &&
     data.reason.trim().length <= 300
   )
@@ -260,8 +262,8 @@ function displayDetail(detail: Row, row: Row) {
 function adjust(index: number) {
   if (!isCurrent() || !canAdjust.value || busy.value || adjustment.value) return
   const row = form.value.findings[index]
-  if (!row || !timings.value[row.findingKey] || isAnswered(row) || hasDelayPlan(row)) return
-  adjustment.value = { index, key: row.findingKey, mode: row.overdueMode || 'AUTO', reason: '' }
+  if (!row || !canAllowNormalReply(row, timings.value[row.findingKey])) return
+  adjustment.value = { index, key: row.findingKey, reason: '' }
 }
 async function saveAdjustment() {
   const data = adjustment.value
@@ -269,16 +271,15 @@ async function saveAdjustment() {
   const { reviewId, lockVersion } = meta.value
   busy.value = true
   try {
-    await writeReview('adjust-overdue', {
+    await writeReview('allow-normal-reply', {
       reviewId,
       lockVersion,
       findingKey: data.key,
-      mode: data.mode,
       reason: data.reason.trim()
     })
     if (!isCurrent()) return
     adjustment.value = undefined
-    ElMessage.success('逾期判定已调整')
+    ElMessage.success('已允许改为正常回复')
     emit('changed')
     try {
       const detail = await getReview('get', { reviewId })
@@ -755,7 +756,7 @@ defineExpose({ open, submitDraft })
               "
               class="notice"
             >
-              修改发现描述或关联审核内容后，该条的逾期判定将恢复自动判断，延期信息与回复需要重新填写。
+              修改发现描述或关联审核内容后，该条将按截止日期重新判断，原有的正常回复许可、延期信息和回复不再沿用。
             </p>
             <p v-if="error('findings')" class="issue invalid">{{ error('findings') }}</p>
             <div
@@ -862,7 +863,7 @@ defineExpose({ open, submitDraft })
   <el-dialog
     v-if="adjustment && selectedFinding"
     :model-value="true"
-    :title="'调整逾期判定 · 发现项 ' + (adjustment.index + 1)"
+    :title="'允许改为正常回复 · 发现项 ' + (adjustment.index + 1)"
     width="min(490px, 95vw)"
     append-to-body
     :show-close="!busy"
@@ -872,35 +873,27 @@ defineExpose({ open, submitDraft })
   >
     <p class="selected-description">{{ selectedFinding.description }}</p>
     <el-form label-position="top" :disabled="busy" @submit.prevent="saveAdjustment">
-      <el-form-item label="系统判定">
-        {{ timings[adjustment.key].automaticOverdue ? '逾期' : '未逾期' }}
-        <small class="ml-12px">回复截止日期　{{ form.dueDate }}</small>
-      </el-form-item>
-      <el-form-item label="逾期设置" required>
-        <el-radio-group v-model="adjustment.mode">
-          <el-radio-button value="AUTO">自动判断</el-radio-button>
-          <el-radio-button value="ON_TIME">未逾期</el-radio-button>
-          <el-radio-button value="OVERDUE">逾期</el-radio-button>
-        </el-radio-group>
-      </el-form-item>
-      <p class="notice"
-        >仅未回复、未登记延期的发现项可以调整。登记延期或提交回复后，逾期提醒自动结束。</p
-      >
-      <el-form-item label="调整原因" required>
+      <template v-if="cancelingDelay">
+        <p>预计完成日期　{{ selectedFinding.expectedDate }}</p>
+        <p>延期原因　{{ selectedFinding.overdueReason }}</p>
+        <p class="notice">当前报告将移除本条延期信息，历史版本仍保留。</p>
+      </template>
+      <p>项目组可重新选择正常回复或延期回复。报告截止日期和其他发现项不变。</p>
+      <el-form-item label="允许改为正常回复的原因" required>
         <el-input
           v-model="adjustment.reason"
           type="textarea"
           :rows="3"
           maxlength="300"
           show-word-limit
-          placeholder="填写本次调整原因，将保留在修改记录中"
+          placeholder="填写允许改为正常回复的原因，保留在修改记录中"
         />
       </el-form-item>
     </el-form>
     <template #footer>
       <el-button :disabled="busy" @click="adjustment = undefined">取消</el-button>
       <el-button type="primary" :disabled="!adjustmentValid" :loading="busy" @click="saveAdjustment"
-        >确认调整</el-button
+        >确认允许</el-button
       >
     </template>
   </el-dialog>

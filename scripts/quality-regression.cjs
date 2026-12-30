@@ -592,7 +592,7 @@ test('Excel uses the chosen overdue filter for both selected and all matching fi
   for (const [type, label] of [
     ['PENDING', '逾期未回复'],
     ['DEFERRED', '已登记延期'],
-    ['DEFERRING', '延期回复中'],
+    ['DEFERRING', '已延期，待回复'],
     ['PAST_EXPECTED', '已超预计完成日期'],
     ['OPEN', '未回复'],
     ['ANSWERED', '已回复']
@@ -611,10 +611,9 @@ test('a late finding accepts a plan alone, enforces required fields and submits 
   const posts = []
   const form = {
     findings: [
-      { findingKey: 'a', overdueMode: 'OVERDUE', adjustmentReason: 'QC 判定' },
+      { findingKey: 'a' },
       {
         findingKey: 'b',
-        overdueMode: 'ON_TIME',
         expectedDate: '2026-01-01',
         overdueReason: '已改为正常'
       },
@@ -629,8 +628,8 @@ test('a late finding accepts a plan alone, enforces required fields and submits 
             review: { id: 2, lockVersion: 5 },
             version: { snapshot: { form } },
             findingTimings: {
-              a: { overdue: true, automaticOverdue: false },
-              b: { overdue: false, automaticOverdue: true },
+              a: { overdue: true, normalReplyAllowed: false },
+              b: { overdue: false, normalReplyAllowed: false },
               c: { overdue: true }
             }
           },
@@ -669,7 +668,7 @@ test('a late finding accepts a plan alone, enforces required fields and submits 
     { ...plan, expectedDate: '2000-01-01', reply: '已确认' },
     { findingKey: 'b', reply: '按时完成', expectedDate: '2026-01-01', overdueReason: '已改为正常' }
   ])
-  assert.doesNotMatch(read('reply/index.vue'), /adjust-overdue|overdueMode/)
+  assert.doesNotMatch(read('reply/index.vue'), /adjust-overdue|allow-normal-reply|overdueMode/)
 })
 
 test('late plan backfill preserves the original reply and blocks read-only staff', async () => {
@@ -711,7 +710,7 @@ test('late plan backfill preserves the original reply and blocks read-only staff
   }
 })
 
-test('only permitted QC can adjust a current finding, requires a reason and refreshes the report', async () => {
+test('only permitted QC can allow normal reply for a current overdue finding, requires a reason and refreshes the report', async () => {
   const posts = []
   const events = []
   const source = {
@@ -722,7 +721,7 @@ test('only permitted QC can adjust a current finding, requires a reason and refr
       status: 'EFFECTIVE',
       snapshot: { form: { items: [], findings: [{ findingKey: 'x' }] } }
     },
-    findingTimings: { x: { automaticOverdue: true, overdue: true } }
+    findingTimings: { x: { normalReplyAllowed: false, overdue: true } }
   }
   const h = harness({
     getReview: async () => structuredClone(source),
@@ -732,16 +731,15 @@ test('only permitted QC can adjust a current finding, requires a reason and refr
       source.review.current++
       source.version.id++
       source.version.number++
-      source.version.snapshot.form.findings[0].overdueMode = request.data.mode
-      source.findingTimings.x.overdue = request.data.mode !== 'ON_TIME'
+      source.findingTimings.x = { overdue: false, normalReplyAllowed: true }
+      source.version.snapshot.form.findings[0] = { findingKey: 'x', adjustmentReason: request.data.reason }
     }
   })
   const drawer = h.component('review/ReportDrawer', {}, (name) => events.push(name))
   const row = { reviewId: 2, lockVersion: 5, allowedActions: ['adjust-overdue'] }
   await drawer.open(row)
   drawer.adjust(0)
-  assert.equal(drawer.adjustment.mode, 'AUTO')
-  drawer.adjustment.mode = 'ON_TIME'
+  assert.equal(drawer.adjustment.key, 'x')
   for (const value of ['', '   ', 'x'.repeat(301)]) {
     drawer.adjustment.reason = value
     await drawer.saveAdjustment()
@@ -750,25 +748,20 @@ test('only permitted QC can adjust a current finding, requires a reason and refr
   drawer.adjustment.reason = ' 已线下按时回复 '
   await Promise.all([drawer.saveAdjustment(), drawer.saveAdjustment()])
   assert.equal(posts.length, 1)
-  assert.equal(posts[0].url, '/quality/review/adjust-overdue')
+  assert.equal(posts[0].url, '/quality/review/allow-normal-reply')
   assert.deepEqual(posts[0].data, {
     reviewId: 2,
     lockVersion: 5,
     findingKey: 'x',
-    mode: 'ON_TIME',
     reason: '已线下按时回复'
   })
   assert.equal(drawer.timings.x.overdue, false)
-  assert.equal(drawer.timings.x.automaticOverdue, true)
+  assert.equal(drawer.timings.x.normalReplyAllowed, true)
   assert.equal(drawer.meta.lockVersion, 6)
   assert.deepEqual(events, ['changed'])
   drawer.adjust(0)
-  assert.equal(drawer.adjustment.mode, 'ON_TIME')
-  drawer.adjustment.mode = 'AUTO'
-  drawer.adjustment.reason = '恢复自动判断'
-  await drawer.saveAdjustment()
-  assert.equal(posts[1].data.mode, 'AUTO')
-  assert.equal(drawer.timings.x.overdue, true)
+  assert.equal(drawer.adjustment, undefined)
+  source.findingTimings.x = { overdue: true, normalReplyAllowed: false }
   for (const [permit, version, status, actions] of [
     [false, undefined, 'CONFIRMED', ['adjust-overdue']],
     [true, 7, 'CONFIRMED', ['adjust-overdue']],
@@ -937,12 +930,12 @@ test('QC gives one actionable headline and counts elapsed calendar days per repo
   assert.equal(active.text, '部分回复')
   assert.equal(active.aside, '2/5')
   assert.equal(active.late, '1 条逾期 8 天')
-  assert.equal(active.sub, '延期回复中 2 条')
+  assert.equal(active.sub, '已延期，待回复 2 条')
   assert.equal(active.estimate, '1 条超预计')
   assert.ok(active.detail.some((x) => x.includes('超过预计完成日期仍未回复')))
   const plans = { overdue: false, latePendingCount: 0, deferredPendingCount: 3 }
   assert.equal(status(plans).text, '部分回复')
-  assert.equal(status(plans).sub, '延期回复中 3 条')
+  assert.equal(status(plans).sub, '已延期，待回复 3 条')
   assert.equal(status(plans).estimate, '1 条超预计')
   assert.ok(status(plans).passed)
   assert.equal(
@@ -975,7 +968,10 @@ test('QC gives one actionable headline and counts elapsed calendar days per repo
   assert.equal(status(completed).text, '已回复')
   assert.equal(status(completed).sub, '')
   assert.equal(status({ findingOverdue: false }, true).text, '待回复')
-  assert.equal(status({ findingOverdue: true }, true).text, '未回复 · 逾期 8 天')
+  const overdue = status({ findingOverdue: true }, true)
+  assert.equal(overdue.text, '逾期未回复')
+  assert.equal(overdue.sub, '回复截止 2026-12-26 · 逾期 8 天')
+  assert.equal(status({ findingOverdue: false, normalReplyAllowed: true }, true).text, '待回复')
   const late = status(
     {
       findingOverdue: true,
@@ -998,9 +994,9 @@ test('QC gives one actionable headline and counts elapsed calendar days per repo
     },
     true
   )
-  assert.equal(pending.text, '延期回复中')
+  assert.equal(pending.text, '已延期，待回复')
   assert.equal(pending.sub, '已超过预计完成日期 3 天')
-  assert.equal(status({ findingOverdue: true, dueDate: '2027-01-10' }, true).text, '未回复 · 逾期')
+  assert.equal(status({ findingOverdue: true, dueDate: '2027-01-10' }, true).text, '逾期未回复')
 })
 
 test('finding status explains the cutoff separately from the estimate and freezes historical dates', () => {
@@ -1008,7 +1004,7 @@ test('finding status explains the cutoff separately from the estimate and freeze
   const props = {
     dueDate: '2026-12-24',
     frozenOn: '2026-12-30',
-    timing: { overdue: true, automaticOverdue: true, expectedDatePassed: false },
+    timing: { overdue: true, normalReplyAllowed: false, expectedDatePassed: false },
     row: {
       expectedDate: '2026-12-28',
       overdueReason: '等待核对',
@@ -1022,16 +1018,17 @@ test('finding status explains the cutoff separately from the estimate and freeze
   assert.equal(label().text, '已回复')
   assert.equal(label().due, undefined)
   assert.equal(
-    label({ row: { expectedDate: '2026-12-28', overdueReason: '核对', overdueMode: 'OVERDUE' } })
+    label({ row: { expectedDate: '2026-12-28', overdueReason: '核对' } })
       .text,
-    '延期回复中'
+    '已延期，待回复'
   )
   assert.match(label().reference, /首次回复 2026-12-25/)
   const waiting = label({ row: { expectedDate: '2026-12-28' } })
-  assert.equal(waiting.text, '未回复 · 逾期 6 天')
+  assert.equal(waiting.text, '逾期未回复')
+  assert.equal(waiting.due, '回复截止 2026-12-24 · 逾期 6 天')
   assert.equal(waiting.reference, '截至 2026-12-30')
-  const adjusted = label({ row: { overdueMode: 'OVERDUE' }, dueDate: '2027-01-01' })
-  assert.equal(adjusted.text, '未回复 · QC 判定逾期')
+  const adjusted = label({ row: {}, timing: { overdue: false, normalReplyAllowed: true } })
+  assert.equal(adjusted.text, '待回复')
   assert.equal(
     label({ row: {}, timing: { overdue: false }, dueDate: props.frozenOn }).reference,
     '截至 2026-12-30'
@@ -1731,22 +1728,21 @@ test('typed project numbers survive blur and only explicit suggestions replace t
   assert.match(read('ProjectSelect.vue'), /:highlight-first-item="false"/)
 })
 
-test('QC can only adjust unanswered findings without a delay plan', async () => {
+test('QC can release a registered plan only on an unanswered finding', async () => {
   const finding = {
     findingKey: 'a',
     itemKey: 'it',
     description: '核对',
     reply: '已补录',
     replyAuthorId: 44,
-    answeredAt: '2026-12-10 16:00:00',
-    overdueMode: 'ON_TIME'
+    answeredAt: '2026-12-10 16:00:00'
   }
   const form = {
     items: [{ itemKey: 'it', itemType: 'DTS', content: '记录' }],
     findings: [finding],
     dueDate: '2026-12-09'
   }
-  const timings = { a: { overdue: false, automaticOverdue: true } }
+  const timings = { a: { overdue: false, normalReplyAllowed: true } }
   const h = harness({
     getReview: async () => ({
       review: { id: 5, lockVersion: 3, current: 9, status: 'CONFIRMED' },
@@ -1768,9 +1764,17 @@ test('QC can only adjust unanswered findings without a delay plan', async () => 
   drawer.adjust(0)
   assert.equal(drawer.adjustment, undefined)
   drawer.form.findings.push({ findingKey: 'b', expectedDate: '2026-12-12', overdueReason: '核查' })
-  drawer.timings.b = { overdue: false, automaticOverdue: false }
-  drawer.adjust(1)
+  drawer.timings.b = { overdue: false, normalReplyAllowed: false }
+  drawer.form.findings.push({ findingKey: 'c' })
+  drawer.timings.c = { overdue: false, normalReplyAllowed: false }
+  drawer.adjust(2)
   assert.equal(drawer.adjustment, undefined)
+  drawer.adjust(1)
+  assert.equal(drawer.adjustment.key, 'b')
+  assert.equal(drawer.cancelingDelay, true)
+  assert.equal(drawer.adjustmentValid, false)
+  drawer.adjustment.reason = '计划取消'
+  assert.equal(drawer.adjustmentValid, true)
   const detail = h.component('review/ReviewDetail', {
     form: drawer.form,
     timings,
@@ -2531,7 +2535,7 @@ test('reply submission refreshes server timing across midnight without losing an
             findingTimings: {
               a: { overdue: nextDay },
               b: { overdue: true },
-              c: { overdue: false, automaticOverdue: nextDay }
+              c: { overdue: false, normalReplyAllowed: nextDay }
             }
           },
     writeReview: async (_, data) => writes.push(data)
@@ -2547,6 +2551,12 @@ test('reply submission refreshes server timing across midnight without losing an
   assert.equal(page.visible, true)
   assert.equal(page.saving, false)
   assert.equal(page.lines[0].timing.overdue, true)
+  assert.equal(page.delayRequired(page.lines[0]), true)
+  assert.equal(page.delayRequired(page.lines[2]), false)
+  page.plans.c = true
+  assert.equal(page.isDeferred(page.lines[2]), true)
+  page.plans.c = false
+  assert.equal(page.isDeferred(page.lines[2]), false)
   assert.match(h.messages.at(-1), /发现项 1.*预计完成日期/)
   assert.equal(page.replies.a, '已核实记录')
   assert.equal(page.delays.b.overdueReason, '等待确认')

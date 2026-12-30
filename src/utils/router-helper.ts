@@ -138,6 +138,13 @@ export const generateRoute = (routes: AppCustomRouteRecordRaw[]): AppRouteRecord
     if (componentRoute.path) {
       route.component = componentRoute.path
     }
+    // 旧定制菜单可能还保留有效性审阅，作者版没有这个页面。
+    if (
+      route.component === 'pms/kb/review-workbench/index' &&
+      !resolveViewModuleKey(route.component, modulesRoutesKeys)
+    ) {
+      continue
+    }
     if (pathRoute.path) {
       route.path = pathRoute.path
     }
