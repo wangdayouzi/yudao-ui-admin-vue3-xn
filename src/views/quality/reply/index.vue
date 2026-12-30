@@ -1,10 +1,22 @@
 <script setup lang="ts">
-import type { Row, ReportForm } from '@/api/quality'
+import type { FindingTiming, Row, ReportForm } from '@/api/quality'
+import type { ReplyScope } from '../replyScope'
+import dayjs from 'dayjs'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getReview, writeReview, types } from '@/api/quality'
+import { getReview, writeReview, types, isAnswered } from '@/api/quality'
 import { checkPermi } from '@/utils/permission'
-import { UserSelect } from '@/views/system/user/components'
+import ReplyProgress from '../ReplyProgress.vue'
+import ReplyScopeFilter from '../ReplyScopeFilter.vue'
+import FindingLocator from '../FindingLocator.vue'
+import { incompatibleProgress, matchingNumbers } from '../replyScope'
+import FindingReplyStatus from '../FindingReplyStatus.vue'
+import { expectedLabel, hasDelayPlan, today } from '../replyTiming'
+import UserSelect from '../QualityUserSelect.vue'
+import { provideQualityUsers } from '../useQualityUsers'
+import { onQualityList, provideQualityTenant } from '../useQualityTenant'
 defineOptions({ name: 'QualityReply' })
+const { tenantActive, isCurrent } = provideQualityTenant()
+provideQualityUsers(isCurrent)
 const canSubmit = computed(() => checkPermi(['quality:reply:submit']))
 const defaults = (): Row => ({})
 const filters = ref(defaults())
@@ -18,17 +30,96 @@ const loading = ref(false),
   visible = ref(false)
 const active = ref<Row>()
 const replies = ref<Record<string, string>>({})
+const issues = ref<HTMLElement>()
+const delays = ref<Record<string, { expectedDate: string; overdueReason: string }>>({})
+// 新选择只在当前弹窗有效。已登记的计划和实际逾期不能通过切换选项清空。
+const plans = ref<Record<string, boolean>>({})
+const attempted = ref(false)
+const stale = ref(false)
 const form = computed<ReportForm | undefined>(() => active.value?.version.snapshot.form)
-const lines = computed(() => form.value?.findings || [])
-const hasChanges = computed(() =>
-  lines.value.some((row) => (row.reply || '') !== replies.value[row.findingKey])
+const lines = computed(() =>
+  (form.value?.findings || []).map((row) => ({
+    ...row,
+    reply: isAnswered(row) ? row.reply : '',
+    registered: hasDelayPlan(row),
+    timing: active.value?.findingTimings?.[row.findingKey] as FindingTiming | undefined
+  }))
 )
-const filledCount = computed(
-  () => lines.value.filter((row) => replies.value[row.findingKey]?.trim()).length
+const replyStatus = computed(() => {
+  const pending = lines.value.filter((row) => !row.reply)
+  const count = lines.value.length - pending.length
+  if (!count) return '待回复'
+  return count < lines.value.length ? '部分回复' : '已回复'
+})
+const matchNos = computed(() =>
+  matchingNumbers(applied.value.replyScope, form.value, active.value?.findingTimings)
 )
-const prefilled = computed(() => lines.value.some((row) => row.reply?.trim()))
+const focusNo = ref<number>()
+function locate(no?: number) {
+  focusNo.value = no
+  if (no)
+    issues.value?.querySelector('#reply-finding-' + (no - 1))?.scrollIntoView({ block: 'center' })
+}
+const replyActions: Record<string, string> = {
+  待回复: '回复',
+  部分回复: '继续回复',
+  已回复: '修改'
+}
+type ReplyRow = (typeof lines.value)[number]
+function isDeferred(row: ReplyRow) {
+  return !!(
+    row.timing?.overdue ||
+    row.timing?.missingDelay ||
+    row.registered ||
+    plans.value[row.findingKey]
+  )
+}
+const changedLines = computed(() =>
+  lines.value.filter((row) => {
+    const key = row.findingKey
+    if ((row.reply || '').trim() !== replies.value[key]?.trim()) return true
+    if (!isDeferred(row)) return false
+    if (!row.registered && plans.value[key]) return true
+    return (
+      (delays.value[key]?.expectedDate || '') !== (row.expectedDate || '') ||
+      delays.value[key]?.overdueReason.trim() !== (row.overdueReason || '').trim()
+    )
+  })
+)
+const clearedReply = computed(() =>
+  lines.value.some((row) => row.reply && !replies.value[row.findingKey]?.trim())
+)
+function dateError(date: string, row: ReplyRow) {
+  if (!date) return '请选择预计完成日期'
+  if (date === row.expectedDate) return ''
+  if (date < today()) return '预计完成日期不能早于今天'
+  if (!row.timing?.overdue && form.value?.dueDate && date <= form.value.dueDate) {
+    return '提前登记的预计完成日期须晚于回复截止日期'
+  }
+  return ''
+}
+// 只校验本次操作的行。尚未处理的发现项由其他回复人继续处理。
+const errors = computed(() => {
+  const issues: Record<string, { date: string; reason: string }> = {}
+  for (const row of changedLines.value) {
+    if (!isDeferred(row)) continue
+    const delay = delays.value[row.findingKey]
+    const date = dateError(delay.expectedDate, row)
+    const reason = !delay.overdueReason.trim() ? '请填写延期原因' : ''
+    if (date || reason) issues[row.findingKey] = { date, reason }
+  }
+  return issues
+})
+const savingDelayOnly = computed(
+  () =>
+    changedLines.value.length > 0 &&
+    changedLines.value.every(
+      (row) => isDeferred(row) && (row.reply || '').trim() === replies.value[row.findingKey].trim()
+    )
+)
 let request = 0
-async function load() {
+async function load(): Promise<void> {
+  if (!isCurrent()) return
   const seq = ++request
   loading.value = true
   try {
@@ -37,23 +128,32 @@ async function load() {
       pageNo: pageNo.value,
       pageSize: pageSize.value
     })
-    if (seq !== request) return
+    if (seq !== request || !isCurrent()) return
     total.value = data.total
     rows.value = data.list
-    if (!rows.value.length && pageNo.value > 1) {
-      pageNo.value--
+    const lastPage = Math.max(1, Math.ceil(data.total / pageSize.value))
+    if (pageNo.value > lastPage) {
+      pageNo.value = lastPage
       await load()
+    }
+  } catch (error) {
+    if (seq === request) {
+      rows.value = []
+      total.value = 0
+      throw error
     }
   } finally {
     if (seq === request) loading.value = false
   }
 }
+function changeScope(scope: ReplyScope) {
+  if (scope) filters.value.replyScope = scope
+  else delete filters.value.replyScope
+  if (incompatibleProgress(scope, filters.value.replyStatus)) delete filters.value.replyStatus
+  search()
+}
 function search() {
-  applied.value = {
-    ...filters.value,
-    replyStatus: filters.value.replyStatus || undefined,
-    overdue: filters.value.overdue || undefined
-  }
+  applied.value = { ...filters.value, replyStatus: filters.value.replyStatus || undefined }
   pageNo.value = 1
   load()
 }
@@ -62,21 +162,37 @@ function reset() {
   search()
 }
 async function open(row: Row) {
-  if (loading.value) return
+  if (loading.value || saving.value || visible.value) return
+  const seq = ++request
   loading.value = true
   try {
-    active.value = await getReview('reply-detail', { reviewId: row.reviewId })
+    const detail = await getReview('reply-detail', { reviewId: row.reviewId })
+    if (seq !== request || !isCurrent()) return
+    active.value = detail
     replies.value = Object.fromEntries(lines.value.map((row) => [row.findingKey, row.reply || '']))
+    delays.value = Object.fromEntries(
+      lines.value.map((row) => [
+        row.findingKey,
+        {
+          expectedDate: row.expectedDate || '',
+          overdueReason: row.overdueReason || ''
+        }
+      ])
+    )
+    plans.value = {}
+    attempted.value = false
+    stale.value = false
+    focusNo.value = matchNos.value[0]
     visible.value = true
   } finally {
-    loading.value = false
+    if (seq === request) loading.value = false
   }
 }
 async function close() {
   if (saving.value) return
   if (
-    hasChanges.value &&
-    !(await ElMessageBox.confirm('放弃尚未提交的回复？', '提示').then(
+    changedLines.value.length &&
+    !(await ElMessageBox.confirm('放弃尚未保存的回复和延期信息？', '提示').then(
       () => true,
       () => false
     ))
@@ -85,44 +201,89 @@ async function close() {
   visible.value = false
 }
 async function submit() {
-  if (!active.value || saving.value) return
-  if (!filledCount.value) return ElMessage.warning('请至少填写一条发现项回复')
-  const review = active.value.review
+  const current = active.value
+  if (!isCurrent() || !canSubmit.value || !visible.value || !current || saving.value) return
+  if (stale.value || clearedReply.value || !changedLines.value.length) return
   saving.value = true
   try {
-    const omitted = lines.value.length - filledCount.value
+    // 跨天时锁版本不会变化。只刷新服务端判定，保留按发现项填写的回复和延期信息。
+    const latest = await getReview('reply-detail', { reviewId: current.review.id })
+    if (!isCurrent() || !visible.value || active.value !== current || !canSubmit.value) return
     if (
-      omitted &&
-      !(await ElMessageBox.confirm(
-        '还有 ' + omitted + ' 条发现项未填写回复，提交后整份报告将标记为已回复。',
-        '确认提交',
-        { confirmButtonText: '继续提交', cancelButtonText: '返回填写' }
-      ).then(
-        () => true,
-        () => false
-      ))
-    )
+      latest.review.id !== current.review.id ||
+      latest.review.lockVersion !== current.review.lockVersion ||
+      latest.version.id !== current.version.id
+    ) {
+      stale.value = true
       return
-    await writeReview('answer', {
-      reviewId: review.id,
-      lockVersion: review.lockVersion,
-      replies: lines.value.map((item) => ({
-        findingKey: item.findingKey,
-        reply: replies.value[item.findingKey]
-      }))
-    })
-    visible.value = false
-    ElMessage.success('回复已生效')
-    await load()
+    }
+    current.findingTimings = latest.findingTimings
+    await saveChanges(current.review)
   } finally {
     saving.value = false
   }
 }
-onMounted(load)
+async function saveChanges(review: Row) {
+  attempted.value = true
+  const invalid = lines.value.findIndex((row) => errors.value[row.findingKey])
+  if (invalid >= 0) {
+    const issue = errors.value[lines.value[invalid].findingKey]
+    await nextTick()
+    issues.value?.querySelector('#reply-finding-' + invalid)?.scrollIntoView({ block: 'center' })
+    return ElMessage.warning('发现项 ' + (invalid + 1) + '，' + (issue.date || issue.reason))
+  }
+  const delayOnly = savingDelayOnly.value
+  const updates = changedLines.value.map((row) => {
+    const { findingKey, reply } = row
+    const text = replies.value[findingKey].trim()
+    // 仅补延期信息时保留已提交的回复原文，避免无意修改原回复人的内容。
+    const answer = { findingKey, reply: reply && reply.trim() === text ? reply : text }
+    if (!isDeferred(row)) return answer
+    const delay = delays.value[findingKey]
+    return {
+      ...answer,
+      expectedDate: delay.expectedDate,
+      overdueReason: delay.overdueReason.trim()
+    }
+  })
+  await writeReview('answer', {
+    reviewId: review.id,
+    lockVersion: review.lockVersion,
+    replies: updates
+  })
+  if (!isCurrent()) return
+  visible.value = false
+  const completed = lines.value.every((item) => replies.value[item.findingKey]?.trim())
+  const registered = delayOnly && changedLines.value.some((item) => !item.reply)
+  const saved = delayOnly ? '已保存延期信息' : '已保存 ' + updates.length + ' 条发现项'
+  if (registered && applied.value.replyScope === 'PENDING') {
+    ElMessage.success('已保存延期信息，可在「延期回复中」继续回复')
+  } else if (completed && (applied.value.replyScope || applied.value.replyStatus)) {
+    ElMessage.success('本报告已全部回复，重置筛选后可查看')
+  } else {
+    ElMessage.success(saved)
+  }
+  await load()
+}
+onQualityList(() => {
+  if (!visible.value && !saving.value) return load()
+})
 </script>
 <template>
-  <ContentWrap>
+  <el-alert
+    v-if="!tenantActive"
+    type="warning"
+    :closable="false"
+    title="租户已切换，请刷新页面后继续。"
+  />
+  <ContentWrap v-else>
     <el-form inline class="search" @submit.prevent="search">
+      <el-form-item>
+        <ReplyScopeFilter
+          :model-value="filters.replyScope || ''"
+          @update:model-value="changeScope"
+        />
+      </el-form-item>
       <el-form-item label="项目号"
         ><el-input
           v-model.trim="filters.baseId"
@@ -140,30 +301,17 @@ onMounted(load)
       <el-form-item label="QC"
         ><UserSelect v-model="filters.qcUserId" style="width: 160px"
       /></el-form-item>
-      <el-form-item label="回复状态"
-        ><el-select
-          v-model="filters.replyStatus"
-          @change="
-            (value) => {
-              if (value !== '待回复') filters.overdue = false
-            }
-          "
-          placeholder="全部"
-          style="width: 125px"
-          ><el-option label="全部" value="" /><el-option value="待回复" /><el-option
-            value="已回复" /></el-select
-      ></el-form-item>
-      <el-form-item
-        ><el-checkbox
-          v-model="filters.overdue"
-          @change="
-            (value) => {
-              if (value) filters.replyStatus = '待回复'
-            }
-          "
-          >仅逾期</el-checkbox
-        ></el-form-item
-      >
+      <el-form-item label="回复进度"
+        ><el-select v-model="filters.replyStatus" placeholder="全部" style="width: 125px">
+          <el-option label="全部" value="" />
+          <el-option
+            v-for="(_, state) in replyActions"
+            :key="state"
+            :value="state"
+            :disabled="incompatibleProgress(filters.replyScope, state)"
+          />
+        </el-select>
+      </el-form-item>
       <el-form-item
         ><el-button native-type="submit" type="primary"
           ><Icon icon="ep:search" class="mr-5px" />查询</el-button
@@ -171,7 +319,7 @@ onMounted(load)
       >
     </el-form>
   </ContentWrap>
-  <ContentWrap>
+  <ContentWrap v-if="tenantActive">
     <el-table
       :data="rows"
       v-loading="loading"
@@ -179,33 +327,37 @@ onMounted(load)
       row-key="reviewId"
       empty-text="暂无符合条件的回复任务"
     >
-      <el-table-column label="项目号" prop="baseId" min-width="130" />
-      <el-table-column label="报告编号" prop="reportNo" min-width="205" />
-      <el-table-column label="平台" prop="platformName" width="90" />
-      <el-table-column label="SD" prop="sdName" min-width="92" />
-      <el-table-column label="QC" prop="qcName" min-width="92" />
-      <el-table-column label="发送日期" prop="sentDate" width="112" />
-      <el-table-column label="回复截止日期" width="155"
-        ><template #default="{ row }"
-          ><span :class="{ late: row.overdue }">{{ row.dueDate }}</span>
-          <el-tag type="danger" size="small" v-if="row.overdue">逾期</el-tag></template
-        ></el-table-column
-      >
-      <el-table-column label="发现项" prop="findingCount" width="75" />
-      <el-table-column label="指定回复人" prop="replyNames" min-width="140" show-overflow-tooltip />
-      <el-table-column label="回复状态" width="100"
-        ><template #default="{ row }"
-          ><el-tag :type="row.replyStatus === '已回复' ? 'success' : 'warning'">{{
-            row.replyStatus
-          }}</el-tag></template
-        ></el-table-column
-      >
-      <el-table-column label="实际回复人" prop="replyAuthor" min-width="108" />
-      <el-table-column label="回复时间" prop="answeredAt" min-width="174" />
-      <el-table-column label="操作" fixed="right" width="105"
+      <el-table-column label="报告编号" min-width="202">
+        <template #default="{ row }">
+          <el-button link type="primary" @click="open(row)">{{ row.reportNo }}</el-button>
+          <div class="secondary">{{ row.platformName }}</div>
+        </template>
+      </el-table-column>
+      <el-table-column label="回复进度" width="226">
+        <template #default="{ row }"
+          ><ReplyProgress :row="row" :scope="applied.replyScope"
+        /></template>
+      </el-table-column>
+      <el-table-column label="指定回复人" prop="replyNames" min-width="135" show-overflow-tooltip />
+      <el-table-column label="SD" prop="sdName" min-width="92" show-overflow-tooltip />
+      <el-table-column label="QC" prop="qcName" min-width="92" show-overflow-tooltip />
+      <el-table-column label="发送日期" prop="sentDate" width="120" />
+      <el-table-column label="最近回复" min-width="160">
+        <template #default="{ row }">
+          <span>{{ row.replyAuthor || '—' }}</span>
+          <div v-if="row.answeredAt" class="secondary" :title="row.answeredAt">{{
+            row.answeredAt.slice(0, 16)
+          }}</div>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" fixed="right" width="126"
         ><template #default="{ row }"
           ><el-button type="primary" link @click="open(row)">{{
-            !canSubmit ? '查看' : row.replyStatus === '待回复' ? '回复' : '修改'
+            !canSubmit
+              ? '查看'
+              : row.missingDelayCount > 0
+                ? '补充延期信息'
+                : replyActions[row.replyStatus]
           }}</el-button></template
         ></el-table-column
       >
@@ -213,12 +365,26 @@ onMounted(load)
     <Pagination v-model:page="pageNo" v-model:limit="pageSize" :total="total" @pagination="load" />
   </ContentWrap>
   <el-drawer
+    v-if="tenantActive"
     v-model="visible"
-    title="发现项回复"
+    :title="'发现项回复 · ' + replyStatus"
     size="min(760px, 95vw)"
+    @opened="locate(focusNo)"
     :before-close="close"
     destroy-on-close
   >
+    <template #header>
+      <div class="reply-header">
+        <b>发现项回复 · {{ replyStatus }}</b>
+        <FindingLocator
+          v-if="applied.replyScope"
+          :scope="applied.replyScope"
+          :numbers="matchNos"
+          :current="focusNo"
+          @locate="locate"
+        />
+      </div>
+    </template>
     <template v-if="active && form?.response">
       <el-descriptions :column="2" border>
         <el-descriptions-item label="报告编号" :span="2">{{
@@ -231,40 +397,127 @@ onMounted(load)
           active.version.snapshot.qcName
         }}</el-descriptions-item>
         <el-descriptions-item label="指定回复人">{{ form.response.names }}</el-descriptions-item>
-        <el-descriptions-item label="截止日期">{{ form.dueDate }}</el-descriptions-item>
+        <el-descriptions-item label="回复截止日期">{{ form.dueDate }}</el-descriptions-item>
       </el-descriptions>
-      <p v-if="form.response.author"
-        >上次回复　{{ form.response.author }}　{{ form.response.answeredAt }}</p
-      >
-      <p v-else-if="prefilled">以下包含 QC 预填的回复，请核对后提交。</p>
-      <p v-if="form.response.text">历史整份回复　{{ form.response.text }}</p>
       <h3>发现项（{{ lines.length }}）</h3>
-      <div class="issue" v-for="(item, i) in lines" :key="item.findingKey">
-        <b
-          >{{ i + 1 }}．{{ types[item.findingType || ''] }} ·
-          {{ form.items.find((x) => x.itemKey === item.itemKey)?.content }}</b
+      <div ref="issues">
+        <div
+          class="issue"
+          :class="{ focused: focusNo === i + 1 }"
+          v-for="(item, i) in lines"
+          :key="item.findingKey"
+          :id="'reply-finding-' + i"
         >
-        <p>{{ item.description }}</p>
-        <el-input
-          v-model="replies[item.findingKey]"
-          type="textarea"
-          :autosize="{ minRows: 3 }"
-          maxlength="32767"
-          :readonly="!canSubmit || saving"
-          :aria-label="'发现项 ' + (i + 1) + ' 回复'"
-          placeholder="填写本条发现项的回复"
-        />
+          <b
+            >{{ i + 1 }}．{{ types[item.findingType || ''] }} ·
+            {{ form.items.find((x) => x.itemKey === item.itemKey)?.content }}</b
+          >
+          <div class="reply-timing">
+            <FindingReplyStatus :row="item" :timing="item.timing" :due-date="form.dueDate" />
+          </div>
+          <p>{{ item.description }}</p>
+          <el-radio-group
+            v-if="canSubmit"
+            class="mb-12px"
+            :aria-label="'发现项 ' + (i + 1) + ' 回复方式'"
+            :model-value="isDeferred(item)"
+            :disabled="saving || stale"
+            @change="plans[item.findingKey] = $event === true"
+          >
+            <el-radio-button
+              :value="false"
+              :disabled="item.timing?.overdue || item.timing?.missingDelay || item.registered"
+              >如期回复</el-radio-button
+            >
+            <el-radio-button :value="true">延期回复</el-radio-button>
+          </el-radio-group>
+          <template v-if="isDeferred(item)">
+            <p v-if="!item.reply && item.timing?.expectedDatePassed" class="late">
+              {{ expectedLabel(item.expectedDate) }}（原定 {{ item.expectedDate }}）
+            </p>
+            <p v-if="item.reply && item.timing?.missingDelay" class="late">
+              已有回复，仍需补充预计完成日期和延期原因。
+            </p>
+            <el-form v-if="canSubmit" label-position="top" class="delay" @submit.prevent>
+              <el-form-item
+                required
+                label="预计完成日期"
+                :error="attempted ? errors[item.findingKey]?.date : ''"
+              >
+                <el-date-picker
+                  v-model="delays[item.findingKey].expectedDate"
+                  type="date"
+                  value-format="YYYY-MM-DD"
+                  placeholder="选择日期"
+                  :disabled="saving || stale"
+                  :disabled-date="(day: Date) => !!dateError(dayjs(day).format('YYYY-MM-DD'), item)"
+                />
+              </el-form-item>
+              <el-form-item
+                required
+                label="延期原因"
+                :error="attempted ? errors[item.findingKey]?.reason : ''"
+              >
+                <el-input
+                  v-model="delays[item.findingKey].overdueReason"
+                  type="textarea"
+                  :autosize="{ minRows: 2 }"
+                  maxlength="32767"
+                  :readonly="saving || stale"
+                  placeholder="填写本条发现项的延期原因"
+                />
+              </el-form-item>
+            </el-form>
+            <template v-else>
+              <p>预计完成日期　{{ item.expectedDate || '待补充' }}</p>
+              <p>延期原因　{{ item.overdueReason || '待补充' }}</p>
+            </template>
+          </template>
+          <div v-if="item.reply" class="reply-info">
+            {{
+              item.firstAnsweredAt && item.firstAnsweredAt !== item.answeredAt
+                ? '最近修改'
+                : '回复'
+            }}　{{ item.replyAuthor }}　{{ item.answeredAt }}
+          </div>
+          <div v-else-if="canSubmit && isDeferred(item)" class="reply-info">
+            {{
+              item.registered
+                ? '问题解决后请填写回复。'
+                : '预计完成日期和延期原因必填，可先保存，稍后再回复。'
+            }}
+          </div>
+          <el-input
+            v-if="canSubmit"
+            v-model="replies[item.findingKey]"
+            type="textarea"
+            :autosize="{ minRows: 3 }"
+            maxlength="32767"
+            :readonly="saving || stale"
+            :aria-label="'发现项 ' + (i + 1) + ' 回复'"
+            :placeholder="isDeferred(item) ? '问题解决后填写回复' : '填写本条发现项的回复'"
+          />
+          <p v-else-if="item.reply">{{ item.reply }}</p>
+          <p v-if="item.reply && !replies[item.findingKey]?.trim()" class="late">
+            已提交的回复不能清空。
+          </p>
+        </div>
       </div>
     </template>
     <template #footer>
+      <p v-if="stale" class="late"
+        >报告或回复已更新。请先复制未保存的内容，再关闭并重新打开核对。</p
+      >
       <el-button @click="close">关闭</el-button>
       <el-button
         v-if="canSubmit"
         type="primary"
         :loading="saving"
-        :disabled="!filledCount || (form?.response?.submitted && !hasChanges)"
+        :disabled="stale || !changedLines.length || clearedReply"
         @click="submit"
-        >{{ form?.response?.submitted ? '保存修改' : '提交回复' }}</el-button
+        >{{
+          savingDelayOnly ? '保存延期信息' : replyStatus === '已回复' ? '保存修改' : '提交回复'
+        }}</el-button
       ></template
     >
   </el-drawer>
@@ -273,22 +526,68 @@ onMounted(load)
 .search :deep(.el-form-item) {
   margin: 0 16px 12px 0;
 }
+
+.secondary {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 18px;
+  color: var(--el-text-color-secondary);
+}
+
 .late {
   color: var(--el-color-danger);
 }
+
 .issue {
-  background: var(--el-fill-color-light);
   padding: 12px 16px;
   margin: 10px 0;
+  background: var(--el-fill-color-light);
   border-radius: 6px;
   overflow-wrap: anywhere;
 }
-.issue p {
-  white-space: pre-wrap;
-  margin: 8px 0;
+
+.issue.focused {
+  box-shadow: 0 0 0 1px var(--el-color-primary);
 }
+.reply-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  align-items: center;
+}
+.issue p {
+  margin: 8px 0;
+  white-space: pre-wrap;
+}
+
+.delay {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) minmax(260px, 2fr);
+  gap: 0 16px;
+}
+
+.delay :deep(.el-date-editor.el-input) {
+  width: 100%;
+}
+
+@media (width <= 620px) {
+  .delay {
+    grid-template-columns: 1fr;
+  }
+}
+
+.reply-info {
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+}
+
+.reply-timing {
+  margin-top: 6px;
+}
+
 h3 {
-  font-size: 16px;
   margin: 22px 0 12px;
+  font-size: 16px;
 }
 </style>
