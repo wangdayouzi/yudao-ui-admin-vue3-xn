@@ -23,7 +23,11 @@ const emit = defineEmits<{
 const rules = reactive<FormRules>({
   nickname: [{ required: true, message: () => t('profile.rules.nickname'), trigger: 'blur' }],
   email: [
-    { required: true, message: () => t('profile.rules.mail'), trigger: 'blur' },
+    {
+      required: userStore.getUser.requireEmailBinding,
+      message: () => t('profile.rules.mail'),
+      trigger: 'blur'
+    },
     {
       type: 'email',
       message: () => t('profile.rules.truemail'),
@@ -69,7 +73,7 @@ async function submit() {
   await updateUserProfile(data)
   message.success(t('common.updateSuccess'))
   const profile = await init()
-  await userStore.setUserNicknameAction(profile.nickname)
+  userStore.setUserProfileAction(profile.id, { nickname: profile.nickname, email: profile.email })
   // 发送成功事件
   emit('success')
 }
@@ -105,6 +109,7 @@ onMounted(init)
     <el-form-item :label="t('profile.user.email')" prop="email">
       <el-input
         v-model="formData.email"
+        maxlength="50"
         :placeholder="t('common.inputText') + t('profile.user.email')"
         clearable
       />

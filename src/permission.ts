@@ -13,9 +13,11 @@ import { useDictStoreWithOut } from '@/store/modules/dict'
 import { getSessionEpoch, isCurrentSession, useUserStoreWithOut } from '@/store/modules/user'
 import { usePermissionStoreWithOut } from '@/store/modules/permission'
 import { recordRecentModule } from '@/utils/homeModules'
+import { checkRole } from '@/utils/permission'
 import { isBackendTitle } from '@/utils/route-title'
 
 import router, { isStaticRouteName } from './router'
+import { isPublicRoute, publicRouteNames } from './router/publicRoutes'
 import {
   consumeBootstrapTarget,
   setBootstrapTarget,
@@ -29,26 +31,19 @@ const { loadStart, loadDone } = usePageLoading()
 // 首次加载的结果：成功；失败（已清理登录状态）；过期（加载期间已登出，结果作废，未改动任何状态）
 type BootstrapResult = 'success' | 'failed' | 'stale'
 
-// 登录后提醒：用户邮箱为空时提示完善（每个浏览器会话只弹一次，避免每次刷新都打扰）
+// 关闭强制绑定时保留原来的一次性提醒。强制绑定由 App.vue 处理，不读取提醒标记。
 const EMAIL_EMPTY_REMIND_KEY = 'EMAIL_EMPTY_REMINDED'
 const remindEmptyEmail = () => {
-  const userStore = useUserStoreWithOut()
-  const email = (userStore.getUser.email || '').trim()
-  if (email) {
-    return // 已有邮箱，无需提醒
-  }
-  if (sessionStorage.getItem(EMAIL_EMPTY_REMIND_KEY)) {
-    return // 本会话已提醒过，避免重复打扰
-  }
+  const { email, requireEmailBinding } = useUserStoreWithOut().getUser
+  if (requireEmailBinding || email?.trim() || checkRole(['super_admin'])) return
+  if (sessionStorage.getItem(EMAIL_EMPTY_REMIND_KEY)) return
   sessionStorage.setItem(EMAIL_EMPTY_REMIND_KEY, '1')
-  ElMessageBox.confirm('您的账号尚未填写邮箱，将无法正常接收发货等邮件通知。建议前往个人中心完善邮箱。', '完善邮箱提醒', {
-    confirmButtonText: '去完善',
-    cancelButtonText: '暂不',
-    type: 'warning'
-  })
-    .then(() => {
-      router.push('/user/profile')
-    })
+  ElMessageBox.confirm(
+    '您的账号尚未填写邮箱，将无法正常接收发货等邮件通知。建议前往个人中心完善邮箱。',
+    '完善邮箱提醒',
+    { confirmButtonText: '去完善', cancelButtonText: '暂不', type: 'warning' }
+  )
+    .then(() => router.push('/user/profile'))
     .catch(() => {})
 }
 
@@ -151,24 +146,6 @@ const bootstrap = async (epoch: number): Promise<BootstrapResult> => {
   return 'success'
 }
 
-// 路由不重定向白名单：未登录时按路径放行；已登录时仍照常加载字典、用户信息和菜单（如已登录访问 /login 会回首页）
-const whiteList = [
-  '/kb-public',
-  '/login',
-  '/social-login',
-  '/auth-redirect',
-  '/bind',
-  '/register',
-  '/oauthLogin/gitee',
-  '/pms/kb/document/share',
-  // 独立样品看板：电视端直接打开，不要求登录
-  '/reagent/sample-loan-screen'
-]
-
-// 公开分享页的静态路由名：凭分享自身的访问令牌打开，与后台登录无关。无论是否有后台令牌都直接放行，
-// 不加载后台字典、用户信息和菜单，避免本地残留的已失效后台令牌把访客送去登录页，或后台请求 401 弹出重新登录框挡住分享
-const publicRouteNames = new Set<string | symbol>(['ReportAjShareLink'])
-
 // 最近一次进入全局前置守卫的目标路由，用于判断出错的导航是否仍是最新导航
 let pendingTo: RouteLocationNormalized | undefined
 
@@ -181,7 +158,11 @@ router.beforeEach(async (to, from) => {
   // 钉钉 OAuth 首次设密回调会落在任意前端路径；统一转到登录页展示设置密码弹窗。
   const passwordSetupToken = to.query.passwordSetupToken as string
   const callbackTenantId = Number(to.query.tenantId)
-  if ((to.query.token || passwordSetupToken) && Number.isSafeInteger(callbackTenantId) && callbackTenantId > 0) {
+  if (
+    (to.query.token || passwordSetupToken) &&
+    Number.isSafeInteger(callbackTenantId) &&
+    callbackTenantId > 0
+  ) {
     deleteUserCache()
     useUserStoreWithOut().resetState()
     setTenantId(callbackTenantId)
@@ -266,14 +247,14 @@ router.beforeEach(async (to, from) => {
           const { path, query, hash } = router.resolve(redirect)
           setBootstrapTarget(to, { path, query, hash, replace: true }, false)
         }
-        if (result === 'success') remindEmptyEmail()
+        if (result === 'success' && !isPublicRoute(to)) remindEmptyEmail()
         return true
       } else {
         return true
       }
     }
   } else {
-    if (whiteList.some((path) => to.path === path || to.path.startsWith(`${path}/`))) {
+    if (isPublicRoute(to)) {
       return true
     } else {
       return `/login?redirect=${encodeURIComponent(to.fullPath)}` // 否则全部重定向到登录页

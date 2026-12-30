@@ -26,6 +26,7 @@ export interface AuthPermissionInfoRespVO {
     deptId: number // 部门编号
     username: string // 用户账号
     email?: string // 用户邮箱
+    requireEmailBinding: boolean // 后端已结合环境配置和超级管理员豁免计算
   } // 用户信息
   roles: string[] // 角色标识数组
   permissions: string[] // 操作权限数组
@@ -156,7 +157,10 @@ export const dingtalkOAuth2AuthorizeUrl = () => {
 }
 
 // 钉钉认证或首次本地登录后，设置本地账户密码
-export const initializeDingTalkPassword = (data: { passwordSetupToken: string; password: string }) => {
+export const initializeDingTalkPassword = (data: {
+  passwordSetupToken: string
+  password: string
+}) => {
   return request.post({ url: '/system/auth/dingtalk/initialize-password', data })
 }
 // 获取验证图片以及 token

@@ -28,6 +28,7 @@ interface UserVO {
   nickname: string
   deptId: number
   email: string
+  requireEmailBinding: boolean
 }
 
 interface UserInfoVO {
@@ -48,7 +49,8 @@ export const useUserStore = defineStore('admin-user', {
       avatar: '',
       nickname: '',
       deptId: 0,
-      email: ''
+      email: '',
+      requireEmailBinding: false
     }
   }),
   getters: {
@@ -101,12 +103,14 @@ export const useUserStore = defineStore('admin-user', {
       userInfo.user.avatar = avatar
       wsCache.set(CACHE_KEY.USER, userInfo)
     },
-    async setUserNicknameAction(nickname: string) {
+    setUserProfileAction(id: number, fields: Partial<Pick<UserVO, 'nickname' | 'email'>>) {
+      if (!this.isSetUser || this.user.id !== id) return
+      Object.assign(this.user, fields)
       const userInfo = wsCache.get(CACHE_KEY.USER)
-      // NOTE: 是否需要像`setUserInfoAction`一样判断`userInfo != null`
-      this.user.nickname = nickname
-      userInfo.user.nickname = nickname
-      wsCache.set(CACHE_KEY.USER, userInfo)
+      if (userInfo?.user?.id === id) {
+        Object.assign(userInfo.user, fields)
+        wsCache.set(CACHE_KEY.USER, userInfo)
+      }
     },
     // 登出接口失败（如网络异常、服务不可用）时也清理本地登录态，错误仍抛给调用方
     async loginOut() {
@@ -123,7 +127,7 @@ export const useUserStore = defineStore('admin-user', {
       removeToken()
       removeTenantId()
       deleteUserCache() // 删除用户缓存
-      sessionStorage.removeItem('EMAIL_EMPTY_REMINDED') // 重新登录后再提醒一次
+      sessionStorage.removeItem('EMAIL_EMPTY_REMINDED')
       this.resetState()
       // 须在 resetState 之后：此时已非登录态，固定标签一并清空
       useTagsViewStoreWithOut().delAllViews()
@@ -139,7 +143,8 @@ export const useUserStore = defineStore('admin-user', {
         avatar: '',
         nickname: '',
         deptId: 0,
-        email: ''
+        email: '',
+        requireEmailBinding: false
       }
     }
   }
