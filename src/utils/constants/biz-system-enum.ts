@@ -1,3 +1,6 @@
+import dingTalkIcon from '@/assets/social/dingtalk.svg'
+import weComIcon from '@/assets/social/wecom.svg'
+
 // ========== COMMON 模块 ==========
 
 // 全局通用状态枚举
@@ -50,13 +53,13 @@ export const SystemUserSocialTypeEnum = {
     title: '钉钉',
     type: 20,
     source: 'dingtalk',
-    img: 'https://s1.ax1x.com/2022/05/22/OzMDRs.png'
+    img: dingTalkIcon
   },
   WECHAT_ENTERPRISE: {
     title: '企业微信',
     type: 30,
     source: 'wechat_enterprise',
-    img: 'https://s1.ax1x.com/2022/05/22/OzMrzn.png'
+    img: weComIcon
   }
 }
 

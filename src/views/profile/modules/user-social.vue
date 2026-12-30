@@ -101,8 +101,10 @@ onMounted(initSocial)
     <el-table-column fixed="left" title="序号" type="seq" width="60" />
     <el-table-column align="left" label="社交平台" width="120">
       <template #default="{ row }">
-        <img :src="row.img" alt="" class="h-5 align-middle" />
-        <p class="mr-5">{{ row.title }}</p>
+        <div class="flex items-center gap-2">
+          <img :src="row.img" alt="" class="h-6 w-6" />
+          <span>{{ row.title }}</span>
+        </div>
       </template>
     </el-table-column>
     <el-table-column align="center" label="操作">
