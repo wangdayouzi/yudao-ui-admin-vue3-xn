@@ -4,7 +4,7 @@ import type { KbNode, KbTree } from '@/api/kb/node'
 import type { KbAction, KbOrganization, KbSpace } from '@/api/kb/space'
 import type { DropdownInstance } from 'element-plus'
 import { useMessage } from '@/hooks/web/useMessage'
-import { computed, h, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, h, nextTick, onBeforeUnmount, onDeactivated, ref, shallowRef, watch } from 'vue'
 import { ElButton, ElMessage } from 'element-plus'
 import PersonalActions from './PersonalActions.vue'
 import KbNodeFavoriteButton from './KbNodeFavoriteButton.vue'
@@ -70,20 +70,47 @@ function resetSidebarWidth() {
   sidebarWidth.value = DEFAULT_SIDEBAR_WIDTH
   window.localStorage.setItem('kb.sidebarWidth', String(DEFAULT_SIDEBAR_WIDTH))
 }
+const sidebarDrag = shallowRef<{
+  handle: HTMLElement
+  pointerId: number
+  x: number
+  width: number
+}>()
 function startResize(event: PointerEvent) {
-  const startX = event.clientX
-  const startWidth = sidebarWidth.value
-  const move = (e: PointerEvent) => {
-    sidebarWidth.value = Math.min(560, Math.max(220, startWidth + e.clientX - startX))
+  if (sidebarDrag.value || !event.isPrimary || event.button !== 0) return
+  event.preventDefault()
+  const handle = event.currentTarget as HTMLElement
+  // 捕获生效前，第一次移动就可能进入文件预览 iframe，拖动期间同时禁用右侧的指针事件。
+  handle.setPointerCapture(event.pointerId)
+  sidebarDrag.value = {
+    handle,
+    pointerId: event.pointerId,
+    x: event.clientX,
+    width: sidebarWidth.value
   }
-  const stop = () => {
-    window.removeEventListener('pointermove', move)
-    window.removeEventListener('pointerup', stop)
-    window.localStorage.setItem('kb.sidebarWidth', String(sidebarWidth.value))
-  }
-  window.addEventListener('pointermove', move)
-  window.addEventListener('pointerup', stop)
+  window.addEventListener('blur', finishResize)
 }
+function moveResize(event: PointerEvent) {
+  const drag = sidebarDrag.value
+  if (drag?.pointerId !== event.pointerId) return
+  if (!(event.buttons & 1)) return finishResize()
+  const width = drag.width + event.clientX - drag.x
+  sidebarWidth.value = Math.min(560, Math.max(220, width))
+}
+function stopResize(event: PointerEvent) {
+  if (sidebarDrag.value?.pointerId === event.pointerId) finishResize()
+}
+function finishResize() {
+  if (!sidebarDrag.value) return
+  const { handle, pointerId } = sidebarDrag.value
+  sidebarDrag.value = undefined
+  window.removeEventListener('blur', finishResize)
+  if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId)
+  window.localStorage.setItem('kb.sidebarWidth', String(sidebarWidth.value))
+}
+onDeactivated(finishResize)
+onBeforeUnmount(finishResize)
+
 function filterNode(value: string, data: any) {
   if (!value) return true
   return String(data?.title ?? '')
@@ -1179,16 +1206,20 @@ defineExpose({ openDefaultAcl, openDocument })
     </div>
     <div
       v-if="workspace && !sidebarCollapsed"
-      class="hidden cursor-col-resize self-stretch border-0 border-l border-solid border-[var(--el-border-color-lighter)] hover:border-[var(--el-color-primary)] md:block"
+      class="hidden cursor-col-resize touch-none self-stretch border-0 border-l border-solid border-[var(--el-border-color-lighter)] hover:border-[var(--el-color-primary)] md:block"
       role="separator"
       aria-orientation="vertical"
       aria-label="调整目录宽度"
       title="拖动调整目录宽度，双击恢复默认"
-      @pointerdown.prevent="startResize"
+      @pointerdown="startResize"
+      @pointermove="moveResize"
+      @pointerup="stopResize"
+      @pointercancel="stopResize"
+      @lostpointercapture="stopResize"
       @dblclick="resetSidebarWidth"
     ></div>
 
-    <section v-if="workspace" class="min-w-0">
+    <section v-if="workspace" class="min-w-0" :class="{ 'pointer-events-none': sidebarDrag }">
       <el-button v-if="sidebarCollapsed" link class="mb-8px" @click="sidebarCollapsed = false">
         <Icon icon="ep:expand" />显示目录
       </el-button>
