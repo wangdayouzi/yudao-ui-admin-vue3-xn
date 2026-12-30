@@ -75,7 +75,7 @@ export interface BasMailRecipient {
   department?: string
 }
 
-export type BasChangeAction = 'APPROVE' | 'REJECT' | 'ACK'
+export type BasChangeAction = 'APPROVE' | 'REJECT'
 
 const url = '/form/bas-application'
 

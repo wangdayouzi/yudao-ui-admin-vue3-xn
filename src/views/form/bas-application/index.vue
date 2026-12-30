@@ -50,7 +50,7 @@
           <el-option label="否" :value="false" />
         </el-select>
       </el-form-item>
-      <el-form-item label="待确认">
+      <el-form-item label="待审批">
         <el-select v-model="filters.pending" clearable class="!w-90px">
           <el-option label="是" :value="true" />
           <el-option label="否" :value="false" />
@@ -141,7 +141,7 @@
             :disabled="row.pendingChange"
             @click="editApplication(row)"
           >
-            {{ row.pendingChange ? '待确认' : '变更' }}
+            {{ row.pendingChange ? '待审批' : '变更' }}
           </el-button>
           <el-button link type="primary" @click="openHistory(row)">历史变更</el-button>
           <el-button
@@ -238,6 +238,11 @@
       </el-row>
     </el-form>
     <template #footer>
+      <span v-if="requiresApproval" class="mr-12px">
+        本次变更需 SOP 审批，{{
+          form.studyType === 'MV' ? 'MV 任命书中的申办方项目号固定为 NA' : '通过后更新任命书'
+        }}
+      </span>
       <el-button :disabled="submitting" @click="visible = false">关闭</el-button>
       <el-button type="primary" :loading="submitting" @click="submit">
         {{ editing ? '提交变更' : '提交并发号' }}
@@ -269,7 +274,7 @@
             {{ row.handledBy }} · {{ formatDate(row.handledAt) }}
             <div v-if="row.handlingNote">{{ row.handlingNote }}</div>
           </template>
-          <span v-else>{{ row.notifyCoordinator ? '待 SOP 协调员处理' : '—' }}</span>
+          <span v-else>—</span>
         </template>
       </el-table-column>
     </el-table>
@@ -290,9 +295,9 @@
       <el-table-column prop="beforeNo" label="BAS 项目号" min-width="155" />
       <el-table-column prop="after.studyTitle" label="项目名称" min-width="150" />
       <el-table-column prop="requestedBy" label="提交人" width="105" />
-      <el-table-column label="待办类型" min-width="140">
+      <el-table-column label="变更内容" min-width="140" show-overflow-tooltip>
         <template #default="{ row }">
-          {{ row.decision === 'PENDING' ? '变更待确认' : '变更通知' }}
+          {{ changedFields(row).map((field) => field.label).join('、') }}
         </template>
       </el-table-column>
       <el-table-column label="操作" width="150">
@@ -313,14 +318,6 @@
               >拒绝</el-button
             >
           </template>
-          <el-button
-            v-else
-            link
-            type="primary"
-            :disabled="handlingIds.has(row.id)"
-            @click="handleChange(row, 'ACK')"
-            >标记已阅</el-button
-          >
         </template>
       </el-table-column>
     </el-table>
@@ -362,7 +359,7 @@
       <el-table-column prop="details.studyDirector" label="原负责人" width="120" />
     </el-table>
     <template #footer>
-      <span class="mr-12px">提交 {{ batchTargets.length }} 条，SOP 确认后更新任命书</span>
+      <span class="mr-12px">提交 {{ batchTargets.length }} 条，SOP 审批通过后更新任命书</span>
       <el-button :disabled="batchSaving" @click="batchVisible = false">取消</el-button>
       <el-button
         type="primary"
@@ -433,16 +430,17 @@
 
 <script setup lang="ts">
 import type { FormInstance, FormItemRule, FormRules } from 'element-plus'
-import { ElMessageBox } from 'element-plus'
-import { getSimpleUserList } from '@/api/system/user'
-import * as BasApplicationApi from '@/api/form/bas-application'
 import type {
   BasApplication as Application,
   BasApplicationDetails as Details,
   BasApplicationChange as Change,
+  BasChangeAction,
   BasMailSettings as MailSettings,
   BasMailRecipient
 } from '@/api/form/bas-application'
+import { ElMessageBox } from 'element-plus'
+import { getSimpleUserList } from '@/api/system/user'
+import * as BasApplicationApi from '@/api/form/bas-application'
 import download from '@/utils/download'
 import { formatDate } from '@/utils/date'
 import { generateUUID } from '@/utils'
@@ -503,6 +501,11 @@ const message = useMessage()
 const formRef = ref<FormInstance>()
 const form = ref<Details>({})
 const editing = ref<Application>()
+const requiresApproval = computed(() => {
+  const before = editing.value?.details
+  if (!before) return false
+  return before.blind !== form.value.blind || before.sponsorStudyNo !== form.value.sponsorStudyNo
+})
 const rows = ref<Application[]>([])
 const selected = ref<Application>()
 const loading = ref(false)
@@ -638,7 +641,7 @@ const submitBatch = async () => {
     )
     batchVisible.value = false
     checkedRows.value = []
-    message.success('已提交，等待 SOP 协调员确认')
+    message.success('已提交，等待 SOP 协调员审批')
     await Promise.all([load(), refreshInbox()])
   } finally {
     batchSaving.value = false
@@ -741,13 +744,13 @@ const submit = async () => {
   try {
     if (!(await formRef.value.validate().catch(() => false))) return
     if (editing.value) {
-      const needsApproval = editing.value.details.blind !== form.value.blind
+      const needsApproval = requiresApproval.value
       await BasApplicationApi.change(editing.value.id, editing.value.revision, form.value)
       visible.value = false
       editing.value = undefined
       form.value = {}
       directorId.value = undefined
-      message.success(needsApproval ? '已提交，等待 SOP 协调员确认涉盲变更' : '变更已保存')
+      message.success(needsApproval ? '已提交变更，等待 SOP 协调员审批' : '变更已保存')
       await Promise.all([load(), refreshInbox()])
       return
     }
@@ -767,7 +770,7 @@ const changedFields = (change: Change) => {
   const display = (field: Field, value: Details[string]) =>
     field.options?.find((option) => option.value === value)?.label || value || '—'
   const result = fields
-    .filter((field) => (change.before[field.key] ?? '') !== (change.after[field.key] ?? ''))
+    .filter((field) => (change.before[field.key] ?? null) !== (change.after[field.key] ?? null))
     .map((field) => ({
       label: field.label,
       before: display(field, change.before[field.key]),
@@ -780,7 +783,7 @@ const changedFields = (change: Change) => {
 }
 
 const changeStatus = (change: Change) => {
-  if (change.decision === 'PENDING') return '待 SOP 确认'
+  if (change.decision === 'PENDING') return '待 SOP 审批'
   if (change.decision === 'REJECTED') return '已拒绝'
   if (change.designationVersion) return '已更新任命书 · V' + change.designationVersion
   return '已更新登记'
@@ -816,8 +819,8 @@ const openInbox = () => {
   return loadInbox()
 }
 
-const handleChange = async (row: Change, action: 'APPROVE' | 'REJECT' | 'ACK') => {
-  if (!canCoordinate.value || handlingIds.value.has(row.id)) return
+const handleChange = async (row: Change, action: BasChangeAction) => {
+  if (!canCoordinate.value || row.decision !== 'PENDING' || handlingIds.value.has(row.id)) return
   let note: string | undefined
   if (action === 'REJECT') {
     const result = await ElMessageBox.prompt('请输入拒绝原因', '拒绝变更', {
@@ -826,8 +829,13 @@ const handleChange = async (row: Change, action: 'APPROVE' | 'REJECT' | 'ACK') =
     }).catch(() => undefined)
     if (!result) return
     note = result.value.trim()
-  } else if (action === 'APPROVE') {
-    const confirmed = await message.confirm('确认通过变更并更新任命书？').then(
+  } else {
+    const sponsorNo = row.after.studyType === 'SA' ? row.after.sponsorStudyNo?.trim() : 'NA'
+    const prompt =
+      row.before.sponsorStudyNo !== row.after.sponsorStudyNo
+        ? `确认通过变更？更新后的任命书将显示申办方项目号 ${sponsorNo}。`
+        : '确认通过变更并更新任命书？'
+    const confirmed = await message.confirm(prompt).then(
       () => true,
       () => false
     )
