@@ -164,61 +164,61 @@ watch(() => props.parentWorkItem.id, loadSubtaskList, { immediate: true })
 </script>
 
 <template>
-  <el-divider v-if="showTitle" content-position="left">子任务</el-divider>
+  <ElDivider v-if="showTitle" content-position="left">子任务</ElDivider>
   <!-- 快速创建 -->
   <div v-if="editable" v-hasPermi="['pms:pm:work-item:create']" class="mb-12px flex gap-8px">
-    <el-input
+    <ElInput
       v-model="newSubtaskName"
       maxlength="100"
       placeholder="输入子任务标题，按回车保存"
       @keyup.enter="handleCreate"
     />
-    <el-button :loading="creating" type="primary" @click="handleCreate">添加</el-button>
+    <ElButton :loading="creating" type="primary" @click="handleCreate">添加</ElButton>
   </div>
   <!-- 子任务列表 -->
-  <el-table v-loading="loading" :data="subtaskList" size="small">
-    <el-table-column label="标题" min-width="240">
+  <ElTable v-loading="loading" :data="subtaskList" size="small">
+    <ElTableColumn label="标题" min-width="240">
       <template #default="scope">
         <div v-if="editingId === scope.row.id" class="flex gap-8px">
-          <el-input
+          <ElInput
             v-model="editingName"
             maxlength="100"
             size="small"
             @keyup.enter="handleRename(scope.row)"
           />
-          <el-button link type="primary" @click="handleRename(scope.row)">保存</el-button>
-          <el-button link @click="editingId = undefined">取消</el-button>
+          <ElButton link type="primary" @click="handleRename(scope.row)">保存</ElButton>
+          <ElButton link @click="editingId = undefined">取消</ElButton>
         </div>
         <span v-else>{{ scope.row.name }}</span
-        ><el-tag v-if="handlerLabel(scope.row)" type="warning" size="small">{{
+        ><ElTag v-if="handlerLabel(scope.row)" type="warning" size="small">{{
           handlerLabel(scope.row)
-        }}</el-tag>
+        }}</ElTag>
       </template>
-    </el-table-column>
-    <el-table-column label="状态" width="138">
+    </ElTableColumn>
+    <ElTableColumn label="状态" width="138">
       <template #default="{ row }">
-        <el-select
+        <ElSelect
           v-if="editable && (admin || me === (row.reviewerId || row.assigneeUserId))"
           :model-value="row.statusId"
           :disabled="!!statusSavingId"
           @change="handleStatusChange(row, $event)"
         >
-          <el-option
+          <ElOption
             v-for="state in statusList"
             :key="state.id"
             :label="state.name"
             :value="state.id"
             :disabled="state.id === row.statusId || !canEnter(row, state, statusList)"
           />
-        </el-select>
+        </ElSelect>
         <span v-else>{{ row.statusName }}</span>
       </template>
-    </el-table-column>
-    <el-table-column label="负责人" prop="assigneeUserName" width="110" />
-    <el-table-column v-if="editable" align="center" label="操作" width="120">
+    </ElTableColumn>
+    <ElTableColumn label="负责人" prop="assigneeUserName" width="110" />
+    <ElTableColumn v-if="editable" align="center" label="操作" width="120">
       <template #default="scope">
-        <el-button link type="primary" @click="startRename(scope.row)">改名</el-button>
-        <el-popconfirm
+        <ElButton link type="primary" @click="startRename(scope.row)">改名</ElButton>
+        <ElPopconfirm
           v-if="admin && scope.row.status === 3"
           cancel-button-text="取消"
           confirm-button-text="确定"
@@ -226,10 +226,10 @@ watch(() => props.parentWorkItem.id, loadSubtaskList, { immediate: true })
           width="280"
           @confirm="handleRecycle(scope.row)"
         >
-          <template #reference><el-button link type="danger">删除</el-button></template>
-        </el-popconfirm>
+          <template #reference><ElButton link type="danger">删除</ElButton></template>
+        </ElPopconfirm>
       </template>
-    </el-table-column>
-  </el-table>
-  <el-empty v-if="!loading && subtaskList.length === 0" :image-size="56" description="暂无子任务" />
+    </ElTableColumn>
+  </ElTable>
+  <ElEmpty v-if="!loading && subtaskList.length === 0" :image-size="56" description="暂无子任务" />
 </template>

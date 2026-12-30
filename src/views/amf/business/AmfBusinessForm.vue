@@ -20,7 +20,7 @@
         <el-input v-model="formData.matrixType" placeholder="请输入基质类型" />
       </el-form-item>
       <el-form-item label="SD">
-        <UserSelectV2 v-model="formData.sd" placeholder="请选择SD" @change="onSdChange" />
+        <UserDialogSelect v-model="formData.sd" placeholder="请选择SD" @change="onSdChange" />
       </el-form-item>
       <el-form-item label="申办方">
         <el-input v-model="formData.sponsor" placeholder="请输入申办方" />
@@ -97,7 +97,7 @@
 <script lang="ts" setup>
 import * as AmfApi from '@/api/amf/index'
 import type { UserVO } from '@/api/system/user'
-import UserSelectV2 from '@/views/system/user/components/user-select-v2.vue'
+import UserDialogSelect from '@/views/system/user/components/dialog-select.vue'
 import type { UploadRawFile } from 'element-plus'
 import { CommonStatusEnum } from '@/utils/constants'
 import { dateShortcuts } from '@/utils/date'

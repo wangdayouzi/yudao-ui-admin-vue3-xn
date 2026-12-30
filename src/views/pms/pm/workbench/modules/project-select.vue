@@ -7,7 +7,7 @@ import { getAllPageItems } from '@/utils'
 
 defineOptions({ name: 'PmsProjectSelect' })
 
-defineProps<{ modelValue?: number }>()
+const props = defineProps<{ modelValue?: number }>()
 const emit = defineEmits<{
   'update:modelValue': [value?: number]
   loaded: [projects: PmsProjectRespVO[]]
@@ -30,12 +30,21 @@ async function getProjectList() {
   emit('loaded', projectList.value)
 }
 
+/** 格式化项目 */
+function format(value?: number) {
+  const id = arguments.length > 0 ? value : props.modelValue
+  return projectList.value.find((item) => item.id === id)?.name ?? ''
+}
+
 /** 初始化 */
 onMounted(getProjectList)
+
+/** 供父组件获取选项的显示文本 */
+defineExpose({ format })
 </script>
 
 <template>
-  <el-select
+  <ElSelect
     :model-value="modelValue"
     class="!w-240px"
     clearable
@@ -43,11 +52,11 @@ onMounted(getProjectList)
     placeholder="项目筛选"
     @change="handleChange"
   >
-    <el-option
+    <ElOption
       v-for="project in projectList"
       :key="project.id"
       :label="project.name"
       :value="project.id"
     />
-  </el-select>
+  </ElSelect>
 </template>

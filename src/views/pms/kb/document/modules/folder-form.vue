@@ -1,145 +1,76 @@
-<template>
-  <Dialog
-    :close-on-click-modal="false"
-    :before-close="beforeClose"
-    @opened="focusName"
-    v-model="dialogVisible"
-    :title="dialogTitle"
-    width="520px"
-  >
-    <el-form
-      @submit.prevent
-      ref="formRef"
-      v-loading="formLoading"
-      :model="formData"
-      :rules="formRules"
-      label-width="100px"
-    >
-      <el-form-item label="文件夹名称" prop="title">
-        <el-input
-          ref="nameInputRef"
-          @keydown.enter="confirmKnowledgeName($event, submitForm)"
-          v-model="formData.title"
-          maxlength="255"
-          placeholder="请输入文件夹名称"
-        />
-      </el-form-item>
-      <el-form-item v-if="formData.parentId === PmsKnowledgeRootId" label="编号规则">
-        <el-select
-          v-model="formData.numberRuleId"
-          clearable
-          placeholder="继承知识库规则"
-          class="w-full"
-        >
-          <el-option
-            v-for="rule in numberRules"
-            :key="rule.id"
-            :value="rule.id!"
-            :label="formatKnowledgeNumberRuleLabel(rule)"
-          />
-        </el-select>
-        <div class="text-12px text-[var(--el-text-color-secondary)]"
-          >此目录及子目录新建文档时自动使用该规则；留空则使用知识库默认规则。</div
-        >
-      </el-form-item>
-    </el-form>
-    <template #footer>
-      <el-button :loading="formLoading" type="primary" @click="submitForm">{{
-        formType === 'create' ? '创建' : '保存'
-      }}</el-button>
-      <el-button :disabled="formLoading" @click="dialogVisible = false">取 消</el-button>
-    </template>
-  </Dialog>
-</template>
-
+<!-- 文件夹新增和编辑表单 -->
 <script lang="ts" setup>
-import { confirmKnowledgeName } from '@/views/pms/kb/utils/interaction'
-import { formatKnowledgeNumberRuleLabel } from '@/views/pms/kb/utils/format'
-import type { InputInstance } from 'element-plus'
-import * as KnowledgeFolderApi from '@/api/pms/kb/content/folder'
-import { getKnowledgeNumberRules, type NumberRuleVO } from '@/api/infra/number-rule'
-import { PmsKnowledgeRootId } from '@/utils/constants/biz-pms-enum'
+import type { FormInstance, FormRules } from 'element-plus'
+
+import type { PmsKnowledgeFolderSaveReqVO } from '@/api/pms/kb/content/folder'
+
+import {
+  createKnowledgeFolder,
+  getKnowledgeFolder,
+  updateKnowledgeFolder
+} from '@/api/pms/kb/content/folder'
+import { PmsKnowledgeRootId } from '@/utils/constants'
 
 defineOptions({ name: 'PmsKnowledgeFolderForm' })
+const emit = defineEmits<{ success: [] }>()
 
-const message = useMessage() // 消息弹窗
-const dialogVisible = ref(false) // 弹窗是否显示
-const dialogTitle = ref('') // 弹窗标题
-const formLoading = ref(false) // 表单提交中
-const formType = ref('') // 表单类型：create - 新增；update - 修改
-const formData = ref(getDefaultFormData()) // 表单数据
-const numberRules = ref<NumberRuleVO[]>([])
-const formRules = reactive({
-  title: [{ required: true, whitespace: true, message: '请输入文件夹名称', trigger: 'blur' }]
-}) // 表单校验规则
-const nameInputRef = ref<InputInstance>()
-function focusName() {
-  nameInputRef.value?.focus()
-}
-function beforeClose(done: () => void) {
-  if (!formLoading.value) done()
-}
-const formRef = ref() // 表单 Ref
-const emit = defineEmits(['success']) // 定义 success 事件，用于操作成功后的回调
+const message = useMessage()
+
+const dialogVisible = ref(false)
+const title = computed(() => `${formData.value.id ? '编辑' : '新建'}文件夹`)
+const formLoading = ref(false)
+const formData = ref<PmsKnowledgeFolderSaveReqVO>(getDefaultFormData())
+const formRules = reactive<FormRules>({
+  title: [{ required: true, message: '请输入文件夹名称', trigger: 'blur' }]
+})
+const formRef = ref<FormInstance>()
 
 /** 打开弹窗 */
-async function open(type: string, libraryId: number, parentId = 0, id?: number) {
+async function open(libraryId: number, parentId = 0, id?: number) {
   dialogVisible.value = true
-  formLoading.value = true
-  dialogTitle.value = type === 'create' ? '新建文件夹' : '编辑文件夹'
-  formType.value = type
   resetForm()
   formData.value.libraryId = libraryId
   formData.value.parentId = parentId
-  try {
-    const [rules, folder] = await Promise.all([
-      getKnowledgeNumberRules(),
-      id ? KnowledgeFolderApi.getKnowledgeFolder(id) : Promise.resolve(undefined)
-    ])
-    numberRules.value = rules
-    if (folder) {
+  if (id) {
+    formData.value.id = id
+    formLoading.value = true
+    try {
+      const folder = await getKnowledgeFolder(id)
       formData.value = {
         id: folder.id,
         libraryId: folder.libraryId,
         parentId: folder.parentId,
-        title: folder.title,
-        numberRuleId: folder.numberRuleId
+        title: folder.title
       }
+    } catch (error) {
+      dialogVisible.value = false
+      throw error
+    } finally {
+      formLoading.value = false
     }
-  } catch {
-    dialogVisible.value = false
-  } finally {
-    formLoading.value = false
-    await nextTick()
-    focusName()
   }
 }
-defineExpose({ open }) // 提供 open 方法，用于打开弹窗
 
 /** 提交表单 */
 async function submitForm() {
-  if (formLoading.value || !formRef.value) return
+  // 校验表单
+  const valid = await formRef.value?.validate(() => undefined)
+  if (!valid) {
+    return
+  }
+  // 提交请求
   formLoading.value = true
   try {
-    formData.value.title = formData.value.title.trim()
-    const valid = await formRef.value.validate().catch(() => false)
-    if (!valid) return
-    // 提交请求
-    if (formType.value === 'create') {
-      await KnowledgeFolderApi.createKnowledgeFolder(
-        formData.value as KnowledgeFolderApi.PmsKnowledgeFolderRespVO
-      )
+    if (!formData.value.id) {
+      await createKnowledgeFolder(formData.value)
       message.success('创建成功')
     } else {
-      await KnowledgeFolderApi.updateKnowledgeFolder(
-        formData.value as KnowledgeFolderApi.PmsKnowledgeFolderRespVO
-      )
+      await updateKnowledgeFolder(formData.value)
       message.success('更新成功')
     }
     dialogVisible.value = false
+    // 发送操作成功的事件
     emit('success')
-  } catch {
-    // 接口错误由统一拦截器提示，保留表单以便修改或重试。
   } finally {
     formLoading.value = false
   }
@@ -152,13 +83,35 @@ function resetForm() {
 }
 
 /** 获得默认表单数据 */
-function getDefaultFormData() {
+function getDefaultFormData(): PmsKnowledgeFolderSaveReqVO {
   return {
-    id: undefined as number | undefined,
+    id: undefined,
     libraryId: 0,
     parentId: PmsKnowledgeRootId,
-    title: '',
-    numberRuleId: undefined as number | undefined
+    title: ''
   }
 }
+
+/** 供父组件打开表单弹窗 */
+defineExpose({ open })
 </script>
+
+<template>
+  <Dialog v-model="dialogVisible" :title="title" width="520px">
+    <ElForm
+      ref="formRef"
+      v-loading="formLoading"
+      :model="formData"
+      :rules="formRules"
+      label-width="100px"
+    >
+      <ElFormItem label="文件夹名称" prop="title">
+        <ElInput v-model="formData.title" maxlength="255" placeholder="请输入文件夹名称" />
+      </ElFormItem>
+    </ElForm>
+    <template #footer>
+      <ElButton :disabled="formLoading" type="primary" @click="submitForm">确 定</ElButton>
+      <ElButton @click="dialogVisible = false">取 消</ElButton>
+    </template>
+  </Dialog>
+</template>

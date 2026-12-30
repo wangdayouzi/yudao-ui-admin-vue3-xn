@@ -86,7 +86,7 @@ onMounted(loadOverview)
 
 <template>
   <section v-loading="loading">
-    <el-card shadow="never" class="mb-16px">
+    <ElCard shadow="never" class="mb-16px">
       <div class="flex items-center justify-between gap-12px">
         <div
           ><strong>任务概况</strong
@@ -96,12 +96,12 @@ onMounted(loadOverview)
               : '按末级任务统计'
           }}</span></div
         >
-        <el-button
+        <ElButton
           type="primary"
           @click="
             push({ name: 'PmsProjectDetail', params: { id: project.id }, query: { tabs: 'task' } })
           "
-          >进入任务看板</el-button
+          >进入任务看板</ElButton
         >
       </div>
       <div class="my-18px grid grid-cols-5 gap-16px max-[900px]:grid-cols-2">
@@ -139,18 +139,18 @@ onMounted(loadOverview)
         <span>管理员 {{ project.adminNames.join('、') || '未设置' }}</span>
         <span>{{ project.memberCount }} 名成员</span>
       </div>
-    </el-card>
+    </ElCard>
     <div class="grid grid-cols-2 gap-16px max-[1050px]:grid-cols-1">
       <FieldSummary :schema="project.fieldSchema" :values="project.fieldValues" scope="project" />
       <!-- 我负责的未完成任务 -->
-      <el-card class="" shadow="never">
+      <ElCard class="" shadow="never">
         <template #header>
           <div class="flex items-center justify-between">
             <span class="font-600">我负责的未完成任务</span>
-            <el-button link type="primary" @click="handleAssignedWorkItems">查看更多</el-button>
+            <ElButton link type="primary" @click="handleAssignedWorkItems">查看更多</ElButton>
           </div>
         </template>
-        <el-empty
+        <ElEmpty
           v-if="overview.assignedWorkItems.length === 0"
           description="暂无待办任务"
           :image-size="64"
@@ -168,24 +168,24 @@ onMounted(loadOverview)
             </div>
           </div>
         </div>
-      </el-card>
+      </ElCard>
       <!-- 项目公告 -->
-      <el-card class="" shadow="never">
+      <ElCard class="" shadow="never">
         <template #header>
           <div class="flex items-center justify-between">
             <span class="font-600">项目公告</span>
-            <el-button v-if="editable" link type="primary" @click="handleAnnouncementConfig">
+            <ElButton v-if="editable" link type="primary" @click="handleAnnouncementConfig">
               <Icon icon="ep:plus" />新建公告
-            </el-button>
+            </ElButton>
           </div>
         </template>
-        <el-empty v-if="!latestAnnouncement" :image-size="64" description="暂无公告" />
+        <ElEmpty v-if="!latestAnnouncement" :image-size="64" description="暂无公告" />
         <template v-else>
           <div class="rounded-4px bg-[var(--el-fill-color-light)] p-18px">
             <div class="flex items-center gap-12px">
-              <el-avatar :size="40">
+              <ElAvatar :size="40">
                 {{ latestAnnouncement.creatorUserName?.slice(0, 1) }}
-              </el-avatar>
+              </ElAvatar>
               <div>
                 <div class="font-600">{{ latestAnnouncement.creatorUserName }}</div>
                 <div class="mt-4px text-12px text-[var(--el-text-color-secondary)]">
@@ -197,11 +197,11 @@ onMounted(loadOverview)
               {{ latestAnnouncement.content }}
             </div>
           </div>
-          <el-button class="mt-12px" link type="primary" @click="handleAnnouncementConfig">
+          <ElButton class="mt-12px" link type="primary" @click="handleAnnouncementConfig">
             查看全部公告
-          </el-button>
+          </ElButton>
         </template>
-      </el-card>
+      </ElCard>
     </div>
   </section>
   <WorkItemDetail ref="workItemDetailRef" @success="loadOverview" />

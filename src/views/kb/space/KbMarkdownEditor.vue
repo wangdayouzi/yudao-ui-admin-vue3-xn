@@ -45,7 +45,7 @@
 import { computed, ref, watch } from 'vue'
 import { refDebounced } from '@vueuse/core'
 import { getImage } from '@/api/kb/document'
-import KnowledgeMarkdownEditor from '@/views/pms/kb/document/KnowledgeMarkdownEditor.vue'
+import KnowledgeMarkdownEditor from './KnowledgeMarkdownEditor.vue'
 import KbMarkdownBody from './KbMarkdownBody.vue'
 
 const props = defineProps<{

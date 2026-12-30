@@ -28,6 +28,6 @@ async function save() {
 </script>
 <template>
   <FlowEditor ref="editor" :project-id="projectId" v-model="rows" />
-  <el-button type="primary" @click="save">保存状态与看板</el-button>
-  <el-button @click="load">重新加载</el-button>
+  <ElButton type="primary" @click="save">保存状态与看板</ElButton>
+  <ElButton @click="load">重新加载</ElButton>
 </template>

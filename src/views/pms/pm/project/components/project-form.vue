@@ -17,13 +17,12 @@ import type { PmsProjectSaveReqVO } from '@/api/pms/pm/project'
 
 import { createProject, getProject, updateProject } from '@/api/pms/pm/project'
 import { PmsProjectLevel, PmsProjectType } from '@/utils/constants'
-import { UserSelectV2 } from '@/views/system/user/components'
+import { UserDialogSelect } from '@/views/system/user/components'
 
 defineOptions({ name: 'PmsProjectForm' })
 const router = useRouter()
 const emit = defineEmits<{ success: [] }>()
 
-const { t } = useI18n()
 const message = useMessage()
 
 const dialogVisible = ref(false)
@@ -160,7 +159,6 @@ async function submitForm() {
         templateVersion: templates.value.find((t) => t.id === formData.value.templateId)?.versionNo,
         taskPlan: formData.value.templateId ? JSON.stringify(plan.value) : undefined
       })
-      message.success(t('common.createSuccess'))
       if (formData.value.templateId)
         void router.push({
           name: 'PmsProjectDetail',
@@ -169,8 +167,8 @@ async function submitForm() {
         })
     } else {
       await updateProject(formData.value)
-      message.success(t('common.updateSuccess'))
     }
+    message.success('操作成功')
     dialogVisible.value = false
     // 发送操作成功的事件
     emit('success')
@@ -207,11 +205,11 @@ defineExpose({ open })
 
 <template>
   <Dialog v-model="dialogVisible" :title="title" width="min(860px,95vw)">
-    <el-tabs v-if="planEnabled" v-model="page" class="project-tabs">
-      <el-tab-pane label="项目信息" name="base" />
-      <el-tab-pane :label="'任务分派（' + plan.length + '）'" name="plan" />
-    </el-tabs>
-    <el-form
+    <ElTabs v-if="planEnabled" v-model="page" class="project-tabs">
+      <ElTabPane label="项目信息" name="base" />
+      <ElTabPane :label="'任务分派（' + plan.length + '）'" name="plan" />
+    </ElTabs>
+    <ElForm
       label-position="top"
       ref="formRef"
       v-loading="formLoading"
@@ -220,58 +218,58 @@ defineExpose({ open })
       class="project-body"
     >
       <div v-show="page === 'base'">
-        <el-form-item v-if="!formData.id" label="项目模板">
-          <el-select
+        <ElFormItem v-if="!formData.id" label="项目模板">
+          <ElSelect
             v-model="formData.templateId"
             filterable
             clearable
             placeholder="空白项目"
             @change="chooseTemplate"
           >
-            <el-option v-for="t in templates" :key="t.id" :label="t.name" :value="t.id" />
-          </el-select>
-        </el-form-item>
+            <ElOption v-for="t in templates" :key="t.id" :label="t.name" :value="t.id" />
+          </ElSelect>
+        </ElFormItem>
 
-        <el-form-item label="项目名称" prop="name">
-          <el-input
+        <ElFormItem label="项目名称" prop="name">
+          <ElInput
             v-model="formData.name"
             clearable
             maxlength="31"
             placeholder="请输入项目名称"
             show-word-limit
           />
-        </el-form-item>
+        </ElFormItem>
         <!-- 项目周期 -->
-        <el-row :gutter="20">
-          <el-col :span="12">
-            <el-form-item
+        <ElRow :gutter="20">
+          <ElCol :span="12">
+            <ElFormItem
               :label="needsStart ? '开始时间（用于计算任务截止日期）' : '开始时间'"
               prop="startTime"
               :required="needsStart"
             >
-              <el-date-picker
+              <ElDatePicker
                 v-model="formData.startTime"
                 class="!w-100%"
                 placeholder="请选择开始时间"
                 type="datetime"
                 value-format="x"
               />
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="截止时间" prop="endTime">
-              <el-date-picker
+            </ElFormItem>
+          </ElCol>
+          <ElCol :span="12">
+            <ElFormItem label="截止时间" prop="endTime">
+              <ElDatePicker
                 v-model="formData.endTime"
                 class="!w-100%"
                 placeholder="请选择截止时间"
                 type="datetime"
                 value-format="x"
               />
-            </el-form-item>
-          </el-col>
-        </el-row>
-        <el-form-item label="项目描述" prop="description">
-          <el-input
+            </ElFormItem>
+          </ElCol>
+        </ElRow>
+        <ElFormItem label="项目描述" prop="description">
+          <ElInput
             v-model="formData.description"
             :rows="2"
             maxlength="500"
@@ -279,62 +277,62 @@ defineExpose({ open })
             show-word-limit
             type="textarea"
           />
-        </el-form-item>
-        <el-form-item
+        </ElFormItem>
+        <ElFormItem
           v-if="!formData.id && !formData.openStatus"
           label="项目成员"
           prop="memberUserIds"
         >
-          <UserSelectV2
+          <UserDialogSelect
             v-model="formData.memberUserIds"
             :multiple="true"
             placeholder="请选择项目成员；创建人会自动加入"
           />
-        </el-form-item>
+        </ElFormItem>
 
         <FieldValues
           v-model="formData.fieldValues"
           :schema="formData.fieldSchema"
           scope="project"
         />
-        <el-collapse
-          ><el-collapse-item title="更多设置 · 可见范围、工时和图标">
+        <ElCollapse
+          ><ElCollapseItem title="更多设置 · 可见范围、工时和图标">
             <!-- 项目权限 -->
-            <el-form-item label="可见范围" prop="openStatus">
-              <el-radio-group v-model="formData.openStatus">
-                <el-radio :value="false">私有：只有项目成员可以查看</el-radio>
-                <el-radio :value="true" :disabled="!!formData.restrictedTasks"
-                  >公开：所有人可查看，只有项目成员可以编辑</el-radio
+            <ElFormItem label="可见范围" prop="openStatus">
+              <ElRadioGroup v-model="formData.openStatus">
+                <ElRadio :value="false">私有：只有项目成员可以查看</ElRadio>
+                <ElRadio :value="true" :disabled="!!formData.restrictedTasks"
+                  >公开：所有人可查看，只有项目成员可以编辑</ElRadio
                 >
-              </el-radio-group>
-            </el-form-item>
-            <el-form-item label="项目选项">
-              <el-checkbox v-model="formData.worklogEnabled">启用工时</el-checkbox>
-              <el-checkbox
+              </ElRadioGroup>
+            </ElFormItem>
+            <ElFormItem label="项目选项">
+              <ElCheckbox v-model="formData.worklogEnabled">启用工时</ElCheckbox>
+              <ElCheckbox
                 v-model="formData.restrictedTasks"
                 @change="
                   (val) => {
                     if (val) formData.openStatus = false
                   }
                 "
-                >成员仅看相关任务</el-checkbox
+                >成员仅看相关任务</ElCheckbox
               >
-            </el-form-item>
-            <el-form-item label="项目图标" prop="icon">
+            </ElFormItem>
+            <ElFormItem label="项目图标" prop="icon">
               <IconSelect v-model="formData.icon" class="!w-100%" />
-            </el-form-item> </el-collapse-item
-        ></el-collapse>
-        <el-form-item v-for="s in fixedStates" :key="s.code" :label="s.name + '处理人'" required
-          ><UserSelectV2
+            </ElFormItem> </ElCollapseItem
+        ></ElCollapse>
+        <ElFormItem v-for="s in fixedStates" :key="s.code" :label="s.name + '处理人'" required
+          ><UserDialogSelect
             :multiple="false"
             v-model="statusHandlers[s.code]"
             :placeholder="s.handlerRole"
-        /></el-form-item>
-        <el-collapse v-if="formData.id || !formData.templateId">
-          <el-collapse-item :title="'自定义字段（' + fieldCount + '）'">
+        /></ElFormItem>
+        <ElCollapse v-if="formData.id || !formData.templateId">
+          <ElCollapseItem :title="'自定义字段（' + fieldCount + '）'">
             <FieldEditor v-model="formData.fieldSchema" />
-          </el-collapse-item>
-        </el-collapse>
+          </ElCollapseItem>
+        </ElCollapse>
       </div>
       <div v-if="planEnabled" v-show="page === 'plan'">
         <p v-if="needsStart" class="text-13px mb-10px">{{
@@ -351,23 +349,23 @@ defineExpose({ open })
           :start="formData.startTime"
           preview
         /> </div
-    ></el-form>
+    ></ElForm>
     <template #footer>
-      <el-button @click="dialogVisible = false">取消</el-button>
-      <el-button v-if="page === 'plan'" @click="page = 'base'">返回项目信息</el-button>
-      <el-button
+      <ElButton @click="dialogVisible = false">取消</ElButton>
+      <ElButton v-if="page === 'plan'" @click="page = 'base'">返回项目信息</ElButton>
+      <ElButton
         v-if="planEnabled && page === 'base' && plan.length"
         type="primary"
         @click="goToPlan"
-        >下一步 · 任务分派（{{ plan.length }}）</el-button
+        >下一步 · 任务分派（{{ plan.length }}）</ElButton
       >
-      <el-button v-else type="primary" :loading="formLoading" @click="submitForm">{{
+      <ElButton v-else type="primary" :loading="formLoading" @click="submitForm">{{
         formData.id
           ? '保存修改'
           : plan.length
             ? '创建项目并生成 ' + plan.length + ' 项任务'
             : '创建项目'
-      }}</el-button>
+      }}</ElButton>
     </template></Dialog
   >
 </template>

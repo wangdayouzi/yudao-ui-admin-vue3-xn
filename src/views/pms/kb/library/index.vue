@@ -1,225 +1,52 @@
-<template>
-  <div class="max-[767px]:hidden"><doc-alert title="【PMS】知识库管理" url="https://doc.iocoder.cn/pms/kb/library/" /></div>
-
-  <ContentWrap>
-    <!-- 搜索 -->
-    <el-form ref="queryFormRef" :inline="true" :model="queryParams" class="-mb-15px">
-      <el-form-item label="知识库名称" prop="name">
-        <el-input
-          v-model="queryParams.name"
-          class="!w-240px max-[767px]:!w-full"
-          clearable
-          placeholder="请输入知识库名称"
-          @keyup.enter="handleQuery"
-        />
-      </el-form-item>
-      <el-form-item>
-        <el-button @click="handleQuery"><Icon icon="ep:search" />搜索</el-button>
-        <el-button @click="resetQuery"><Icon icon="ep:refresh" />重置</el-button>
-        <el-button
-          v-hasPermi="['pms:kb:library:create']"
-          type="primary"
-          @click="openForm('create')"
-        >
-          新建知识库
-        </el-button>
-        <el-button
-          v-hasPermi="['pms:kb:library:update']"
-          plain
-          type="primary"
-          @click="groupFormRef?.open()"
-        >
-          新建分组
-        </el-button>
-        <el-button v-hasPermi="['pms:kb:library:update']" @click="groupManageRef?.open()">
-          管理分组
-        </el-button>
-      </el-form-item>
-    </el-form>
-  </ContentWrap>
-
-  <ContentWrap>
-    <el-tabs v-model="queryParams.groupId" @tab-change="handleGroupQuery">
-      <el-tab-pane
-        v-for="group in groupList"
-        :key="group.id"
-        :label="`${group.name}（${group.libraryCount ?? 0}）`"
-        :name="group.id"
-      />
-    </el-tabs>
-
-    <!-- 列表 -->
-    <el-table v-loading="loading" :data="list" :show-overflow-tooltip="true" class="max-[767px]:!hidden">
-      <el-table-column label="知识库" min-width="260">
-        <template #default="scope">
-          <div class="flex items-center gap-12px">
-            <el-image class="h-44px w-64px rounded" fit="cover" :src="scope.row.coverUrl">
-              <template #error>
-                <div
-                  class="flex h-44px w-64px items-center justify-center bg-[var(--el-fill-color-light)] text-[var(--el-text-color-secondary)]"
-                >
-                  <Icon icon="ep:notebook" />
-                </div>
-              </template>
-            </el-image>
-            <div>
-              <el-link type="primary" @click="openDetail(scope.row.id)">
-                {{ scope.row.name }}
-              </el-link>
-              <div class="text-12px text-[var(--el-text-color-secondary)]">
-                {{ scope.row.description || '暂无简介' }}
-              </div>
-            </div>
-          </div>
-        </template>
-      </el-table-column>
-      <el-table-column align="center" label="可见范围" width="100">
-        <template #default="scope">
-          <el-tag :type="scope.row.openStatus ? 'success' : 'info'">
-            {{ scope.row.openStatus ? '公开' : '私有' }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column align="center" label="成员" prop="memberCount" width="90" />
-      <el-table-column align="center" label="文档数" prop="documentCount" width="90" />
-      <el-table-column align="center" label="文件数" prop="fileCount" width="90" />
-      <el-table-column label="创建人" prop="creatorUserName" width="120" />
-      <el-table-column :formatter="dateTimeColumnFormatter" label="创建时间" prop="createTime" width="180" />
-      <el-table-column align="center" fixed="right" label="是否关注" width="100">
-        <template #default="scope">
-          <el-switch
-            v-model="scope.row.favoriteStatus"
-            @change="handleFavoriteStatusChange(scope.row)"
-          />
-        </template>
-      </el-table-column>
-      <el-table-column align="center" fixed="right" label="操作" width="280">
-        <template #default="scope">
-          <div class="flex items-center justify-center gap-12px">
-            <el-dropdown
-              v-if="scope.row.writeStatus"
-              v-hasPermi="['pms:kb:library:update']"
-              trigger="click"
-              @command="(groupId) => handleMoveGroup(scope.row.id, groupId)"
-            >
-              <el-button class="!m-0" link type="primary">移动分组</el-button>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item
-                    v-for="group in moveTargetGroupList"
-                    :key="group.id"
-                    :command="group.id"
-                  >
-                    {{ group.name }}
-                  </el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
-            <el-button
-              v-if="scope.row.adminStatus"
-              v-hasPermi="['pms:kb:library:update']"
-              class="!m-0"
-              link
-              type="primary"
-              @click="openForm('update', scope.row.id)"
-            >
-              编辑
-            </el-button>
-            <el-button
-              v-if="scope.row.creatorUserId === currentUserId"
-              v-hasPermi="['pms:kb:library:delete']"
-              class="!m-0"
-              link
-              type="danger"
-              @click="handleDelete(scope.row)"
-            >
-              删除
-            </el-button>
-            <el-button
-              v-if="scope.row.exitStatus"
-              class="!m-0"
-              link
-              type="danger"
-              @click="handleExit(scope.row)"
-            >
-              退出
-            </el-button>
-          </div>
-        </template>
-      </el-table-column>
-    </el-table>
-    <div v-loading="loading" class="min-[768px]:hidden">
-      <div v-for="library in list" :key="library.id" class="mb-10px rounded border border-solid border-[var(--el-border-color-lighter)] p-12px">
-        <div class="flex items-start justify-between gap-8px">
-          <el-link type="primary" class="min-w-0 !text-15px" @click="openDetail(library.id)">{{ library.name }}</el-link>
-          <el-tag size="small" :type="library.openStatus ? 'success' : 'info'">{{ library.openStatus ? '公开' : '私有' }}</el-tag>
-        </div>
-        <div class="mt-6px line-clamp-2 text-12px text-[var(--el-text-color-secondary)]">{{ library.description || '暂无简介' }}</div>
-        <div class="mt-10px flex items-center justify-between text-12px text-[var(--el-text-color-secondary)]">
-          <span>文档 {{ library.documentCount || 0 }} · 文件 {{ library.fileCount || 0 }}</span>
-          <el-button link type="primary" @click="openDetail(library.id)">进入知识库</el-button>
-        </div>
-      </div>
-      <el-empty v-if="!loading && !list.length" description="暂无知识库" />
-    </div>
-    <Pagination
-      v-model:limit="queryParams.pageSize"
-      v-model:page="queryParams.pageNo"
-      :total="total"
-      @pagination="getList"
-    />
-  </ContentWrap>
-
-  <!-- 新建或修改知识库 -->
-  <KnowledgeLibraryForm ref="formRef" @success="getList" />
-  <!-- 新建知识库分组 -->
-  <KnowledgeGroupForm ref="groupFormRef" @success="handleGroupsChanged" />
-  <!-- 管理知识库分组 -->
-  <KnowledgeGroupManageDialog ref="groupManageRef" @success="handleGroupsChanged" />
-</template>
-
+<!-- 知识库列表页 -->
 <script lang="ts" setup>
-import { parseId } from '@/utils/id'
+import type { FormInstance } from 'element-plus'
 
-import * as KnowledgeFavoriteApi from '@/api/pms/kb/interaction/favorite'
-import * as KnowledgeLibraryApi from '@/api/pms/kb/library'
-import * as KnowledgeGroupApi from '@/api/pms/kb/library/group'
-import * as KnowledgeLibraryMemberApi from '@/api/pms/kb/library/member'
+import type { PmsKnowledgeLibraryPageReqVO, PmsKnowledgeLibraryRespVO } from '@/api/pms/kb/library'
+import type { PmsKnowledgeGroupRespVO } from '@/api/pms/kb/library/group'
+
+import { createKnowledgeFavorite, deleteKnowledgeFavorite } from '@/api/pms/kb/interaction/favorite'
+import { deleteKnowledgeLibrary, getKnowledgeLibraryPage } from '@/api/pms/kb/library'
+import { getKnowledgeGroupList, moveKnowledgeLibraryToGroup } from '@/api/pms/kb/library/group'
+import { exitKnowledgeLibrary } from '@/api/pms/kb/library/member'
 import { getCurrentUserId } from '@/utils/auth'
 import { dateTimeColumnFormatter } from '@/utils/date'
+import { parseId } from '@/utils'
+import { PmsKnowledgeGroupType, PmsKnowledgeObjectType } from '@/utils/constants'
+
 import KnowledgeLibraryForm from './modules/form.vue'
 import KnowledgeGroupForm from './modules/group-form.vue'
 import KnowledgeGroupManageDialog from './modules/group-manage.vue'
-import { PmsKnowledgeGroupType, PmsKnowledgeObjectType } from '@/utils/constants/biz-pms-enum'
 
 defineOptions({ name: 'PmsKnowledgeLibrary' })
 
-const message = useMessage() // 消息弹窗
-const router = useRouter() // 路由
+const message = useMessage()
+const router = useRouter()
+
 const currentUserId = getCurrentUserId() // 当前登录用户，用于判断创建人级操作
-const loading = ref(true) // 数据加载中
-const total = ref(0) // 数据总数
-const list = ref<KnowledgeLibraryApi.PmsKnowledgeLibraryRespVO[]>([]) // 知识库列表
-const groupList = ref<KnowledgeGroupApi.PmsKnowledgeGroupRespVO[]>([]) // 知识库分组列表
-const queryParams = reactive({
+const loading = ref(true)
+const total = ref(0)
+const list = ref<PmsKnowledgeLibraryRespVO[]>([])
+const groupList = ref<PmsKnowledgeGroupRespVO[]>([])
+const queryParams = reactive<PmsKnowledgeLibraryPageReqVO>({
   pageNo: 1,
   pageSize: 10,
   name: '',
-  groupId: undefined as number | undefined
-}) // 查询参数
-const queryFormRef = ref() // 查询表单 Ref
-const formRef = ref<InstanceType<typeof KnowledgeLibraryForm>>() // 表单 Ref
-const groupFormRef = ref<InstanceType<typeof KnowledgeGroupForm>>() // 分组表单 Ref
-const groupManageRef = ref<InstanceType<typeof KnowledgeGroupManageDialog>>() // 分组管理 Ref
+  groupId: undefined
+})
+const queryFormRef = ref<FormInstance>()
+const formRef = ref<InstanceType<typeof KnowledgeLibraryForm>>()
+const groupFormRef = ref<InstanceType<typeof KnowledgeGroupForm>>()
+const groupManageRef = ref<InstanceType<typeof KnowledgeGroupManageDialog>>()
 const moveTargetGroupList = computed(() =>
   groupList.value.filter((group) => group.type !== PmsKnowledgeGroupType.ALL)
 ) // 可移动到的分组
 
-/** 查询知识库列表 */
-async function getList() {
+/** 刷新列表 */
+async function handleRefresh() {
   loading.value = true
   try {
-    const data = await KnowledgeLibraryApi.getKnowledgeLibraryPage(queryParams)
+    const data = await getKnowledgeLibraryPage(queryParams)
     list.value = data.list
     total.value = data.total
   } finally {
@@ -227,14 +54,14 @@ async function getList() {
   }
 }
 
-/** 搜索按钮操作 */
+/** 搜索列表 */
 function handleQuery() {
   queryParams.pageNo = 1
-  getList()
+  handleRefresh()
 }
 
-/** 重置按钮操作 */
-function resetQuery() {
+/** 重置搜索条件 */
+function handleReset() {
   queryFormRef.value?.resetFields()
   handleQuery()
 }
@@ -245,72 +72,71 @@ function handleGroupQuery(groupId: string | number) {
   handleQuery()
 }
 
-/** 打开知识库表单 */
-function openForm(type: string, id?: number) {
-  formRef.value?.open(type, id)
+/** 新增或编辑知识库 */
+function handleForm(id?: number) {
+  formRef.value?.open(id)
 }
 
-/** 打开知识库详情 */
-function openDetail(id: number) {
-  router.push(`/pms/kb/library/${id}`)
+/** 查看知识库详情 */
+function handleDetail(id: number) {
+  router.push({ name: 'PmsKnowledgeLibraryDetail', params: { libraryId: id } })
 }
 
-/** 删除按钮操作 */
-async function handleDelete(library: KnowledgeLibraryApi.PmsKnowledgeLibraryRespVO) {
+/** 删除知识库 */
+async function handleDelete(library: PmsKnowledgeLibraryRespVO) {
   try {
-    // 删除的二次确认
     await message.delConfirm(`确认删除知识库“${library.name}”吗？`)
-    // 发起删除
-    await KnowledgeLibraryApi.deleteKnowledgeLibrary(library.id)
-    message.success('删除成功')
-    // 刷新列表
-    await getList()
-  } catch {}
+  } catch {
+    return
+  }
+  // 发起删除
+  await deleteKnowledgeLibrary(library.id)
+  message.success('删除成功')
+  // 刷新列表
+  await handleRefresh()
 }
 
-/** 退出按钮操作 */
-async function handleExit(library: KnowledgeLibraryApi.PmsKnowledgeLibraryRespVO) {
+/** 退出知识库 */
+async function handleExit(library: PmsKnowledgeLibraryRespVO) {
   try {
-    // 退出的二次确认
     await message.confirm(`确认退出知识库“${library.name}”吗？退出后将无法访问私有内容。`)
-    // 发起退出
-    await KnowledgeLibraryMemberApi.exitKnowledgeLibrary(library.id)
-    message.success('已退出知识库')
-    // 刷新分组和列表
-    await getGroupList()
-    await getList()
-  } catch {}
+  } catch {
+    return
+  }
+  // 发起退出
+  await exitKnowledgeLibrary(library.id)
+  message.success('已退出知识库')
+  // 刷新分组和列表
+  await getGroupList()
+  await handleRefresh()
 }
 
 /** 修改知识库关注状态 */
-async function handleFavoriteStatusChange(library: KnowledgeLibraryApi.PmsKnowledgeLibraryRespVO) {
+async function handleFavoriteStatusChange(library: PmsKnowledgeLibraryRespVO) {
+  const text = library.favoriteStatus ? '关注' : '取消关注'
   try {
-    // 修改关注状态的二次确认
-    const text = library.favoriteStatus ? '关注' : '取消关注'
     await message.confirm(`确认${text}知识库“${library.name}”吗？`)
     // 发起修改关注状态
     if (library.favoriteStatus) {
-      await KnowledgeFavoriteApi.createKnowledgeFavorite({
+      await createKnowledgeFavorite({
         type: PmsKnowledgeObjectType.LIBRARY,
-        entityId: library.id!
+        entityId: library.id
       })
     } else {
-      await KnowledgeFavoriteApi.deleteKnowledgeFavorite(
-        PmsKnowledgeObjectType.LIBRARY,
-        library.id!
-      )
+      await deleteKnowledgeFavorite(PmsKnowledgeObjectType.LIBRARY, library.id)
     }
-    // 刷新列表
-    await getList()
   } catch {
     // 取消或操作失败后，恢复开关状态
     library.favoriteStatus = !library.favoriteStatus
+    return
   }
+  // 刷新列表
+  await handleRefresh()
 }
 
-/** 查询知识库分组 */
+/** 加载知识库分组 */
 async function getGroupList() {
-  groupList.value = await KnowledgeGroupApi.getKnowledgeGroupList()
+  groupList.value = await getKnowledgeGroupList()
   if (!groupList.value.some((group) => group.id === queryParams.groupId)) {
     queryParams.groupId = groupList.value[0]?.id
   }
@@ -318,22 +144,189 @@ async function getGroupList() {
 
 /** 移动知识库到分组 */
 async function handleMoveGroup(libraryId: number, groupId: number) {
-  await KnowledgeGroupApi.moveKnowledgeLibraryToGroup(libraryId, groupId)
+  await moveKnowledgeLibraryToGroup(libraryId, groupId)
   message.success('移动成功')
   // 刷新分组和列表
   await getGroupList()
-  await getList()
+  await handleRefresh()
 }
 
 /** 分组变化后刷新分组与列表 */
 async function handleGroupsChanged() {
   await getGroupList()
-  await getList()
+  await handleRefresh()
 }
 
 /** 初始化 */
 onMounted(async () => {
   await getGroupList()
-  await getList()
+  await handleRefresh()
 })
 </script>
+
+<template>
+  <DocAlert title="【PMS】知识库管理" url="https://doc.iocoder.cn/pms/kb/library/" />
+
+  <ContentWrap>
+    <!-- 搜索 -->
+    <ElForm ref="queryFormRef" :inline="true" :model="queryParams" class="-mb-15px">
+      <ElFormItem label="知识库名称" prop="name">
+        <ElInput
+          v-model="queryParams.name"
+          class="!w-240px"
+          clearable
+          placeholder="请输入知识库名称"
+          @keyup.enter="handleQuery"
+        />
+      </ElFormItem>
+      <ElFormItem>
+        <ElButton @click="handleQuery"><Icon icon="ep:search" />搜索</ElButton>
+        <ElButton @click="handleReset"><Icon icon="ep:refresh" />重置</ElButton>
+        <ElButton v-hasPermi="['pms:kb:library:create']" type="primary" @click="handleForm()">
+          新建知识库
+        </ElButton>
+        <ElButton
+          v-hasPermi="['pms:kb:library:update']"
+          plain
+          type="primary"
+          @click="groupFormRef?.open()"
+        >
+          新建分组
+        </ElButton>
+        <ElButton v-hasPermi="['pms:kb:library:update']" @click="groupManageRef?.open()">
+          管理分组
+        </ElButton>
+      </ElFormItem>
+    </ElForm>
+  </ContentWrap>
+
+  <ContentWrap>
+    <ElTabs v-model="queryParams.groupId" @tab-change="handleGroupQuery">
+      <ElTabPane
+        v-for="group in groupList"
+        :key="group.id"
+        :label="`${group.name}（${group.libraryCount ?? 0}）`"
+        :name="group.id"
+      />
+    </ElTabs>
+
+    <!-- 列表 -->
+    <ElTable v-loading="loading" :data="list" :show-overflow-tooltip="true">
+      <ElTableColumn label="知识库" min-width="260">
+        <template #default="scope">
+          <div class="flex items-center gap-12px">
+            <ElImage class="h-44px w-64px rounded" fit="cover" :src="scope.row.coverUrl">
+              <template #error>
+                <div
+                  class="flex h-44px w-64px items-center justify-center bg-[var(--el-fill-color-light)] text-[var(--el-text-color-secondary)]"
+                >
+                  <Icon icon="ep:notebook" />
+                </div>
+              </template>
+            </ElImage>
+            <div>
+              <ElLink type="primary" @click="handleDetail(scope.row.id)">
+                {{ scope.row.name }}
+              </ElLink>
+              <div class="text-12px text-[var(--el-text-color-secondary)]">
+                {{ scope.row.description || '暂无简介' }}
+              </div>
+            </div>
+          </div>
+        </template>
+      </ElTableColumn>
+      <ElTableColumn align="center" label="可见范围" width="100">
+        <template #default="scope">
+          <ElTag :type="scope.row.openStatus ? 'success' : 'info'">
+            {{ scope.row.openStatus ? '公开' : '私有' }}
+          </ElTag>
+        </template>
+      </ElTableColumn>
+      <ElTableColumn align="center" label="成员" prop="memberCount" width="90" />
+      <ElTableColumn align="center" label="文档数" prop="documentCount" width="90" />
+      <ElTableColumn align="center" label="文件数" prop="fileCount" width="90" />
+      <ElTableColumn label="创建人" prop="creatorUserName" width="120" />
+      <ElTableColumn
+        :formatter="dateTimeColumnFormatter"
+        label="创建时间"
+        prop="createTime"
+        width="180"
+      />
+      <ElTableColumn align="center" fixed="right" label="是否关注" width="100">
+        <template #default="scope">
+          <ElSwitch
+            v-model="scope.row.favoriteStatus"
+            @change="handleFavoriteStatusChange(scope.row)"
+          />
+        </template>
+      </ElTableColumn>
+      <ElTableColumn align="center" fixed="right" label="操作" width="280">
+        <template #default="scope">
+          <div class="flex items-center justify-center gap-12px">
+            <ElDropdown
+              v-if="scope.row.writeStatus"
+              v-hasPermi="['pms:kb:library:update']"
+              trigger="click"
+              @command="(groupId) => handleMoveGroup(scope.row.id, groupId)"
+            >
+              <ElButton class="!m-0" link type="primary">移动分组</ElButton>
+              <template #dropdown>
+                <ElDropdownMenu>
+                  <ElDropdownItem
+                    v-for="group in moveTargetGroupList"
+                    :key="group.id"
+                    :command="group.id"
+                  >
+                    {{ group.name }}
+                  </ElDropdownItem>
+                </ElDropdownMenu>
+              </template>
+            </ElDropdown>
+            <ElButton
+              v-if="scope.row.adminStatus"
+              v-hasPermi="['pms:kb:library:update']"
+              class="!m-0"
+              link
+              type="primary"
+              @click="handleForm(scope.row.id)"
+            >
+              编辑
+            </ElButton>
+            <ElButton
+              v-if="scope.row.creatorUserId === currentUserId"
+              v-hasPermi="['pms:kb:library:delete']"
+              class="!m-0"
+              link
+              type="danger"
+              @click="handleDelete(scope.row)"
+            >
+              删除
+            </ElButton>
+            <ElButton
+              v-if="scope.row.exitStatus"
+              class="!m-0"
+              link
+              type="danger"
+              @click="handleExit(scope.row)"
+            >
+              退出
+            </ElButton>
+          </div>
+        </template>
+      </ElTableColumn>
+    </ElTable>
+    <Pagination
+      v-model:limit="queryParams.pageSize"
+      v-model:page="queryParams.pageNo"
+      :total="total"
+      @pagination="handleRefresh"
+    />
+  </ContentWrap>
+
+  <!-- 新建或修改知识库 -->
+  <KnowledgeLibraryForm ref="formRef" @success="handleRefresh" />
+  <!-- 新建知识库分组 -->
+  <KnowledgeGroupForm ref="groupFormRef" @success="handleGroupsChanged" />
+  <!-- 管理知识库分组 -->
+  <KnowledgeGroupManageDialog ref="groupManageRef" @success="handleGroupsChanged" />
+</template>

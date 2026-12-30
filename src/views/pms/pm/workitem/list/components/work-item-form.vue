@@ -270,7 +270,7 @@ defineExpose({ open, copy })
     :title="parentName ? '添加子任务' : creationProject ? title + ' · ' + creationProject : title"
     width="min(740px,94vw)"
   >
-    <el-form
+    <ElForm
       ref="formRef"
       v-loading="formLoading"
       :model="formData"
@@ -279,40 +279,41 @@ defineExpose({ open, copy })
       class="task-sheet"
     >
       <div v-if="parentName" class="mb-16px text-13px text-gray-500">父任务　{{ parentName }}</div>
-      <el-form-item :label="`${workItemTypeName}标题`" prop="name">
-        <el-input
+      <ElFormItem :label="`${workItemTypeName}标题`" prop="name">
+        <ElInput
           v-model="formData.name"
           maxlength="100"
           :placeholder="`请输入${workItemTypeName}标题`"
         />
-      </el-form-item>
-      <el-row :gutter="20">
-        <el-col :span="12">
-          <el-form-item label="优先级" prop="priority">
-            <el-select v-model="formData.priority" class="!w-100%">
-              <el-option
+      </ElFormItem>
+      <ElRow :gutter="20">
+        <ElCol :span="12">
+          <ElFormItem label="优先级" prop="priority">
+            <ElSelect v-model="formData.priority" class="!w-100%">
+              <ElOption
                 v-for="option in getIntDictOptions(DICT_TYPE.PMS_WORK_ITEM_PRIORITY)"
                 :key="option.value"
                 :label="option.label"
                 :value="option.value"
               />
-            </el-select>
-          </el-form-item>
-        </el-col>
-        <el-col :span="12">
-          <el-form-item label="负责人" prop="assigneeUserId">
+            </ElSelect>
+          </ElFormItem>
+        </ElCol>
+        <ElCol :span="12">
+          <ElFormItem label="负责人" prop="assigneeUserId">
             <ProjectMemberSelect
               v-model="formData.assigneeUserId"
+              disable-inactive
               class="!w-100%"
               :project-id="projectId"
             />
-          </el-form-item>
-        </el-col>
-      </el-row>
-      <el-row :gutter="20">
-        <el-col :span="12">
-          <el-form-item label="开始时间" prop="startTime">
-            <el-date-picker
+          </ElFormItem>
+        </ElCol>
+      </ElRow>
+      <ElRow :gutter="20">
+        <ElCol :span="12">
+          <ElFormItem label="开始时间" prop="startTime">
+            <ElDatePicker
               v-model="formData.startTime"
               class="!w-100%"
               clearable
@@ -320,11 +321,11 @@ defineExpose({ open, copy })
               type="datetime"
               value-format="x"
             />
-          </el-form-item>
-        </el-col>
-        <el-col :span="12">
-          <el-form-item label="截止时间" prop="endTime">
-            <el-date-picker
+          </ElFormItem>
+        </ElCol>
+        <ElCol :span="12">
+          <ElFormItem label="截止时间" prop="endTime">
+            <ElDatePicker
               v-model="formData.endTime"
               class="!w-100%"
               clearable
@@ -332,35 +333,35 @@ defineExpose({ open, copy })
               type="datetime"
               value-format="x"
             />
-          </el-form-item>
-        </el-col>
-      </el-row>
-      <el-form-item v-if="delayed" label="改期原因" required>
-        <el-input
+          </ElFormItem>
+        </ElCol>
+      </ElRow>
+      <ElFormItem v-if="delayed" label="改期原因" required>
+        <ElInput
           v-model="formData.reason"
           maxlength="500"
           placeholder="请说明延后或取消截止日期的原因"
         />
-      </el-form-item>
-      <el-form-item label="任务说明">
+      </ElFormItem>
+      <ElFormItem label="任务说明">
         <template #label
           ><div class="flex items-center justify-between"
             >任务说明
-            <el-button v-if="!rich" link type="primary" @click="editRich"
-              >富文本编辑</el-button
+            <ElButton v-if="!rich" link type="primary" @click="editRich"
+              >富文本编辑</ElButton
             ></div
           ></template
         >
         <Editor v-if="rich" v-model="formData.description" height="180px" />
-        <el-input
+        <ElInput
           v-else
           v-model="note"
           type="textarea"
           :autosize="{ minRows: 2, maxRows: 5 }"
           placeholder="补充工作内容或注意事项（选填）"
         />
-      </el-form-item>
-      <el-button
+      </ElFormItem>
+      <ElButton
         v-if="
           fieldAdmin &&
           selectableFields.length &&
@@ -371,21 +372,21 @@ defineExpose({ open, copy })
         type="primary"
         class="mb-14px"
         @click="chooseFields = true"
-        >＋ 添加业务字段</el-button
+        >＋ 添加业务字段</ElButton
       >
-      <el-form-item v-else-if="fieldAdmin && selectableFields.length" label="适用业务字段">
-        <el-select
+      <ElFormItem v-else-if="fieldAdmin && selectableFields.length" label="适用业务字段">
+        <ElSelect
           placeholder="选择需要填写的业务信息"
           multiple
           :model-value="JSON.parse(formData.fieldKeys || '[]')"
           @update:model-value="formData.fieldKeys = JSON.stringify($event)"
         >
-          <el-option
+          <ElOption
             v-for="f in selectableFields"
             :key="f.id"
             :label="f.name"
-            :value="f.id" /></el-select
-      ></el-form-item>
+            :value="f.id" /></ElSelect
+      ></ElFormItem>
       <FieldValues
         v-model="formData.fieldValues"
         :schema="fieldSchema"
@@ -394,22 +395,22 @@ defineExpose({ open, copy })
         :stage="formData.id ? 'edit' : 'create'"
       />
 
-      <el-form-item v-if="!formData.id" label="附件">
-        <el-upload
+      <ElFormItem v-if="!formData.id" label="附件">
+        <ElUpload
           multiple
           :auto-upload="false"
           v-model:file-list="pending"
           :disabled="formLoading"
         >
-          <el-button plain>选择文件</el-button>
+          <ElButton plain>选择文件</ElButton>
           <template #tip
             ><small>{{
               created ? '任务已保存，仅重试下列附件' : '可选，每份最多 20 MiB'
             }}</small></template
           >
-        </el-upload>
-      </el-form-item>
-      <el-form-item
+        </ElUpload>
+      </ElFormItem>
+      <ElFormItem
         v-for="state in handlerStates"
         :key="state.flowKey"
         :label="state.name + '处理人'"
@@ -422,9 +423,9 @@ defineExpose({ open, copy })
           placeholder="进入该状态时转交给此人"
           clearable
         />
-      </el-form-item>
-      <el-collapse v-model="expanded">
-        <el-collapse-item
+      </ElFormItem>
+      <ElCollapse v-model="expanded">
+        <ElCollapseItem
           name="extra"
           :title="
             worklogEnabled
@@ -432,19 +433,19 @@ defineExpose({ open, copy })
               : '更多设置 · 分类、参与人与任务关系'
           "
         >
-          <el-row :gutter="20">
-            <el-col :span="12">
-              <el-form-item label="任务分类" prop="iterationId">
+          <ElRow :gutter="20">
+            <ElCol :span="12">
+              <ElFormItem label="任务分类" prop="iterationId">
                 <IterationSelect
                   v-model="formData.iterationId"
                   placeholder="选择任务分类（选填）"
                   class="!w-100%"
                   :project-id="projectId"
                 />
-              </el-form-item>
-            </el-col>
-            <el-col :span="12">
-              <el-form-item v-if="!parentName" label="父任务" prop="parentId">
+              </ElFormItem>
+            </ElCol>
+            <ElCol :span="12">
+              <ElFormItem v-if="!parentName" label="父任务" prop="parentId">
                 <WorkItemSelect
                   v-model="formData.parentId"
                   class="!w-100%"
@@ -453,15 +454,15 @@ defineExpose({ open, copy })
                   :project-id="projectId"
                   :type="type"
                 />
-              </el-form-item>
-            </el-col>
-          </el-row>
-          <el-row
+              </ElFormItem>
+            </ElCol>
+          </ElRow>
+          <ElRow
             v-if="projectType === PmsProjectType.AGILE && type !== PmsWorkItemType.REQUIREMENT"
             :gutter="20"
           >
-            <el-col :span="12">
-              <el-form-item label="关联需求" prop="relatedRequirementId">
+            <ElCol :span="12">
+              <ElFormItem label="关联需求" prop="relatedRequirementId">
                 <WorkItemSelect
                   v-model="formData.relatedRequirementId"
                   class="!w-100%"
@@ -469,109 +470,110 @@ defineExpose({ open, copy })
                   :project-id="projectId"
                   :type="PmsWorkItemType.REQUIREMENT"
                 />
-              </el-form-item>
-            </el-col>
-            <el-col v-if="type === PmsWorkItemType.DEFECT" :span="12">
-              <el-form-item label="缺陷类型" prop="defectType">
-                <el-select v-model="formData.defectType" class="!w-100%">
-                  <el-option
+              </ElFormItem>
+            </ElCol>
+            <ElCol v-if="type === PmsWorkItemType.DEFECT" :span="12">
+              <ElFormItem label="缺陷类型" prop="defectType">
+                <ElSelect v-model="formData.defectType" class="!w-100%">
+                  <ElOption
                     v-for="option in getIntDictOptions(DICT_TYPE.PMS_WORK_ITEM_DEFECT_TYPE)"
                     :key="option.value"
                     :label="option.label"
                     :value="option.value"
                   />
-                </el-select>
-              </el-form-item>
-            </el-col>
-          </el-row>
-          <el-row v-if="worklogEnabled || formData.id" :gutter="20">
-            <el-col v-if="worklogEnabled" :span="12">
-              <el-form-item label="预估工时" prop="estimatedHours">
-                <el-input-number
+                </ElSelect>
+              </ElFormItem>
+            </ElCol>
+          </ElRow>
+          <ElRow v-if="worklogEnabled || formData.id" :gutter="20">
+            <ElCol v-if="worklogEnabled" :span="12">
+              <ElFormItem label="预估工时" prop="estimatedHours">
+                <ElInputNumber
                   v-model="formData.estimatedHours"
                   class="!w-100%"
                   :min="0"
                   placeholder="请输入预估工时"
                 />
-              </el-form-item>
-            </el-col>
-          </el-row>
-          <el-form-item label="参与人" prop="memberUserIds">
+              </ElFormItem>
+            </ElCol>
+          </ElRow>
+          <ElFormItem label="参与人" prop="memberUserIds">
             <ProjectMemberSelect
               v-model="formData.memberUserIds"
+              disable-inactive
               class="!w-100%"
               multiple
               :project-id="projectId"
             />
-          </el-form-item>
-          <el-form-item label="标签" prop="labelIds">
+          </ElFormItem>
+          <ElFormItem label="标签" prop="labelIds">
             <div class="flex w-100% gap-8px">
               <WorkItemLabelSelect
                 ref="labelSelectRef"
                 v-model="formData.labelIds"
                 class="flex-1"
               />
-              <el-button @click="labelManageRef?.open()">标签管理</el-button>
+              <ElButton @click="labelManageRef?.open()">标签管理</ElButton>
             </div>
-          </el-form-item>
+          </ElFormItem>
           <template v-if="!formData.id">
-            <el-form-item v-if="!formData.parentId" label="子任务">
+            <ElFormItem v-if="!formData.parentId" label="子任务">
               <div class="flex w-100% flex-col gap-8px">
                 <div
                   v-for="(_, index) in formData.childWorkItemNames"
                   :key="index"
                   class="flex items-center gap-8px"
                 >
-                  <el-input
+                  <ElInput
                     v-model="formData.childWorkItemNames![index]"
                     maxlength="100"
                     placeholder="请输入子任务标题"
                   />
-                  <el-button
+                  <ElButton
                     link
                     type="danger"
                     @click="formData.childWorkItemNames?.splice(index, 1)"
                   >
                     删除
-                  </el-button>
+                  </ElButton>
                 </div>
-                <el-button class="!w-fit" plain @click="formData.childWorkItemNames?.push('')">
+                <ElButton class="!w-fit" plain @click="formData.childWorkItemNames?.push('')">
                   <Icon class="mr-4px" icon="ep:plus" />添加子任务
-                </el-button>
+                </ElButton>
               </div>
-            </el-form-item>
-            <el-row v-if="worklogEnabled" :gutter="20">
-              <el-col :span="12">
-                <el-form-item label="实际投入" prop="actualHours">
-                  <el-input-number
+            </ElFormItem>
+            <ElRow v-if="worklogEnabled" :gutter="20">
+              <ElCol :span="12">
+                <ElFormItem label="实际投入" prop="actualHours">
+                  <ElInputNumber
                     v-model="formData.actualHours"
                     class="!w-100%"
                     :min="1"
                     placeholder="请输入实际投入工时"
                   />
-                </el-form-item>
-              </el-col>
-              <el-col :span="12">
-                <el-form-item label="剩余工时" prop="remainingHours">
-                  <el-input-number
+                </ElFormItem>
+              </ElCol>
+              <ElCol :span="12">
+                <ElFormItem label="剩余工时" prop="remainingHours">
+                  <ElInputNumber
                     v-model="formData.remainingHours"
                     class="!w-100%"
                     :min="0"
                     placeholder="请输入剩余工时"
                   />
-                </el-form-item>
-              </el-col>
-            </el-row>
+                </ElFormItem>
+              </ElCol>
+            </ElRow>
           </template>
-        </el-collapse-item>
-      </el-collapse>
-    </el-form>
+        </ElCollapseItem>
+      </ElCollapse>
+    </ElForm>
 
     <template #footer>
-      <el-button @click="dialogVisible = false">取消</el-button>
-      <el-button type="primary" :loading="formLoading" @click="submitForm">{{
+      <ElButton @click="dialogVisible = false">取消</ElButton>
+      <ElButton type="primary" :loading="formLoading" @click="submitForm">{{
         formData.id ? '保存修改' : '创建任务'
-      }}</el-button>
+      }}</ElButton>
     </template>
   </Dialog>
 

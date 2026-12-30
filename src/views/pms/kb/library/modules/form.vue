@@ -1,8 +1,200 @@
+<!-- 知识库新增和编辑表单 -->
+<script lang="ts" setup>
+import type { FormInstance, FormRules } from 'element-plus'
+
+import type { PmsKnowledgeLibrarySaveReqVO } from '@/api/pms/kb/library'
+import type { PmsKnowledgeLibraryTemplateRespVO } from '@/api/pms/kb/library/template'
+
+import {
+  createKnowledgeLibrary,
+  getKnowledgeLibrary,
+  updateKnowledgeLibrary
+} from '@/api/pms/kb/library'
+import { getSimpleKnowledgeLibraryTemplateList } from '@/api/pms/kb/library/template'
+import { getCurrentUserId } from '@/utils/auth'
+import { UserDialogSelect } from '@/views/system/user/components'
+
+import { KnowledgeMemberForm } from '../components'
+
+/** 知识库表单数据：编辑时带上响应中的创建人，用于判断可见范围是否可改 */
+type KnowledgeLibraryFormData = PmsKnowledgeLibrarySaveReqVO & { creatorUserId?: number }
+
+defineOptions({ name: 'PmsKnowledgeLibraryForm' })
+const emit = defineEmits<{ success: [] }>()
+
+const message = useMessage()
+
+const dialogVisible = ref(false)
+const templateSelecting = ref(false)
+const title = computed(() => {
+  if (templateSelecting.value) {
+    return '选择知识库模板'
+  }
+  return formData.value.id ? '编辑知识库' : '新建知识库'
+})
+const formLoading = ref(false)
+const templateLoading = ref(false)
+const templateList = ref<PmsKnowledgeLibraryTemplateRespVO[]>([])
+const selectedTemplateId = ref(0) // 0 表示空白知识库
+const formData = ref<KnowledgeLibraryFormData>(getDefaultFormData())
+const currentUserId = getCurrentUserId() // 创建人用户编号，不能重复加入初始成员
+const initialAdminUserIds = ref<number[]>([]) // 创建时的初始管理员
+const initialMemberUserIds = ref<number[]>([]) // 创建时的普通成员
+const formRules = reactive<FormRules>({
+  name: [{ required: true, message: '请输入知识库名称', trigger: 'blur' }],
+  openStatus: [{ required: true, message: '请选择可见范围', trigger: 'change' }]
+})
+const formRef = ref<FormInstance>()
+const memberFormRef = ref<InstanceType<typeof KnowledgeMemberForm>>()
+const selectedTemplate = computed(() =>
+  templateList.value.find((template) => template.id === selectedTemplateId.value)
+)
+
+/** 打开表单 */
+async function open(id?: number) {
+  dialogVisible.value = true
+  templateSelecting.value = !id
+  selectedTemplateId.value = 0
+  resetForm()
+  if (!id) {
+    await getTemplateList()
+  } else {
+    formData.value.id = id
+    formLoading.value = true
+    try {
+      formData.value = {
+        ...(await getKnowledgeLibrary(id)),
+        adminUserIds: [],
+        memberUserIds: [],
+        templateId: undefined
+      }
+    } catch (error) {
+      dialogVisible.value = false
+      throw error
+    } finally {
+      formLoading.value = false
+    }
+  }
+}
+
+/** 加载知识库模板 */
+async function getTemplateList() {
+  templateLoading.value = true
+  try {
+    templateList.value = await getSimpleKnowledgeLibraryTemplateList()
+  } finally {
+    templateLoading.value = false
+  }
+}
+
+/** 进入知识库基本信息表单 */
+function handleTemplateNext() {
+  formData.value = selectedTemplate.value
+    ? {
+        ...getDefaultFormData(),
+        name: selectedTemplate.value.name,
+        description: selectedTemplate.value.description,
+        coverUrl: selectedTemplate.value.coverUrl,
+        templateId: selectedTemplateId.value
+      }
+    : getDefaultFormData()
+  resetInitialMembers()
+  templateSelecting.value = false
+  nextTick(() => formRef.value?.clearValidate())
+}
+
+/** 返回知识库模板选择 */
+function handleTemplateBack() {
+  templateSelecting.value = true
+}
+
+/** 重置创建时的初始成员 */
+function resetInitialMembers() {
+  initialAdminUserIds.value = []
+  initialMemberUserIds.value = []
+}
+
+/** 校验初始管理员和普通成员不能重复 */
+function validateInitialMembers() {
+  const memberUserIdSet = new Set(initialMemberUserIds.value)
+  return !initialAdminUserIds.value.some((userId) => memberUserIdSet.has(userId))
+}
+
+/** 打开知识库成员表单 */
+function handleMemberForm() {
+  if (!formData.value.id) {
+    return
+  }
+  memberFormRef.value?.open(formData.value.id)
+}
+
+/** 处理知识库成员更新成功 */
+function handleMemberSuccess() {
+  emit('success')
+}
+
+/** 提交表单 */
+async function submitForm() {
+  // 校验表单
+  const valid = await formRef.value?.validate(() => undefined)
+  if (!valid) {
+    return
+  }
+  if (!formData.value.id && !validateInitialMembers()) {
+    message.warning('同一用户不能同时设置为初始管理员和普通成员')
+    return
+  }
+  // 提交请求
+  formLoading.value = true
+  try {
+    if (!formData.value.id) {
+      await createKnowledgeLibrary({
+        ...formData.value,
+        adminUserIds: [...initialAdminUserIds.value],
+        memberUserIds: [...initialMemberUserIds.value]
+      })
+    } else {
+      await updateKnowledgeLibrary(formData.value)
+    }
+    message.success('操作成功')
+    dialogVisible.value = false
+    // 发送操作成功的事件
+    emit('success')
+  } finally {
+    formLoading.value = false
+  }
+}
+
+/** 重置表单 */
+function resetForm() {
+  formData.value = getDefaultFormData()
+  resetInitialMembers()
+  formRef.value?.resetFields()
+}
+
+/** 获得默认表单数据 */
+function getDefaultFormData(): PmsKnowledgeLibrarySaveReqVO {
+  return {
+    id: undefined,
+    name: '',
+    description: '',
+    openStatus: false,
+    coverUrl: undefined,
+    adminUserIds: [],
+    memberUserIds: [],
+    templateId: undefined
+  }
+}
+
+/** 供父组件打开表单弹窗 */
+defineExpose({ open })
+</script>
+
 <template>
-  <Dialog v-model="dialogVisible" :title="dialogTitle" width="680px">
+  <Dialog v-model="dialogVisible" :title="title" width="680px">
     <!-- 知识库模板选择 -->
     <div
-      v-if="formType === 'create' && templateSelecting"
+      v-if="!formData.id && templateSelecting"
       v-loading="templateLoading"
       class="grid min-h-420px grid-cols-2 gap-16px"
     >
@@ -41,7 +233,7 @@
           type="button"
           @click="selectedTemplateId = template.id"
         >
-          <el-image
+          <ElImage
             v-if="template.coverUrl"
             class="h-48px w-54px shrink-0 overflow-hidden rounded-[var(--el-border-radius-base)]"
             fit="cover"
@@ -67,7 +259,7 @@
             <div
               class="h-48px w-54px flex shrink-0 items-center justify-center overflow-hidden rounded-[var(--el-border-radius-base)] bg-[var(--el-color-primary-light-9)] text-22px text-[var(--el-color-primary)]"
             >
-              <el-image
+              <ElImage
                 v-if="selectedTemplate.coverUrl"
                 class="h-full w-full"
                 fit="cover"
@@ -82,7 +274,7 @@
               </div>
             </div>
           </div>
-          <el-scrollbar class="mt-20px" height="320px">
+          <ElScrollbar class="mt-20px" height="320px">
             <div
               v-for="document in selectedTemplate.documents ?? []"
               :key="document.title"
@@ -91,7 +283,7 @@
               <Icon icon="ep:document" />
               <span>{{ document.title }}</span>
             </div>
-          </el-scrollbar>
+          </ElScrollbar>
         </template>
         <div
           v-else
@@ -107,30 +299,27 @@
     </div>
 
     <!-- 知识库基础信息 -->
-    <el-form
+    <ElForm
       v-else
-      @submit.prevent
       ref="formRef"
       v-loading="formLoading"
       :model="formData"
       :rules="formRules"
       label-width="100px"
     >
-      <el-form-item label="知识库名称" prop="name">
-        <el-input
-          ref="nameInputRef"
-          @keydown.enter="confirmKnowledgeName($event, submitForm)"
+      <ElFormItem label="知识库名称" prop="name">
+        <ElInput
           v-model="formData.name"
           maxlength="50"
           placeholder="请输入知识库名称"
           show-word-limit
         />
-      </el-form-item>
-      <el-form-item label="知识库封面" prop="coverUrl">
-        <ImageUpload v-model="formData.coverUrl" :max-number="1" />
-      </el-form-item>
-      <el-form-item label="知识库简介" prop="description">
-        <el-input
+      </ElFormItem>
+      <ElFormItem label="知识库封面" prop="coverUrl">
+        <ImageUpload v-model="formData.coverUrl" />
+      </ElFormItem>
+      <ElFormItem label="知识库简介" prop="description">
+        <ElInput
           v-model="formData.description"
           :rows="4"
           maxlength="300"
@@ -138,42 +327,18 @@
           show-word-limit
           type="textarea"
         />
-      </el-form-item>
-      <el-form-item label="默认编号规则">
-        <el-select
-          v-model="formData.numberRuleId"
-          clearable
-          placeholder="未配置时根目录不能创建文档"
-          class="w-full"
-        >
-          <el-option
-            v-for="rule in numberRules"
-            :key="rule.id"
-            :value="rule.id!"
-            :label="formatKnowledgeNumberRuleLabel(rule)"
-          />
-        </el-select>
-        <div class="text-12px text-[var(--el-text-color-secondary)]"
-          >新建文档保存时自动按此规则生成编号；一级目录可单独覆盖。</div
-        >
-        <div
-          v-if="formType === 'create' && formData.templateId"
-          class="text-12px text-[var(--el-color-warning)]"
-        >
-          使用模板时需要选择默认编号规则，模板文档创建后自动编号。
-        </div>
-      </el-form-item>
-      <el-form-item label="可见范围" prop="openStatus">
-        <el-radio-group
+      </ElFormItem>
+      <ElFormItem label="可见范围" prop="openStatus">
+        <ElRadioGroup
           v-model="formData.openStatus"
-          :disabled="formType === 'update' && formData.creatorUserId !== currentUserId"
+          :disabled="!!formData.id && formData.creatorUserId !== currentUserId"
         >
-          <el-radio :value="false">私有：只有知识库成员可以查看</el-radio>
-          <el-radio :value="true">公开：所有人可以查看，成员可以协作</el-radio>
-        </el-radio-group>
-      </el-form-item>
-      <el-form-item v-if="formType === 'create'" label="初始管理员">
-        <UserSelectV2
+          <ElRadio :value="false">私有：只有知识库成员可以查看</ElRadio>
+          <ElRadio :value="true">公开：所有人可以查看，成员可以协作</ElRadio>
+        </ElRadioGroup>
+      </ElFormItem>
+      <ElFormItem v-if="!formData.id" label="初始管理员">
+        <UserDialogSelect
           v-model="initialAdminUserIds"
           :disabled-ids="[currentUserId]"
           :multiple="true"
@@ -182,9 +347,9 @@
         <div class="mt-4px text-12px text-[var(--el-text-color-secondary)]">
           可管理知识库信息和成员；创建人由系统自动加入
         </div>
-      </el-form-item>
-      <el-form-item v-if="formType === 'create'" label="普通成员">
-        <UserSelectV2
+      </ElFormItem>
+      <ElFormItem v-if="!formData.id" label="普通成员">
+        <UserDialogSelect
           v-model="initialMemberUserIds"
           :disabled-ids="[currentUserId]"
           :multiple="true"
@@ -193,40 +358,34 @@
         <div class="mt-4px text-12px text-[var(--el-text-color-secondary)]">
           可参与内容协作，具体能力受文档权限控制
         </div>
-      </el-form-item>
-    </el-form>
+      </ElFormItem>
+    </ElForm>
     <template #footer>
       <div class="flex items-center justify-between">
-        <el-button
-          v-if="formType === 'update'"
+        <ElButton
+          v-if="!!formData.id"
           v-hasPermi="['pms:kb:library:update']"
-          @click="openMemberForm"
+          @click="handleMemberForm"
         >
           成员管理
-        </el-button>
+        </ElButton>
         <span v-else></span>
         <div>
-          <el-button
-            v-if="formType === 'create' && templateSelecting"
+          <ElButton
+            v-if="!formData.id && templateSelecting"
             :disabled="templateLoading"
             type="primary"
             @click="handleTemplateNext"
           >
             下一步
-          </el-button>
+          </ElButton>
           <template v-else>
-            <el-button
-              v-if="formType === 'create'"
-              :disabled="formLoading"
-              @click="handleTemplateBack"
-            >
+            <ElButton v-if="!formData.id" :disabled="formLoading" @click="handleTemplateBack">
               上一步
-            </el-button>
-            <el-button :disabled="formLoading" type="primary" @click="submitForm">
-              确 定
-            </el-button>
+            </ElButton>
+            <ElButton :disabled="formLoading" type="primary" @click="submitForm"> 确 定 </ElButton>
           </template>
-          <el-button @click="dialogVisible = false">取 消</el-button>
+          <ElButton @click="dialogVisible = false">取 消</ElButton>
         </div>
       </div>
     </template>
@@ -235,190 +394,3 @@
   <!-- 知识库成员管理 -->
   <KnowledgeMemberForm ref="memberFormRef" @success="handleMemberSuccess" />
 </template>
-
-<script lang="ts" setup>
-import { confirmKnowledgeName } from '@/views/pms/kb/utils/interaction'
-import { formatKnowledgeNumberRuleLabel } from '@/views/pms/kb/utils/format'
-import * as KnowledgeTemplateApi from '@/api/pms/kb/library/template'
-import * as KnowledgeLibraryApi from '@/api/pms/kb/library'
-import { getKnowledgeNumberRules, type NumberRuleVO } from '@/api/infra/number-rule'
-import { getCurrentUserId } from '@/utils/auth'
-import UserSelectV2 from '@/views/system/user/components/user-select-v2.vue'
-import type { FormRules } from 'element-plus'
-import KnowledgeMemberForm from '../components/member-form.vue'
-
-defineOptions({ name: 'PmsKnowledgeLibraryForm' })
-
-const { t } = useI18n() // 国际化
-const message = useMessage() // 消息弹窗
-const dialogVisible = ref(false) // 弹窗是否显示
-const dialogTitle = ref('') // 弹窗标题
-const formLoading = ref(false) // 表单提交中
-const formType = ref('') // 表单类型：create - 新增；update - 修改
-const templateSelecting = ref(false) // 是否正在选择知识库模板
-const templateLoading = ref(false) // 模板加载中
-const templateList = ref<KnowledgeTemplateApi.PmsKnowledgeLibraryTemplateRespVO[]>([]) // 知识库模板列表
-const numberRules = ref<NumberRuleVO[]>([])
-const selectedTemplateId = ref(0) // 0 表示空白知识库
-const formData = ref<KnowledgeLibraryApi.PmsKnowledgeLibrarySaveReqVO & { creatorUserId?: number }>(getDefaultFormData()) // 表单数据
-const currentUserId = getCurrentUserId() // 创建人用户编号，不能重复加入初始成员
-const initialAdminUserIds = ref<number[]>([]) // 创建时的初始管理员
-const initialMemberUserIds = ref<number[]>([]) // 创建时的普通成员
-const formRules = reactive<FormRules>({
-  name: [{ required: true, message: '请输入知识库名称', trigger: 'blur' }],
-  openStatus: [{ required: true, message: '请选择可见范围', trigger: 'change' }]
-}) // 表单校验规则
-const formRef = ref() // 表单 Ref
-const nameInputRef = ref<{ focus: () => void }>()
-const memberFormRef = ref() // 知识库成员表单 Ref
-const emit = defineEmits(['success']) // 定义 success 事件，用于操作成功后的回调
-const selectedTemplate = computed(() =>
-  templateList.value.find((template) => template.id === selectedTemplateId.value)
-) // 当前选中的知识库模板
-
-/** 打开弹窗 */
-async function open(type: string, id?: number) {
-  numberRules.value = await getKnowledgeNumberRules()
-  dialogVisible.value = true
-  formType.value = type
-  templateSelecting.value = type === 'create'
-  dialogTitle.value =
-    type === 'create' && templateSelecting.value ? '选择知识库模板' : t('action.' + type)
-  selectedTemplateId.value = 0
-  resetForm()
-  if (type === 'create') {
-    await getTemplateList()
-  } else if (id) {
-    formLoading.value = true
-    try {
-      formData.value = {
-        ...(await KnowledgeLibraryApi.getKnowledgeLibrary(id)),
-        adminUserIds: [],
-        memberUserIds: [],
-        templateId: undefined
-      }
-    } finally {
-      formLoading.value = false
-      nextTick(() => nameInputRef.value?.focus())
-    }
-  }
-}
-defineExpose({ open }) // 提供 open 方法，用于打开弹窗
-
-/** 查询知识库模板 */
-async function getTemplateList() {
-  templateLoading.value = true
-  try {
-    templateList.value = await KnowledgeTemplateApi.getSimpleKnowledgeLibraryTemplateList()
-  } finally {
-    templateLoading.value = false
-  }
-}
-
-/** 进入知识库基本信息表单 */
-function handleTemplateNext() {
-  formData.value = selectedTemplate.value
-    ? {
-        ...getDefaultFormData(),
-        name: selectedTemplate.value.name,
-        description: selectedTemplate.value.description,
-        coverUrl: selectedTemplate.value.coverUrl,
-        templateId: selectedTemplateId.value
-      }
-    : getDefaultFormData()
-  resetInitialMembers()
-  templateSelecting.value = false
-  dialogTitle.value = '新建知识库'
-  nextTick(() => {
-    formRef.value?.clearValidate()
-    nameInputRef.value?.focus()
-  })
-}
-
-/** 返回知识库模板选择 */
-function handleTemplateBack() {
-  templateSelecting.value = true
-  dialogTitle.value = '选择知识库模板'
-}
-
-/** 重置创建时的初始成员 */
-function resetInitialMembers() {
-  initialAdminUserIds.value = []
-  initialMemberUserIds.value = []
-}
-
-/** 校验初始管理员和普通成员不能重复 */
-function validateInitialMembers() {
-  const memberUserIdSet = new Set(initialMemberUserIds.value)
-  return !initialAdminUserIds.value.some((userId) => memberUserIdSet.has(userId))
-}
-
-/** 打开知识库成员表单 */
-function openMemberForm() {
-  if (!formData.value.id) return
-  memberFormRef.value?.open(formData.value.id)
-}
-
-/** 处理知识库成员更新成功 */
-function handleMemberSuccess() {
-  emit('success')
-}
-
-/** 提交表单 */
-async function submitForm() {
-  if (formLoading.value || templateSelecting.value) return
-  // 校验表单
-  if (!formRef.value) return
-  formLoading.value = true
-  try {
-    formData.value.name = formData.value.name.trim()
-    const valid = await formRef.value.validate().catch(() => false)
-    if (!valid) return
-    if (formType.value === 'create' && formData.value.templateId && !formData.value.numberRuleId) {
-      message.warning('使用模板创建知识库时，请选择默认编号规则')
-      return
-    }
-    if (formType.value === 'create' && !validateInitialMembers()) {
-      message.warning('同一用户不能同时设置为初始管理员和普通成员')
-      return
-    }
-    if (formType.value === 'create') {
-      await KnowledgeLibraryApi.createKnowledgeLibrary({
-        ...formData.value,
-        adminUserIds: [...initialAdminUserIds.value],
-        memberUserIds: [...initialMemberUserIds.value]
-      })
-      message.success(t('common.createSuccess'))
-    } else {
-      await KnowledgeLibraryApi.updateKnowledgeLibrary(formData.value)
-      message.success(t('common.updateSuccess'))
-    }
-    dialogVisible.value = false
-    // 发送操作成功的事件
-    emit('success')
-  } finally {
-    formLoading.value = false
-  }
-}
-
-/** 重置表单 */
-function resetForm() {
-  formData.value = getDefaultFormData()
-  resetInitialMembers()
-  formRef.value?.resetFields()
-}
-
-/** 获得默认表单数据 */
-function getDefaultFormData(): KnowledgeLibraryApi.PmsKnowledgeLibrarySaveReqVO {
-  return {
-    id: undefined,
-    name: '',
-    description: '',
-    openStatus: false,
-    coverUrl: undefined,
-    adminUserIds: [],
-    memberUserIds: [],
-    templateId: undefined
-  }
-}
-</script>

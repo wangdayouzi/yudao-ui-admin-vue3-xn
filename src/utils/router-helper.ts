@@ -4,10 +4,9 @@ import type { Component } from 'vue'
 import { defineComponent, h } from 'vue'
 import { createRouter, createWebHashHistory, RouteRecordRaw, RouterView } from 'vue-router'
 
-import { omit } from 'lodash-es'
+import { cloneDeep, omit } from 'lodash-es'
 
 import { BACKEND_TITLE_SOURCE } from '@/utils/route-title'
-import { cloneDeep } from '@/utils'
 import {
   getDynamicPathParamNames,
   getExternalRoutePath,
@@ -50,7 +49,8 @@ const resolveViewModuleKey = (
   const exactKey = [
     `../views/${normalizedPath}`,
     `../views/${normalizedPath}.vue`,
-    `../views/${normalizedPath}.tsx`
+    `../views/${normalizedPath}.tsx`,
+    `../views/${normalizedPath.replace(/\.vue$/, '')}/index.vue` // 兼容省略 index 的页面目录
   ].find((key) => key in modules)
   if (exactKey) return exactKey
   const legacyPath = normalizedPath

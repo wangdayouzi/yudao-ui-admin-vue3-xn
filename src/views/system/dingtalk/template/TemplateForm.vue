@@ -69,7 +69,7 @@
           <el-checkbox v-model="form.includeChildDepts" class="mt-8px">包含子部门</el-checkbox>
         </el-form-item>
         <el-form-item label="指定接收人员（可选）">
-          <UserSelectV2
+          <UserDialogSelect
             :model-value="form.defaultUserIds"
             :disabled="loading"
             multiple
@@ -140,7 +140,7 @@
 <script setup lang="ts">
 import * as Api from '@/api/system/dingtalk'
 import MessagePreview from '../components/MessagePreview.vue'
-import UserSelectV2 from '@/views/system/user/components/user-select-v2.vue'
+import UserDialogSelect from '@/views/system/user/components/dialog-select.vue'
 import { handleTree } from '@/utils/tree'
 const props = defineProps<{ types: Api.MessageType[] }>()
 const emit = defineEmits(['success'])

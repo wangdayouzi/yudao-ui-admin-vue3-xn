@@ -1,6 +1,6 @@
 {
   "name": "yudao-ui-admin-vue3",
-  "version": "2026.11-snapshot",
+  "version": "2026.12-snapshot",
   "description": "基于vue3、vite4、element-plus、typesScript",
   "author": "xingyu",
   "private": false,
@@ -63,7 +63,7 @@
     "highlight.js": "^11.11.1",
     "jsbarcode": "^3.12.3",
     "jsencrypt": "^3.5.4",
-    "livekit-client": "^2.18.9",
+    "livekit-client": "^2.26.3",
     "lodash-es": "^4.18.1",
     "markdown-it": "^14.1.1",
     "markmap-common": "^0.18.9",

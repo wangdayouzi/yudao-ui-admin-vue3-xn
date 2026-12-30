@@ -443,10 +443,10 @@ onBeforeUnmount(() => {
 <template>
   <!-- 搜索 -->
   <ContentWrap>
-    <el-form ref="queryFormRef" :inline="true" :model="queryParams" class="workbench-search">
+    <ElForm ref="queryFormRef" :inline="true" :model="queryParams" class="workbench-search">
       <div class="range-row">
-        <el-radio-group v-model="queryParams.scope" aria-label="任务范围" @change="scopeChanged">
-          <el-radio-button
+        <ElRadioGroup v-model="queryParams.scope" aria-label="任务范围" @change="scopeChanged">
+          <ElRadioButton
             v-for="(label, key) in scopes"
             :key="key"
             :value="key"
@@ -459,15 +459,15 @@ onBeforeUnmount(() => {
                     ? '我负责且已超过截止时间的未完成任务'
                     : label
             "
-            >{{ label }}</el-radio-button
+            >{{ label }}</ElRadioButton
           >
-        </el-radio-group>
+        </ElRadioGroup>
         <div class="flex items-center gap-12px">
-          <el-radio-group v-model="view" aria-label="展示方式" @change="switchView">
-            <el-radio-button value="list">列表</el-radio-button>
-            <el-radio-button value="board">看板</el-radio-button>
-          </el-radio-group>
-          <el-button
+          <ElRadioGroup v-model="view" aria-label="展示方式" @change="switchView">
+            <ElRadioButton value="list">列表</ElRadioButton>
+            <ElRadioButton value="board">看板</ElRadioButton>
+          </ElRadioGroup>
+          <ElButton
             v-hasPermi="['pms:pm:work-item:create']"
             type="primary"
             :loading="opening"
@@ -475,54 +475,54 @@ onBeforeUnmount(() => {
             @click="createTask"
           >
             <Icon icon="ep:plus" class="mr-4px" />新建任务
-          </el-button>
+          </ElButton>
         </div>
       </div>
-      <el-form-item label="项目" prop="projectId">
+      <ElFormItem label="项目" prop="projectId">
         <ProjectSelect
           @loaded="projects = $event"
           v-model="queryParams.projectId"
           @change="handleProjectChange"
         />
-      </el-form-item>
-      <el-form-item label="任务" prop="name">
-        <el-input
+      </ElFormItem>
+      <ElFormItem label="任务" prop="name">
+        <ElInput
           v-model="queryParams.name"
           class="!w-175px"
           clearable
           placeholder="搜索标题或编号"
           @keyup.enter="handleQuery"
         />
-      </el-form-item>
-      <el-form-item v-if="!deadlineScope" label="状态" prop="status">
-        <el-select v-model="queryParams.status" class="!w-175px" @change="handleQuery">
-          <el-option v-if="queryParams.scope !== 'review'" label="全部状态" :value="-1" />
-          <el-option label="仅未完成" :value="0" />
-          <el-option label="未开始" :value="PmsWorkItemStatusType.PENDING" />
-          <el-option label="进行中" :value="PmsWorkItemStatusType.PROCESSING" />
-          <el-option
+      </ElFormItem>
+      <ElFormItem v-if="!deadlineScope" label="状态" prop="status">
+        <ElSelect v-model="queryParams.status" class="!w-175px" @change="handleQuery">
+          <ElOption v-if="queryParams.scope !== 'review'" label="全部状态" :value="-1" />
+          <ElOption label="仅未完成" :value="0" />
+          <ElOption label="未开始" :value="PmsWorkItemStatusType.PENDING" />
+          <ElOption label="进行中" :value="PmsWorkItemStatusType.PROCESSING" />
+          <ElOption
             v-if="queryParams.scope !== 'review'"
             label="已完成"
             :value="PmsWorkItemStatusType.COMPLETED"
           />
-        </el-select>
-      </el-form-item>
-      <el-form-item label="优先级" prop="priority">
-        <el-select
+        </ElSelect>
+      </ElFormItem>
+      <ElFormItem label="优先级" prop="priority">
+        <ElSelect
           v-model="queryParams.priority"
           class="!w-175px"
           clearable
           placeholder="全部优先级"
         >
-          <el-option
+          <ElOption
             v-for="option in priorityOptions"
             :key="option.value"
             :label="option.label"
             :value="option.value"
           />
-        </el-select>
-      </el-form-item>
-      <el-form-item v-if="queryParams.projectId" label="分类" prop="iterationId">
+        </ElSelect>
+      </ElFormItem>
+      <ElFormItem v-if="queryParams.projectId" label="分类" prop="iterationId">
         <IterationSelect
           v-model="queryParams.iterationId"
           :project-id="queryParams.projectId"
@@ -530,9 +530,9 @@ onBeforeUnmount(() => {
           class="!w-175px"
           placeholder="全部分类"
         />
-      </el-form-item>
-      <el-form-item v-if="!deadlineScope" label="截止日期" prop="endTime">
-        <el-date-picker
+      </ElFormItem>
+      <ElFormItem v-if="!deadlineScope" label="截止日期" prop="endTime">
+        <ElDatePicker
           v-model="queryParams.endTime"
           class="!w-245px"
           end-placeholder="结束日期"
@@ -541,26 +541,26 @@ onBeforeUnmount(() => {
           :default-time="[new Date('1 00:00:00'), new Date('1 23:59:59')]"
           value-format="YYYY-MM-DD HH:mm:ss"
         />
-      </el-form-item>
-      <el-form-item>
-        <el-button @click="handleQuery">
+      </ElFormItem>
+      <ElFormItem>
+        <ElButton @click="handleQuery">
           <Icon class="mr-5px" icon="ep:search" />
           搜索
-        </el-button>
-        <el-button @click="handleReset">
+        </ElButton>
+        <ElButton @click="handleReset">
           <Icon class="mr-5px" icon="ep:refresh" />
           重置
-        </el-button>
-        <el-popover v-if="view === 'list'" trigger="click" width="220">
-          <template #reference><el-button>显示列</el-button></template>
-          <el-checkbox-group v-model="shown">
-            <el-checkbox v-for="label in optionalColumns" :key="label" :value="label">{{
+        </ElButton>
+        <ElPopover v-if="view === 'list'" trigger="click" width="220">
+          <template #reference><ElButton>显示列</ElButton></template>
+          <ElCheckboxGroup v-model="shown">
+            <ElCheckbox v-for="label in optionalColumns" :key="label" :value="label">{{
               label
-            }}</el-checkbox>
-          </el-checkbox-group>
-        </el-popover>
-      </el-form-item>
-    </el-form>
+            }}</ElCheckbox>
+          </ElCheckboxGroup>
+        </ElPopover>
+      </ElFormItem>
+    </ElForm>
   </ContentWrap>
 
   <ContentWrap>
@@ -577,7 +577,7 @@ onBeforeUnmount(() => {
       />
     </div>
     <!-- 工作项列表 -->
-    <el-table
+    <ElTable
       v-else-if="activeTab !== PmsWorkbenchTab.ITERATION"
       v-loading="loading"
       row-key="id"
@@ -585,7 +585,7 @@ onBeforeUnmount(() => {
       :empty-text="queryParams.scope === 'joined' ? '暂无我参与的任务' : '暂无符合条件的任务'"
       :show-overflow-tooltip="true"
     >
-      <el-table-column fixed="left" label="任务名称" min-width="325">
+      <ElTableColumn fixed="left" label="任务名称" min-width="325">
         <template #default="{ row }">
           <TaskTitle
             :task="row"
@@ -596,8 +596,8 @@ onBeforeUnmount(() => {
             @open="handleDetail(row)"
           />
         </template>
-      </el-table-column>
-      <el-table-column fixed="left" label="状态" width="150">
+      </ElTableColumn>
+      <ElTableColumn fixed="left" label="状态" width="150">
         <template #default="{ row }">
           <div v-if="statusLock(row)" class="flex items-center gap-6px">
             <StatusDot :color="row.statusColor" :type="row.status" :name="row.statusName" />
@@ -606,7 +606,7 @@ onBeforeUnmount(() => {
               >自动汇总</small
             >
           </div>
-          <el-select
+          <ElSelect
             v-else
             :aria-label="'修改状态 ' + row.name"
             title="点击修改任务状态"
@@ -620,7 +620,7 @@ onBeforeUnmount(() => {
             <template #prefix
               ><StatusDot :color="row.statusColor" :type="row.status" :name="row.statusName"
             /></template>
-            <el-option
+            <ElOption
               v-for="option in getStatusOptionList(row)"
               :key="option.id"
               :value="option.id"
@@ -631,21 +631,21 @@ onBeforeUnmount(() => {
                 :color="option.color"
                 :type="option.statusType"
                 :name="option.name"
-              />{{ option.name }}</el-option
+              />{{ option.name }}</ElOption
             >
-          </el-select>
+          </ElSelect>
         </template>
-      </el-table-column>
-      <el-table-column
+      </ElTableColumn>
+      <ElTableColumn
         v-if="shown.includes('所属项目')"
         label="所属项目"
         prop="projectName"
         min-width="180"
       />
-      <el-table-column v-if="shown.includes('任务分类')" label="任务分类" min-width="130">
+      <ElTableColumn v-if="shown.includes('任务分类')" label="任务分类" min-width="130">
         <template #default="{ row }">{{ row.iterationName || '未分类' }}</template>
-      </el-table-column>
-      <el-table-column v-if="shown.includes('业务字段')" label="业务字段" min-width="240">
+      </ElTableColumn>
+      <ElTableColumn v-if="shown.includes('业务字段')" label="业务字段" min-width="240">
         <template #default="{ row }">
           <FieldSummary
             scope="task"
@@ -654,36 +654,36 @@ onBeforeUnmount(() => {
             :values="row.businessValues"
           />
         </template>
-      </el-table-column>
-      <el-table-column v-if="shown.includes('优先级')" align="center" label="优先级" width="92">
+      </ElTableColumn>
+      <ElTableColumn v-if="shown.includes('优先级')" align="center" label="优先级" width="92">
         <template #default="scope">
-          <el-select
+          <ElSelect
             v-if="isQuickEditing(scope.row, 'priority')"
             v-model="scope.row.priority"
             @blur="cancelQuickEdit"
             @change="handleQuickUpdate(scope.row, 'priority')"
             @keyup.esc.stop="cancelQuickEdit"
           >
-            <el-option
+            <ElOption
               v-for="option in priorityOptions"
               :key="option.value"
               :label="option.label"
               :value="option.value"
             />
-          </el-select>
-          <el-button
+          </ElSelect>
+          <ElButton
             v-else-if="scope.row.writeStatus"
             link
             @click="startQuickEdit(scope.row, 'priority')"
           >
             {{ getDictLabel(DICT_TYPE.PMS_WORK_ITEM_PRIORITY, scope.row.priority) }}
-          </el-button>
+          </ElButton>
           <span v-else>
             {{ getDictLabel(DICT_TYPE.PMS_WORK_ITEM_PRIORITY, scope.row.priority) }}
           </span>
         </template>
-      </el-table-column>
-      <el-table-column v-if="shown.includes('处理人')" label="处理人" min-width="115">
+      </ElTableColumn>
+      <ElTableColumn v-if="shown.includes('处理人')" label="处理人" min-width="115">
         <template #default="scope">
           <span
             v-if="scope.row.reviewerId && scope.row.reviewerId !== scope.row.assigneeUserId"
@@ -693,7 +693,7 @@ onBeforeUnmount(() => {
               scope.row.handlerName || '已转交'
             }}
           </span>
-          <el-select
+          <ElSelect
             v-else-if="isQuickEditing(scope.row, 'assigneeUserId')"
             v-model="scope.row.assigneeUserId"
             clearable
@@ -703,38 +703,38 @@ onBeforeUnmount(() => {
             @change="handleQuickUpdate(scope.row, 'assigneeUserId')"
             @keyup.esc.stop="cancelQuickEdit"
           >
-            <el-option
+            <ElOption
               v-for="member in getMemberOptionList(scope.row)"
               :key="member.userId"
               :label="member.nickname"
               :value="member.userId"
             />
-          </el-select>
-          <el-button
+          </ElSelect>
+          <ElButton
             v-else-if="scope.row.writeStatus"
             link
             @click="startQuickEdit(scope.row, 'assigneeUserId')"
           >
             {{ scope.row.assigneeUserName || '未分配' }}
-          </el-button>
+          </ElButton>
           <span v-else>{{ scope.row.assigneeUserName }}</span>
         </template>
-      </el-table-column>
-      <el-table-column
+      </ElTableColumn>
+      <ElTableColumn
         v-if="shown.includes('创建人')"
         label="创建人"
         min-width="120"
         prop="creatorUserName"
       />
 
-      <el-table-column
+      <ElTableColumn
         v-if="shown.includes('截止日期')"
         align="center"
         label="截止日期"
         width="190"
       >
         <template #default="scope">
-          <el-date-picker
+          <ElDatePicker
             v-if="isQuickEditing(scope.row, 'endTime')"
             v-model="scope.row.endTime"
             class="!w-170px"
@@ -746,49 +746,49 @@ onBeforeUnmount(() => {
             @change="handleQuickUpdate(scope.row, 'endTime')"
             @keyup.esc.stop="cancelQuickEdit"
           />
-          <el-button
+          <ElButton
             v-else-if="scope.row.writeStatus"
             link
             @click="startQuickEdit(scope.row, 'endTime')"
           >
             {{ formatDateTime(scope.row.endTime) || '未设置' }}
-          </el-button>
+          </ElButton>
           <span v-else>{{ formatDateTime(scope.row.endTime) }}</span>
         </template>
-      </el-table-column>
-      <el-table-column
+      </ElTableColumn>
+      <ElTableColumn
         v-if="shown.includes('创建日期')"
         align="center"
         label="创建日期"
         width="180"
       >
         <template #default="scope">{{ formatDateTime(scope.row.createTime) }}</template>
-      </el-table-column>
-    </el-table>
+      </ElTableColumn>
+    </ElTable>
 
     <!-- 分类列表 -->
-    <el-table v-else v-loading="loading" :data="iterationList" :show-overflow-tooltip="true">
-      <el-table-column align="center" label="ID" width="100" prop="id" />
-      <el-table-column label="标题" min-width="260">
+    <ElTable v-else v-loading="loading" :data="iterationList" :show-overflow-tooltip="true">
+      <ElTableColumn align="center" label="ID" width="100" prop="id" />
+      <ElTableColumn label="标题" min-width="260">
         <template #default="scope">
-          <el-button link type="primary" @click="handleIterationDetail(scope.row)">
+          <ElButton link type="primary" @click="handleIterationDetail(scope.row)">
             {{ scope.row.name }}
-          </el-button>
+          </ElButton>
         </template>
-      </el-table-column>
-      <el-table-column align="center" label="状态" width="120">
+      </ElTableColumn>
+      <ElTableColumn align="center" label="状态" width="120">
         <template #default="scope">
           {{ getDictLabel(DICT_TYPE.PMS_ITERATION_STATUS, scope.row.status) }}
         </template>
-      </el-table-column>
-      <el-table-column label="所属项目" min-width="180" prop="projectName" />
-      <el-table-column align="center" label="开始日期" width="180">
+      </ElTableColumn>
+      <ElTableColumn label="所属项目" min-width="180" prop="projectName" />
+      <ElTableColumn align="center" label="开始日期" width="180">
         <template #default="scope">{{ formatDateTime(scope.row.startTime) }}</template>
-      </el-table-column>
-      <el-table-column align="center" label="截止日期" width="180">
+      </ElTableColumn>
+      <ElTableColumn align="center" label="截止日期" width="180">
         <template #default="scope">{{ formatDateTime(scope.row.endTime) }}</template>
-      </el-table-column>
-    </el-table>
+      </ElTableColumn>
+    </ElTable>
 
     <!-- 分页 -->
     <Pagination
@@ -800,20 +800,20 @@ onBeforeUnmount(() => {
     />
   </ContentWrap>
 
-  <el-dialog
+  <ElDialog
     v-model="projectPicker"
     title="新建任务 · 选择项目"
     width="min(440px, 92vw)"
     append-to-body
   >
-    <el-input
+    <ElInput
       v-if="createOptions.length > 5"
       v-model="projectKeyword"
       placeholder="搜索项目名称"
       clearable
       class="mb-10px"
     />
-    <el-scrollbar max-height="340px">
+    <ElScrollbar max-height="340px">
       <button
         type="button"
         class="project-choice"
@@ -824,9 +824,9 @@ onBeforeUnmount(() => {
         <span>{{ project.name }}</span
         ><Icon icon="ep:arrow-right" />
       </button>
-      <el-empty v-if="!matchingProjects.length" description="未找到匹配的项目" :image-size="55" />
-    </el-scrollbar>
-  </el-dialog>
+      <ElEmpty v-if="!matchingProjects.length" description="未找到匹配的项目" :image-size="55" />
+    </ElScrollbar>
+  </ElDialog>
   <WorkItemForm ref="taskForm" @success="handleRefresh" />
   <!-- 工作项详情 -->
   <WorkItemDetail ref="workItemDetailRef" @success="handleRefresh" />

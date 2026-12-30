@@ -266,7 +266,7 @@ import UserTenantTransferForm from './UserTenantTransferForm.vue'
 import UserImportForm from './modules/import-form.vue'
 import UserAssignRoleForm from './modules/assign-role-form.vue'
 import UserAssignRoleBatchForm from './UserAssignRoleBatchForm.vue'
-import DeptTreeSelect from '@/views/system/dept/components/dept-tree-select.vue'
+import DeptTreeSelect from '@/views/system/dept/components/tree-select.vue'
 
 defineOptions({ name: 'SystemUser' })
 

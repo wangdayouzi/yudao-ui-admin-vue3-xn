@@ -1,222 +1,82 @@
-<template>
-  <Dialog v-model="dialogVisible" :title="dialogTitle" width="900px" @closed="handleClosed">
-    <el-form
-      ref="formRef"
-      v-loading="formLoading"
-      :model="formData"
-      :rules="formRules"
-      label-width="96px"
-    >
-      <el-row :gutter="20">
-        <el-col :span="12">
-          <el-form-item label="模板名称" prop="name">
-            <el-input
-              v-model="formData.name"
-              maxlength="100"
-              placeholder="请输入模板名称"
-              show-word-limit
-            />
-          </el-form-item>
-        </el-col>
-        <el-col :span="12">
-          <el-form-item label="模板状态" prop="status">
-            <el-radio-group v-model="formData.status">
-              <el-radio
-                v-for="dict in getIntDictOptions(DICT_TYPE.COMMON_STATUS)"
-                :key="dict.value"
-                :value="dict.value"
-              >
-                {{ dict.label }}
-              </el-radio>
-            </el-radio-group>
-          </el-form-item>
-        </el-col>
-      </el-row>
-      <el-row :gutter="20">
-        <el-col :span="12">
-          <el-form-item label="显示顺序" prop="sort">
-            <el-input-number v-model="formData.sort" :min="0" class="!w-100%" />
-          </el-form-item>
-        </el-col>
-        <el-col :span="12">
-          <el-form-item label="模板封面" prop="coverUrl">
-            <ImageUpload v-model="formData.coverUrl" :max-number="1" />
-          </el-form-item>
-        </el-col>
-      </el-row>
-      <el-form-item label="模板简介" prop="description">
-        <el-input
-          v-model="formData.description"
-          :rows="3"
-          maxlength="500"
-          placeholder="请输入模板适用场景"
-          show-word-limit
-          type="textarea"
-        />
-      </el-form-item>
-      <el-form-item label="模板文档" prop="documents">
-        <div class="w-full">
-          <el-table :data="formData.documents" border row-key="title">
-            <el-table-column align="center" label="#" type="index" width="60" />
-            <el-table-column label="文档标题" min-width="300" prop="title" />
-            <el-table-column align="center" label="操作" width="160">
-              <template #default="scope">
-                <el-button link type="primary" @click="openDocumentForm(scope.$index)">
-                  编辑
-                </el-button>
-                <el-button link type="danger" @click="removeDocument(scope.$index)">删除</el-button>
-              </template>
-            </el-table-column>
-          </el-table>
-          <el-button class="mt-12px" plain type="primary" @click="openDocumentForm()">
-            <Icon icon="ep:plus" />新增文档
-          </el-button>
-        </div>
-      </el-form-item>
-    </el-form>
-    <template #footer>
-      <el-button :loading="formLoading" type="primary" @click="submitForm">确 定</el-button>
-      <el-button :disabled="formLoading" @click="dialogVisible = false">取 消</el-button>
-    </template>
-  </Dialog>
-
-  <!-- 模板文档编辑 -->
-  <Dialog
-    v-model="documentDialogVisible"
-    title="编辑模板文档"
-    width="900px"
-    :close-on-click-modal="false"
-    :before-close="beforeDocumentClose"
-  >
-    <el-form
-      ref="documentFormRef"
-      :model="documentFormData"
-      :rules="documentFormRules"
-      label-width="80px"
-    >
-      <el-form-item label="文档标题" prop="title">
-        <el-input
-          v-model="documentFormData.title"
-          maxlength="255"
-          placeholder="请输入文档标题"
-          show-word-limit
-        />
-      </el-form-item>
-      <el-form-item label="文档内容" prop="content">
-        <el-alert
-          v-if="legacyConverted"
-          class="mb-8px"
-          type="warning"
-          :closable="false"
-          title="旧版富文本已转换为 Markdown，请检查排版后再保存。"
-        />
-        <KnowledgeMarkdownEditor
-          v-if="documentDialogVisible"
-          ref="documentEditorRef"
-          v-model="documentFormData.content"
-          @ready="editorReady = true"
-          @converted="legacyConverted = true"
-          @uploading="editorUploading = $event"
-        />
-      </el-form-item>
-    </el-form>
-    <template #footer>
-      <el-button
-        type="primary"
-        :disabled="!editorReady || editorUploading"
-        @click="submitDocumentForm"
-        >确 定</el-button
-      >
-      <el-button :disabled="editorUploading" @click="documentDialogVisible = false"
-        >取 消</el-button
-      >
-    </template>
-  </Dialog>
-</template>
-
+<!-- 知识库模板新增和编辑表单 -->
 <script lang="ts" setup>
 import type { FormInstance, FormRules } from 'element-plus'
-import { DICT_TYPE } from '@/utils/constants'
+
+import type {
+  PmsKnowledgeLibraryTemplateDocumentSaveReqVO,
+  PmsKnowledgeLibraryTemplateSaveReqVO
+} from '@/api/pms/kb/library/template'
+
+import {
+  createKnowledgeLibraryTemplate,
+  getKnowledgeLibraryTemplate,
+  updateKnowledgeLibraryTemplate
+} from '@/api/pms/kb/library/template'
+import { DICT_TYPE, CommonStatusEnum } from '@/utils/constants'
 import { getIntDictOptions } from '@/utils/dict'
-import { CommonStatusEnum } from '@/utils/constants'
-import * as KnowledgeLibraryTemplateApi from '@/api/pms/kb/library/template'
-import KnowledgeMarkdownEditor from '../../document/KnowledgeMarkdownEditor.vue'
 
 defineOptions({ name: 'PmsKnowledgeLibraryTemplateForm' })
+const emit = defineEmits<{ success: [] }>()
 
-const message = useMessage() // 消息弹窗
-const dialogVisible = ref(false) // 弹窗是否显示
-const dialogTitle = ref('') // 弹窗标题
-const formLoading = ref(false) // 表单加载中
-const formType = ref('') // 表单类型：create - 新增；update - 修改
-const formData =
-  ref<KnowledgeLibraryTemplateApi.PmsKnowledgeLibraryTemplateSaveReqVO>(getDefaultFormData())
-const formRef = ref<FormInstance>() // 表单 Ref
+const message = useMessage()
+
+const dialogVisible = ref(false)
+const title = computed(() => `${formData.value.id ? '编辑' : '新增'}知识库模板`)
+const formLoading = ref(false)
+const formData = ref<PmsKnowledgeLibraryTemplateSaveReqVO>(getDefaultFormData())
+const formRef = ref<FormInstance>()
 const formRules = reactive<FormRules>({
-  name: [{ required: true, whitespace: true, message: '请输入模板名称', trigger: 'blur' }],
+  name: [{ required: true, message: '请输入模板名称', trigger: 'blur' }],
   status: [{ required: true, message: '请选择模板状态', trigger: 'change' }],
   sort: [{ required: true, message: '请输入显示顺序', trigger: 'blur' }],
   documents: [{ required: true, message: '请至少添加一篇模板文档', trigger: 'change' }]
-}) // 表单校验规则
-const documentDialogVisible = ref(false) // 文档编辑弹窗是否显示
-const documentEditorRef = ref<InstanceType<typeof KnowledgeMarkdownEditor>>()
-const editorReady = ref(false)
-const editorUploading = ref(false)
-const legacyConverted = ref(false)
-const documentFormRef = ref<FormInstance>() // 文档表单 Ref
-const documentFormData = ref<KnowledgeLibraryTemplateApi.PmsKnowledgeLibraryTemplateDocumentSaveReqVO>({
+})
+const documentDialogVisible = ref(false)
+const documentFormRef = ref<FormInstance>()
+const documentFormData = ref<PmsKnowledgeLibraryTemplateDocumentSaveReqVO>({
   title: '',
   content: ''
 })
 const documentFormRules = reactive<FormRules>({
-  title: [{ required: true, whitespace: true, message: '请输入文档标题', trigger: 'blur' }],
-  content: [{ required: true, whitespace: true, message: '请输入文档内容', trigger: 'change' }]
-}) // 文档表单校验规则
-const editingDocumentIndex = ref(-1) // 当前编辑文档下标
-const emit = defineEmits<{ success: [] }>() // 操作成功事件
+  title: [{ required: true, message: '请输入文档标题', trigger: 'blur' }],
+  content: [{ required: true, message: '请输入文档内容', trigger: 'change' }]
+})
+const editingDocumentIndex = ref(-1)
 
-function beforeDocumentClose(done: () => void) {
-  if (!editorUploading.value) done()
-}
-
-/** 打开弹窗 */
-async function open(type: string, id?: number) {
+/** 打开表单 */
+async function open(id?: number) {
   dialogVisible.value = true
-  formType.value = type
-  dialogTitle.value = type === 'create' ? '新增知识库模板' : '修改知识库模板'
   resetForm()
-  // 修改时，设置数据
-  if (type === 'update' && id) {
+  if (id) {
+    formData.value.id = id
     formLoading.value = true
     try {
-      const data = await KnowledgeLibraryTemplateApi.getKnowledgeLibraryTemplate(id)
+      const data = await getKnowledgeLibraryTemplate(id)
       formData.value = data
+    } catch (error) {
+      dialogVisible.value = false
+      throw error
     } finally {
       formLoading.value = false
     }
   }
 }
-defineExpose({ open }) // 提供 open 方法，用于打开弹窗
 
 /** 新增或编辑模板文档 */
-function openDocumentForm(index = -1) {
+function handleDocumentForm(index = -1) {
   editingDocumentIndex.value = index
-  editorReady.value = false
-  editorUploading.value = false
-  legacyConverted.value = false
   documentFormData.value =
-    index >= 0 ? { ...formData.value.documents[index] } : { title: '', content: '' }
+    index >= 0 ? { ...formData.value.documents[index] } : { title: '', content: '<p></p>' }
   documentFormRef.value?.clearValidate()
   documentDialogVisible.value = true
 }
 
 /** 保存模板文档 */
 async function submitDocumentForm() {
-  if (!editorReady.value || editorUploading.value || !documentFormRef.value) return
-  documentFormData.value.title = documentFormData.value.title.trim()
-  documentFormData.value.content =
-    documentEditorRef.value?.getValue() ?? documentFormData.value.content
-  if (!(await documentFormRef.value.validate().catch(() => false))) return
+  const valid = await documentFormRef.value?.validate(() => undefined)
+  if (!valid) {
+    return
+  }
   const document = { ...documentFormData.value }
   if (editingDocumentIndex.value < 0) {
     formData.value.documents.push(document)
@@ -226,34 +86,37 @@ async function submitDocumentForm() {
   documentDialogVisible.value = false
 }
 
-/** 删除模板文档 */
-async function removeDocument(index: number) {
+/** 移除模板文档 */
+async function handleDocumentRemove(index: number) {
   try {
-    // 删除的二次确认
     await message.confirm('确定删除该模板文档吗？')
-    formData.value.documents.splice(index, 1)
-  } catch {}
+  } catch {
+    return
+  }
+  formData.value.documents.splice(index, 1)
 }
 
 /** 提交表单 */
 async function submitForm() {
-  if (formLoading.value || !formRef.value) return
+  // 校验表单
+  const valid = await formRef.value?.validate(() => undefined)
+  if (!valid) {
+    return
+  }
+  const documentTitles = formData.value.documents.map((document) => document.title)
+  if (new Set(documentTitles).size !== documentTitles.length) {
+    message.warning('模板文档标题不能重复')
+    return
+  }
+  // 提交请求
   formLoading.value = true
   try {
-    formData.value.name = formData.value.name.trim()
-    if (!(await formRef.value.validate().catch(() => false))) return
-    const documentTitles = formData.value.documents.map((document) => document.title)
-    if (new Set(documentTitles).size !== documentTitles.length) {
-      message.warning('模板文档标题不能重复')
-      return
-    }
-    if (formType.value === 'create') {
-      await KnowledgeLibraryTemplateApi.createKnowledgeLibraryTemplate(formData.value)
-      message.success('新增成功')
+    if (!formData.value.id) {
+      await createKnowledgeLibraryTemplate(formData.value)
     } else {
-      await KnowledgeLibraryTemplateApi.updateKnowledgeLibraryTemplate(formData.value)
-      message.success('修改成功')
+      await updateKnowledgeLibraryTemplate(formData.value)
     }
+    message.success('操作成功')
     dialogVisible.value = false
     // 发送操作成功的事件
     emit('success')
@@ -275,7 +138,7 @@ function handleClosed() {
 }
 
 /** 获得默认表单数据 */
-function getDefaultFormData(): KnowledgeLibraryTemplateApi.PmsKnowledgeLibraryTemplateSaveReqVO {
+function getDefaultFormData(): PmsKnowledgeLibraryTemplateSaveReqVO {
   return {
     id: undefined,
     name: '',
@@ -286,4 +149,118 @@ function getDefaultFormData(): KnowledgeLibraryTemplateApi.PmsKnowledgeLibraryTe
     documents: []
   }
 }
+
+/** 供父组件打开表单弹窗 */
+defineExpose({ open })
 </script>
+
+<template>
+  <Dialog v-model="dialogVisible" :title="title" width="900px" @closed="handleClosed">
+    <ElForm
+      ref="formRef"
+      v-loading="formLoading"
+      :model="formData"
+      :rules="formRules"
+      label-width="96px"
+    >
+      <ElRow :gutter="20">
+        <ElCol :span="12">
+          <ElFormItem label="模板名称" prop="name">
+            <ElInput
+              v-model="formData.name"
+              maxlength="100"
+              placeholder="请输入模板名称"
+              show-word-limit
+            />
+          </ElFormItem>
+        </ElCol>
+        <ElCol :span="12">
+          <ElFormItem label="模板状态" prop="status">
+            <ElRadioGroup v-model="formData.status">
+              <ElRadio
+                v-for="dict in getIntDictOptions(DICT_TYPE.COMMON_STATUS)"
+                :key="dict.value"
+                :value="dict.value"
+              >
+                {{ dict.label }}
+              </ElRadio>
+            </ElRadioGroup>
+          </ElFormItem>
+        </ElCol>
+      </ElRow>
+      <ElRow :gutter="20">
+        <ElCol :span="12">
+          <ElFormItem label="显示顺序" prop="sort">
+            <ElInputNumber v-model="formData.sort" :min="0" class="!w-100%" />
+          </ElFormItem>
+        </ElCol>
+        <ElCol :span="12">
+          <ElFormItem label="模板封面" prop="coverUrl">
+            <ImageUpload v-model="formData.coverUrl" />
+          </ElFormItem>
+        </ElCol>
+      </ElRow>
+      <ElFormItem label="模板简介" prop="description">
+        <ElInput
+          v-model="formData.description"
+          :rows="3"
+          maxlength="500"
+          placeholder="请输入模板适用场景"
+          show-word-limit
+          type="textarea"
+        />
+      </ElFormItem>
+      <ElFormItem label="模板文档" prop="documents">
+        <div class="w-full">
+          <ElTable :data="formData.documents" border row-key="title">
+            <ElTableColumn align="center" label="#" type="index" width="60" />
+            <ElTableColumn label="文档标题" min-width="300" prop="title" />
+            <ElTableColumn align="center" label="操作" width="160">
+              <template #default="scope">
+                <ElButton link type="primary" @click="handleDocumentForm(scope.$index)">
+                  编辑
+                </ElButton>
+                <ElButton link type="danger" @click="handleDocumentRemove(scope.$index)"
+                  >删除</ElButton
+                >
+              </template>
+            </ElTableColumn>
+          </ElTable>
+          <ElButton class="mt-12px" plain type="primary" @click="handleDocumentForm()">
+            <Icon icon="ep:plus" />新增文档
+          </ElButton>
+        </div>
+      </ElFormItem>
+    </ElForm>
+    <template #footer>
+      <ElButton :disabled="formLoading" type="primary" @click="submitForm">确 定</ElButton>
+      <ElButton @click="dialogVisible = false">取 消</ElButton>
+    </template>
+  </Dialog>
+
+  <!-- 模板文档编辑 -->
+  <Dialog v-model="documentDialogVisible" title="编辑模板文档" width="900px">
+    <ElForm
+      ref="documentFormRef"
+      :model="documentFormData"
+      :rules="documentFormRules"
+      label-width="80px"
+    >
+      <ElFormItem label="文档标题" prop="title">
+        <ElInput
+          v-model="documentFormData.title"
+          maxlength="255"
+          placeholder="请输入文档标题"
+          show-word-limit
+        />
+      </ElFormItem>
+      <ElFormItem label="文档内容" prop="content">
+        <Editor v-model="documentFormData.content" height="420px" />
+      </ElFormItem>
+    </ElForm>
+    <template #footer>
+      <ElButton type="primary" @click="submitDocumentForm">确 定</ElButton>
+      <ElButton @click="documentDialogVisible = false">取 消</ElButton>
+    </template>
+  </Dialog>
+</template>

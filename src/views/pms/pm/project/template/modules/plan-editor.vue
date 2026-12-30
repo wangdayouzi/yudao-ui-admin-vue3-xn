@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ElMessage } from 'element-plus'
 import type { PlanRow } from './plan'
-import { UserSelectV2 } from '@/views/system/user/components'
+import { UserDialogSelect } from '@/views/system/user/components'
 const rows = defineModel<PlanRow[]>({ required: true })
 import dayjs from 'dayjs'
 import FieldValues from '../../../FieldValues.vue'
@@ -194,7 +194,7 @@ defineExpose({ copyPlan, reveal })
       <div class="grid-fields">
         <div v-for="role in roles" :key="role"
           ><div class="label">{{ role }}</div>
-          <UserSelectV2
+          <UserDialogSelect
             v-model="selected[role]"
             :multiple="false"
             placeholder="选择成员"
@@ -250,7 +250,7 @@ defineExpose({ copyPlan, reveal })
             <span class="warn" v-if="missingHandler(row)"> 待选处理人</span>
           </div></div
         >
-        <UserSelectV2
+        <UserDialogSelect
           v-if="preview"
           :multiple="false"
           v-model="row.assignee"
@@ -312,7 +312,7 @@ defineExpose({ copyPlan, reveal })
               >{{ state.name }} · {{ preview ? '处理人' : '处理角色'
               }}{{ preview && row.handlerRoles?.[state.code] ? ' *' : '' }}</div
             >
-            <UserSelectV2
+            <UserDialogSelect
               v-if="preview"
               :multiple="false"
               :model-value="row.handlers?.[state.code]"

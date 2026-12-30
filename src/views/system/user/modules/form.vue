@@ -197,7 +197,13 @@ const open = async (type: string, id?: number) => {
   if (id) {
     formLoading.value = true
     try {
-      formData.value = { ...(await UserApi.getUser(id)), roleIds: [] }
+      const user = await UserApi.getUser(id)
+      if (!user) {
+        dialogVisible.value = false
+        message.warning('用户不存在或已删除')
+        return
+      }
+      formData.value = { ...user, roleIds: [] }
       // 用户的角色不在用户详情中返回，需要单独查询
       if (canAssignRole.value) {
         formData.value.roleIds = await PermissionApi.getUserRoleList(id)
