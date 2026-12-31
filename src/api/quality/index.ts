@@ -96,6 +96,7 @@ export const stats = (path: string, params: Row) =>
 export interface OpeningNumber {
   baseId: string
   lastNo: number
+  maxIssuedNo: number
   issued: boolean
   nextNo: string | null
 }

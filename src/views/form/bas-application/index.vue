@@ -504,7 +504,13 @@ const editing = ref<Application>()
 const requiresApproval = computed(() => {
   const before = editing.value?.details
   if (!before) return false
-  return before.blind !== form.value.blind || before.sponsorStudyNo !== form.value.sponsorStudyNo
+  return (
+    before.studyType !== form.value.studyType ||
+    before.sponsorStudyNo !== form.value.sponsorStudyNo ||
+    before.blind !== form.value.blind ||
+    before.studyDirector !== form.value.studyDirector ||
+    before.studyDirectorId !== form.value.studyDirectorId
+  )
 })
 const rows = ref<Application[]>([])
 const selected = ref<Application>()
@@ -776,6 +782,16 @@ const changedFields = (change: Change) => {
       before: display(field, change.before[field.key]),
       after: display(field, change.after[field.key])
     }))
+  if (
+    change.before.studyDirector === change.after.studyDirector &&
+    change.before.studyDirectorId !== change.after.studyDirectorId
+  ) {
+    result.push({
+      label: '专题负责人',
+      before: change.before.studyDirector + '（原人员）',
+      after: change.after.studyDirector + '（同名新人员）'
+    })
+  }
   if (change.beforeNo !== change.afterNo) {
     result.unshift({ label: 'BAS 项目号', before: change.beforeNo, after: change.afterNo })
   }

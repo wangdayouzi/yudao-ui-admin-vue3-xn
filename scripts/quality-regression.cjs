@@ -1936,7 +1936,13 @@ test('opening correction from 9 to 8 requires preview only after issuance', asyn
 
 test('issued opening can move back from P999 to start at P001 and warns on overlapping numbers', async () => {
   const dialog = harness({
-    getOpening: async (baseId) => ({ baseId, lastNo: 999, issued: true, nextNo: null }),
+    getOpening: async (baseId) => ({
+      baseId,
+      lastNo: 999,
+      maxIssuedNo: 999,
+      issued: true,
+      nextNo: null
+    }),
     previewOpening: async (data) => {
       assert.equal(data.mode, 'SHIFT')
       assert.equal(data.lastNo, 0)
@@ -1956,7 +1962,7 @@ test('issued opening can move back from P999 to start at P001 and warns on overl
   }).component('review/OpeningDialog')
   dialog.open()
   await dialog.selectProject('A')
-  assert.equal(dialog.cannotAdvance, true)
+  assert.equal(dialog.cannotAdjustNext, true)
   assert.equal(dialog.mode, 'SHIFT')
   dialog.lastNo = '0'
   assert.equal(dialog.canSave, true)
@@ -1964,9 +1970,60 @@ test('issued opening can move back from P999 to start at P001 and warns on overl
   assert.match(dialog.reuseWarning, /1 个旧编号.*A-QC-P002/)
 })
 
-test('advance requires a higher counter and a failed adjustment cannot reuse its preview', async () => {
+test('only the unissued tail may be released, including a reservation through P998', async () => {
+  const adjusted = []
   const dialog = harness({
-    getOpening: async () => ({ baseId: 'QC-X', lastNo: 20, issued: true }),
+    getOpening: async (baseId) => ({
+      baseId,
+      lastNo: 998,
+      maxIssuedNo: 5,
+      issued: true,
+      nextNo: baseId + '-QC-P999'
+    }),
+    previewOpening: async (data) => {
+      assert.deepEqual(data, { baseId: 'A', lastNo: 5, expectedLastNo: 998, mode: 'ADVANCE' })
+      return { ...data, nextNo: 'A-QC-P006', changes: [], token: 'lower' }
+    },
+    adjustOpening: async (data) => {
+      adjusted.push(data)
+      return { nextNo: 'A-QC-P006' }
+    }
+  }).component('review/OpeningDialog')
+  dialog.open()
+  await dialog.selectProject('A')
+  assert.equal(dialog.cannotAdjustNext, false)
+  assert.equal(dialog.mode, 'ADVANCE')
+  assert.equal(dialog.minimum, 5)
+  for (const value of ['0', '4', '998', '999', '5.5']) {
+    dialog.lastNo = value
+    assert.equal(dialog.canSave, false)
+    await dialog.submit()
+  }
+  dialog.lastNo = '8'
+  assert.equal(dialog.nextNo, 'A-QC-P009')
+  dialog.lastNo = '5'
+  assert.equal(dialog.nextNo, 'A-QC-P006')
+  await dialog.submit()
+  assert.equal(dialog.canApply, false)
+  dialog.reason = '撤回多填的预留号'
+  assert.equal(dialog.canApply, true)
+  await dialog.applyAdjustment()
+  assert.deepEqual(adjusted, [
+    {
+      baseId: 'A',
+      lastNo: 5,
+      expectedLastNo: 998,
+      mode: 'ADVANCE',
+      token: 'lower',
+      reason: '撤回多填的预留号',
+      confirmReuse: false
+    }
+  ])
+})
+
+test('next number cannot overlap issued numbers and failed adjustments invalidate their preview', async () => {
+  const dialog = harness({
+    getOpening: async () => ({ baseId: 'QC-X', lastNo: 20, maxIssuedNo: 20, issued: true }),
     previewOpening: async (data) => {
       assert.deepEqual(data, {
         baseId: 'QC-X',

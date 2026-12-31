@@ -23,18 +23,29 @@ const reason = ref('')
 const confirmReuse = ref(false)
 const issued = computed(() => !!current.value?.issued)
 const shift = computed(() => issued.value && mode.value === 'SHIFT')
+const cannotAdjustNext = computed(() => {
+  const state = current.value
+  return (
+    !!state?.issued && state.lastNo >= 998 && (state.maxIssuedNo ?? state.lastNo) >= state.lastNo
+  )
+})
 const minimum = computed(() => {
   if (!current.value?.issued || shift.value) return 0
-  return current.value.lastNo + 1
+  return current.value.maxIssuedNo ?? current.value.lastNo
 })
-const cannotAdvance = computed(() => !!current.value?.issued && current.value.lastNo >= 998)
-const valid = computed(
-  () =>
-    /^\d{1,3}$/.test(lastNo.value) &&
-    Number(lastNo.value) >= minimum.value &&
-    Number(lastNo.value) <= 998
-)
 const range = computed(() => (minimum.value === 998 ? '998' : minimum.value + ' 至 998'))
+const numberError = computed(() => {
+  if (!lastNo.value) return ''
+  const value = Number(lastNo.value)
+  if (!/^\d{1,3}$/.test(lastNo.value) || value < minimum.value || value > 998) {
+    return '请输入整数，范围为 ' + range.value
+  }
+  if (current.value?.issued && !shift.value && value === current.value.lastNo) {
+    return '与当前末号相同，无需调整'
+  }
+  return ''
+})
+const valid = computed(() => !!lastNo.value && !numberError.value)
 const target = computed(() => {
   if (!current.value || current.value.baseId !== baseId.value) return undefined
   return {
@@ -112,7 +123,7 @@ async function selectProject(value?: string) {
       return
     }
     current.value = result
-    if (cannotAdvance.value) mode.value = 'SHIFT'
+    if (cannotAdjustNext.value) mode.value = 'SHIFT'
     lastNo.value = result.issued ? '' : String(result.lastNo)
   } catch (error) {
     if (n === sequence && isCurrent()) throw error
@@ -203,13 +214,16 @@ defineExpose({ open })
       </el-form-item>
       <div v-loading="loading">
         <template v-if="current?.issued">
-          <el-form-item label="当前末号"
-            >P{{ String(current.lastNo).padStart(3, '0') }}</el-form-item
-          >
+          <el-form-item label="当前末号">
+            <b>P{{ String(current.lastNo).padStart(3, '0') }}</b>
+            <span v-if="current.maxIssuedNo" class="ml-20px">
+              已发最大号（含作废） P{{ String(current.maxIssuedNo).padStart(3, '0') }}
+            </span>
+          </el-form-item>
           <el-form-item label="调整方式">
             <el-radio-group v-model="mode" :disabled="saving">
-              <el-radio-button value="ADVANCE" :disabled="cannotAdvance"
-                >仅调高下一号</el-radio-button
+              <el-radio-button value="ADVANCE" :disabled="cannotAdjustNext"
+                >仅调整下一号</el-radio-button
               >
               <el-radio-button value="SHIFT">更正历史末号</el-radio-button>
             </el-radio-group>
@@ -219,7 +233,7 @@ defineExpose({ open })
           <el-form-item
             :label="issued && !shift ? '调整后末号' : '历史最后序号'"
             required
-            :error="lastNo && !valid ? '请输入整数，范围为 ' + range : ''"
+            :error="numberError"
           >
             <el-input
               v-model="lastNo"
@@ -233,7 +247,9 @@ defineExpose({ open })
                 >填写系统外最后一份报告的序号。例如填 8，系统内首份改为
                 P009。全部年份的已发报告（含作废）按相同差额前移或顺延，保留原有间隔。</template
               >
-              <template v-else-if="issued">只调高后续发号起点，已有报告编号不变。</template>
+              <template v-else-if="issued"
+                >末号可调高或调低，最低为已发最大号。已有报告编号保持不变。</template
+              >
               <template v-else
                 >尚未发号，可直接更正。历史末号为 P008 时填 8，下一份从 P009 开始。无历史编号填
                 0。</template
@@ -255,6 +271,13 @@ defineExpose({ open })
         >
         <template v-else>仅调整下一号，已有报告编号不变</template>
       </p>
+      <el-alert
+        v-if="!shift && preview.lastNo < current.lastNo"
+        type="warning"
+        :closable="false"
+        show-icon
+        title="调低后将重新使用部分预留号，请确认这些号码未被线下报告占用。"
+      />
       <template v-if="shift">
         <el-table :data="preview.changes" row-key="reviewId" max-height="30vh" border>
           <el-table-column label="当前编号" prop="oldNo" min-width="195" />
