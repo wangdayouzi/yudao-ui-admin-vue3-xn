@@ -16,6 +16,8 @@ export interface MailLogRespVO {
   id: number // 编号
   userId?: number // 用户编号
   userType?: number // 用户类型，参见 UserTypeEnum 枚举
+  userNickname?: string // 接收用户姓名
+  employeeNo?: string // 接收用户工号
   toMails: string[] // 接收邮箱地址
   ccMails: string[] // 抄送邮箱地址
   bccMails: string[] // 密送邮箱地址

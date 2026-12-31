@@ -13,6 +13,7 @@ import { dateTimeColumnFormatter } from '@/utils/date'
 import { MailAccountSelect } from '@/views/system/mail/account/components'
 
 import MailLogDetail from './modules/detail.vue'
+import { formatRecipient } from './recipient'
 
 defineOptions({ name: 'SystemMailLog' })
 
@@ -184,12 +185,9 @@ onMounted(async () => {
         width="180"
         :formatter="dateTimeColumnFormatter"
       />
-      <ElTableColumn label="接收用户" align="center" width="150">
+      <ElTableColumn label="接收用户" align="center" width="180" show-overflow-tooltip>
         <template #default="scope">
-          <div v-if="scope.row.userType && scope.row.userId">
-            <DictTag :type="DICT_TYPE.USER_TYPE" :value="scope.row.userType" />
-            <div>{{ '(' + scope.row.userId + ')' }}</div>
-          </div>
+          {{ formatRecipient(scope.row) }}
         </template>
       </ElTableColumn>
       <ElTableColumn label="接收信息" align="center" width="300">

@@ -7,6 +7,8 @@ import { getMailLog } from '@/api/system/mail/log'
 import { DICT_TYPE } from '@/utils/constants'
 import { formatDateTime } from '@/utils/date'
 
+import { formatRecipient } from '../recipient'
+
 defineOptions({ name: 'SystemMailLogDetail' })
 
 const dialogVisible = ref(false)
@@ -51,11 +53,7 @@ defineExpose({ open })
         {{ detailData.templateNickname }}
       </ElDescriptionsItem>
       <ElDescriptionsItem label="接收用户">
-        <span v-if="detailData.userType && detailData.userId">
-          <DictTag :type="DICT_TYPE.USER_TYPE" :value="detailData.userType" />
-          ({{ detailData.userId }})
-        </span>
-        <span v-else>无</span>
+        {{ formatRecipient(detailData) }}
       </ElDescriptionsItem>
       <ElDescriptionsItem label="接收信息">
         <div>
