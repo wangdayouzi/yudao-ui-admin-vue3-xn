@@ -1,11 +1,12 @@
 import request from '@/config/axios'
 
 export interface MethodApplicationDetails {
-  platform?: '生物分析部' | '生化平台'
+  platform?: '生物分析部' | '生化平台' | null
   sponsor: string
   analyte: string
   methodTitle: string
   directorId?: number
+  remark?: string
 }
 
 export interface MethodApplication extends MethodApplicationDetails {
@@ -13,9 +14,9 @@ export interface MethodApplication extends MethodApplicationDetails {
   methodNo: string
   draftNo: string
   directorName: string
-  applicantId: number
-  applicantName: string
-  createdAt: number
+  applicantId?: number | null
+  applicantName?: string | null
+  createdAt?: number | null
   revision: number
 }
 
@@ -24,6 +25,8 @@ export interface MethodApplicationQuery {
   pageSize?: number
   keyword?: string
   applicantId?: number
+  createdFrom?: string
+  createdTo?: string
 }
 
 const url = '/form/method-application'
@@ -43,8 +46,8 @@ export const update = (id: string, revision: number, details: MethodApplicationD
 export interface MethodApplicationHistory {
   operator: string
   changedAt: number
-  before: Omit<MethodApplicationDetails, 'directorId'> & { directorName: string }
-  after: Omit<MethodApplicationDetails, 'directorId'> & { directorName: string }
+  before: MethodApplicationDetails & { directorName: string }
+  after: MethodApplicationDetails & { directorName: string }
 }
 
 export const getHistory = (id: string) =>

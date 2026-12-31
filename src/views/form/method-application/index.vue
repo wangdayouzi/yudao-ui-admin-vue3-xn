@@ -3,6 +3,7 @@ import type { FormInstance, FormRules } from 'element-plus'
 import type {
   MethodApplication as Application,
   MethodApplicationDetails as Details,
+  MethodApplicationQuery,
   MethodApplicationHistory
 } from '@/api/form/method-application'
 import { checkPermi } from '@/utils/permission'
@@ -18,7 +19,8 @@ const rows = ref<Application[]>([])
 const people = ref<{ id: number; nickname: string }[]>([])
 const keyword = ref('')
 const applicantId = ref<number>()
-const applied = ref<{ keyword: string; applicantId?: number }>({ keyword: '' })
+const dateRange = ref<[string, string]>()
+const applied = ref<MethodApplicationQuery>({ keyword: '' })
 const page = ref(1)
 const size = ref(20)
 const total = ref(0)
@@ -36,11 +38,11 @@ const historyLoading = ref(false)
 const historyRows = ref<MethodApplicationHistory[]>([])
 
 const rules = computed<FormRules>(() => ({
-  platform: [{ required: true, message: '请选择所属平台', trigger: 'change' }],
+  platform: [{ required: !editing.value, message: '请选择所属平台', trigger: 'change' }],
   sponsor: [{ required: !editing.value, message: '请填写申办方' }],
   analyte: [{ required: !editing.value, message: '请填写分析物' }],
   methodTitle: [{ required: true, message: '请填写方法名称' }],
-  directorId: [{ required: true, message: '请选择专题负责人' }]
+  directorId: [{ required: !editing.value || editing.value.directorId != null, message: '请选择专题负责人' }]
 }))
 const load = async () => {
   loading.value = true
@@ -57,13 +59,19 @@ const load = async () => {
   }
 }
 const search = () => {
-  applied.value = { keyword: keyword.value, applicantId: applicantId.value }
+  applied.value = {
+    keyword: keyword.value,
+    applicantId: applicantId.value,
+    createdFrom: dateRange.value?.[0],
+    createdTo: dateRange.value?.[1]
+  }
   page.value = 1
   return load()
 }
 const reset = () => {
   keyword.value = ''
   applicantId.value = undefined
+  dateRange.value = undefined
   return search()
 }
 const exportRows = async (sortOrder: string) => {
@@ -81,15 +89,27 @@ const historyFields = (history: MethodApplicationHistory) => {
     sponsor: '申办方',
     analyte: '分析物',
     methodTitle: '方法名称',
-    directorName: '专题负责人'
+    directorName: '专题负责人',
+    remark: '备注'
   }
-  return (Object.keys(labels) as (keyof typeof labels)[])
+  const changes = (Object.keys(labels) as (keyof typeof labels)[])
     .filter((key) => history.before[key] !== history.after[key])
     .map((key) => ({
       label: labels[key],
       before: history.before[key] || '—',
       after: history.after[key] || '—'
     }))
+  if (
+    history.before.directorName === history.after.directorName &&
+    history.before.directorId !== history.after.directorId
+  ) {
+    changes.push({
+      label: '专题负责人',
+      before: history.before.directorName + (history.before.directorId == null ? '（历史姓名）' : '（原账号）'),
+      after: history.after.directorName + '（新账号）'
+    })
+  }
+  return changes
 }
 
 const openHistory = async (row: Application) => {
@@ -119,7 +139,8 @@ const openEdit = (row: Application) => {
     sponsor: row.sponsor,
     analyte: row.analyte,
     methodTitle: row.methodTitle,
-    directorId: row.directorId
+    directorId: row.directorId,
+    remark: row.remark ?? ''
   }
   visible.value = true
 }
@@ -177,6 +198,15 @@ onMounted(async () => {
           />
         </el-select>
       </el-form-item>
+      <el-form-item label="申请日期">
+        <el-date-picker
+          v-model="dateRange"
+          type="daterange"
+          start-placeholder="开始日期"
+          end-placeholder="结束日期"
+          value-format="YYYY-MM-DD"
+        />
+      </el-form-item>
       <el-form-item>
         <el-button type="primary" native-type="submit" :loading="loading">搜索</el-button>
         <el-button @click="reset">重置</el-button>
@@ -208,9 +238,10 @@ onMounted(async () => {
       <el-table-column prop="analyte" label="分析物" min-width="140" show-overflow-tooltip />
       <el-table-column prop="methodTitle" label="方法名称" min-width="200" show-overflow-tooltip />
       <el-table-column prop="directorName" label="专题负责人" width="120" />
+      <el-table-column prop="remark" label="备注" min-width="150" show-overflow-tooltip />
       <el-table-column prop="applicantName" label="申请人" width="110" />
       <el-table-column label="申请时间" width="170">
-        <template #default="{ row }">{{ formatDate(row.createdAt) }}</template>
+        <template #default="{ row }">{{ row.createdAt == null ? '' : formatDate(row.createdAt) }}</template>
       </el-table-column>
       <el-table-column label="操作" width="135" fixed="right">
         <template #default="{ row }">
@@ -229,9 +260,10 @@ onMounted(async () => {
   >
     <el-form ref="formRef" :model="form" :rules="rules" label-width="155px" :disabled="saving">
       <el-form-item label="所属平台" prop="platform">
-        <el-select v-model="form.platform" :disabled="!!editing" class="w-full" placeholder="请选择所属平台">
+        <el-input v-if="editing" :model-value="editing.platform ?? ''" disabled />
+        <el-select v-else v-model="form.platform" class="w-full" placeholder="请选择所属平台">
           <el-option label="生物分析部" value="生物分析部" />
-          <el-option label="生化平台" value="生化平台" />
+          <!-- BILM 暂不开放申请。 -->
         </el-select>
       </el-form-item>
       <template v-if="editing">
@@ -252,7 +284,18 @@ onMounted(async () => {
         ><el-input v-model.trim="form.methodTitle" maxlength="300"
       /></el-form-item>
       <el-form-item label="专题负责人" prop="directorId">
-        <el-select v-model="form.directorId" filterable class="w-full" placeholder="搜索并选择姓名">
+        <el-select
+          v-model="form.directorId"
+          filterable
+          class="w-full"
+          :placeholder="editing?.directorName || '搜索并选择姓名'"
+        >
+          <el-option
+            v-if="editing?.directorId && !people.some((person) => person.id === editing?.directorId)"
+            :value="editing.directorId"
+            :label="editing.directorName"
+            disabled
+          />
           <el-option
             v-for="person in people"
             :key="person.id"
@@ -260,6 +303,12 @@ onMounted(async () => {
             :label="person.nickname"
           />
         </el-select>
+        <span v-if="editing?.directorName && editing.directorId == null && form.directorId == null" class="text-12px text-gray-500">
+          保留历史姓名，如需更换请从当前租户选人
+        </span>
+      </el-form-item>
+      <el-form-item label="备注" prop="remark">
+        <el-input v-model="form.remark" type="textarea" :rows="3" maxlength="2000" show-word-limit />
       </el-form-item>
     </el-form>
     <template #footer>

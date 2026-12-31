@@ -25,12 +25,12 @@ export interface BasApplication {
   documentNo: string
   basNo: string
   details: BasApplicationDetails
-  createdAt: number
+  createdAt?: number
   revision: number
   designationVersion: number
   pendingChange: boolean
-  applicantId: number
-  applicantName: string
+  applicantId?: number
+  applicantName?: string
 }
 
 export interface BasApplicationChange {
@@ -79,6 +79,17 @@ export type BasChangeAction = 'APPROVE' | 'REJECT'
 
 const url = '/form/bas-application'
 
+export interface BasStudyType {
+  code: string
+  name: string
+  useSponsorNumber: boolean
+}
+
+export type DesignationFormat = 'pdf' | 'docx'
+
+export const getOptions = () =>
+  request.get<{ studyTypes: BasStudyType[]; platforms: string[]; designationRequiresSponsor: boolean }>({ url: url + '/options' })
+
 export const getPage = (params: BasApplicationQuery) =>
   request.get<{ list: BasApplication[]; total: number }>({ url: url + '/page', params })
 
@@ -112,8 +123,12 @@ export const getCoordination = (pageNo: number, pageSize: number) =>
 export const handleChange = (id: string, action: BasChangeAction, note?: string) =>
   request.post<boolean>({ url: url + '/handle', data: { id, action, note } })
 
-export const downloadDesignation = (id: string) =>
-  request.download<Blob>({ url: url + '/designation', params: { id } })
+export const downloadDesignation = (id: string, format: DesignationFormat, reviewerName: string) =>
+  request.download<Blob>({
+    method: 'POST',
+    url: url + '/designation',
+    data: { id, format, reviewerName }
+  })
 
 export const getMailSettings = () => request.get<BasMailSettings>({ url: url + '/mail-settings' })
 
@@ -122,3 +137,26 @@ export const getMailRecipients = () =>
 
 export const saveMailSettings = (data: BasMailSettings) =>
   request.put<boolean>({ url: url + '/mail-settings', data })
+
+export interface DesignationTemplate {
+  filename: string
+  custom: boolean
+  updatedAt?: number
+  required: string[]
+  optional: string[]
+  labels: Record<string, string>
+}
+
+const templateUrl = url + '/designation-template'
+
+export const getDesignationTemplate = () => request.get<DesignationTemplate>({ url: templateUrl })
+
+export const downloadDesignationTemplate = () => request.download<Blob>({ url: templateUrl + '/download' })
+
+export const uploadDesignationTemplate = (file: File) => {
+  const data = new FormData()
+  data.append('file', file)
+  return request.upload({ url: templateUrl, data })
+}
+
+export const resetDesignationTemplate = () => request.delete<boolean>({ url: templateUrl })

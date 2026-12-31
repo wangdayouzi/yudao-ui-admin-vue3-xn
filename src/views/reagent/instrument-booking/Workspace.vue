@@ -246,7 +246,7 @@
                       @contextmenu.prevent.stop="openMenu($event, record)"
                       @click="edit(record)"
                     >
-                      <b>{{ matrixTime(record) }}</b>
+                      <b>{{ bookingTime(record) }}</b>
                       <span>{{ matrixDetail(record) }}</span>
                     </button>
                     <button
@@ -443,10 +443,7 @@
                     data-edge="end"
                   ></span>
                   <strong>{{ shortLabel(bar.record, lane.key) }}</strong
-                  ><small
-                    >{{ dayjs(bar.record.starts_at).format('HH:mm') }} –
-                    {{ dayjs(effectiveEnd(bar.record)).format('HH:mm') }}</small
-                  >
+                  ><small>{{ bookingTime(bar.record) }}</small>
                 </button></el-tooltip
               ></div
             >
@@ -1504,11 +1501,11 @@ function bookingHue(record: Booking) {
     360
   )
 }
-function matrixTime(record: Booking) {
+function bookingTime(record: Booking) {
   const start = dayjs(record.starts_at)
   const end = dayjs(effectiveEnd(record))
   return (
-    start.format(days.value === 1 && start.isSame(from.value, 'day') ? 'HH:mm' : 'M/D HH:mm') +
+    start.format(days.value === 1 && start.isSame(end, 'day') ? 'HH:mm' : 'M/D HH:mm') +
     ' – ' +
     end.format(start.isSame(end, 'day') ? 'HH:mm' : 'M/D HH:mm')
   )
