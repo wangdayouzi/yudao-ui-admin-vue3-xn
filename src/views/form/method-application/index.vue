@@ -178,15 +178,15 @@ onMounted(async () => {
         </el-select>
       </el-form-item>
       <el-form-item>
-        <el-button native-type="submit" :loading="loading">搜索</el-button>
+        <el-button type="primary" native-type="submit" :loading="loading">搜索</el-button>
         <el-button @click="reset">重置</el-button>
       </el-form-item>
     </el-form>
   </ContentWrap>
   <ContentWrap>
-    <div class="mb-16px flex flex-wrap items-center">
+    <div class="mb-16px flex flex-wrap items-center gap-12px">
       <el-button v-hasPermi="['form:method:create']" type="primary" @click="openCreate">申请方法号</el-button>
-      <el-dropdown v-if="checkPermi(['form:method:export'])" trigger="click" @command="exportRows">
+      <el-dropdown v-if="checkPermi(['form:method:export'])" class="ml-auto" trigger="click" @command="exportRows">
         <el-button :loading="exporting" :disabled="exporting">
           导出 Excel <Icon icon="ep:arrow-down" class="ml-4px" />
         </el-button>
